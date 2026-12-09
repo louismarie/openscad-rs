@@ -1,7 +1,9 @@
-use crate::math::{Aabb, Vec3};
+use crate::math::{quantize_vec3, Aabb, Vec3};
 use crate::mesh::{fix_t_junctions, merge_many_meshes, merge_meshes, TriangleMesh};
+use std::collections::BTreeSet;
 
-const EPS: f64 = 1e-5;
+const EPS: f64 = 1e-6;
+const SNAP_T_EPS: f64 = 1e-7;
 const MAX_BSP_DEPTH: usize = 128;
 
 const COPLANAR: u8 = 0;
@@ -83,8 +85,14 @@ impl Plane {
                     if (ti | tj) == SPANNING {
                         let denom = self.normal.dot(vj - vi);
                         if denom.abs() > 1e-12 {
-                            let t = ((self.w - self.normal.dot(vi)) / denom).clamp(0.0, 1.0);
-                            let v = vi.lerp(vj, t);
+                            let raw_t = (self.w - self.normal.dot(vi)) / denom;
+                            let v = if raw_t <= SNAP_T_EPS {
+                                vi
+                            } else if raw_t >= 1.0 - SNAP_T_EPS {
+                                vj
+                            } else {
+                                vi.lerp(vj, raw_t)
+                            };
                             push_dedup(&mut f_verts, v);
                             push_dedup(&mut b_verts, v);
                         }
@@ -393,20 +401,58 @@ fn mesh_to_polygons(mesh: &TriangleMesh) -> Vec<Polygon> {
 fn polygons_to_mesh(polygons: &[Polygon]) -> TriangleMesh {
     let mut vertices = Vec::new();
     let mut triangles = Vec::new();
+    let mut seen_tris: BTreeSet<[(i64, i64, i64); 3]> = BTreeSet::new();
+
     for poly in polygons {
         if poly.vertices.len() < 3 {
             continue;
         }
-        let base = vertices.len();
-        vertices.extend_from_slice(&poly.vertices);
+        let Some(&v0) = poly.vertices.first() else {
+            continue;
+        };
+        let q0 = quantize_vec3(v0);
         for i in 1..poly.vertices.len().saturating_sub(1) {
-            triangles.push([base, base + i, base + i + 1]);
+            let (Some(&v1), Some(&v2)) = (poly.vertices.get(i), poly.vertices.get(i + 1)) else {
+                continue;
+            };
+            if (v1 - v0).cross(v2 - v0).length_sq() <= 1e-18 {
+                continue;
+            }
+            let q1 = quantize_vec3(v1);
+            let q2 = quantize_vec3(v2);
+            if q0 == q1 || q1 == q2 || q2 == q0 {
+                continue;
+            }
+            // Canonical cyclic key preserves winding while deduplicating identical coplanar tris.
+            let key = canonical_tri_key(q0, q1, q2);
+            if seen_tris.insert(key) {
+                let base = vertices.len();
+                vertices.push(v0);
+                vertices.push(v1);
+                vertices.push(v2);
+                triangles.push([base, base + 1, base + 2]);
+            }
         }
     }
     fix_t_junctions(TriangleMesh {
         vertices,
         triangles,
     })
+}
+
+#[inline]
+fn canonical_tri_key(
+    a: (i64, i64, i64),
+    b: (i64, i64, i64),
+    c: (i64, i64, i64),
+) -> [(i64, i64, i64); 3] {
+    if a <= b && a <= c {
+        [a, b, c]
+    } else if b <= a && b <= c {
+        [b, c, a]
+    } else {
+        [c, a, b]
+    }
 }
 
 /// Boolean union (`A ∪ B`) with AABB disjoint fast-path and BSP exact splitting.
@@ -565,26 +611,102 @@ pub fn csg_union_many(meshes: Vec<TriangleMesh>) -> TriangleMesh {
         components.push(comp);
     }
 
-    // Convert vec to Option slots so we can move meshes out cleanly without cloning.
+    // Group meshes per connected component cleanly without cloning.
     let mut slots: Vec<Option<TriangleMesh>> = non_empty.into_iter().map(Some).collect();
-    let mut resolved: Vec<TriangleMesh> = Vec::with_capacity(components.len());
-
+    let mut comp_groups: Vec<Vec<TriangleMesh>> = Vec::with_capacity(components.len());
     for comp in components {
-        let mut acc: Option<TriangleMesh> = None;
+        let mut group = Vec::with_capacity(comp.len());
         for idx in comp {
             if let Some(m) = slots.get_mut(idx).and_then(Option::take) {
-                acc = Some(match acc {
-                    None => m,
-                    Some(prev) => csg_union(prev, m),
-                });
+                group.push(m);
             }
         }
-        if let Some(m) = acc {
-            resolved.push(m);
+        if !group.is_empty() {
+            comp_groups.push(group);
         }
     }
 
+    // Count non-trivial overlapping clusters; parallelize across CPU cores deterministically.
+    let heavy_clusters = comp_groups.iter().filter(|g| g.len() > 1).count();
+    let num_threads = std::thread::available_parallelism()
+        .map(std::num::NonZeroUsize::get)
+        .unwrap_or(1)
+        .min(8);
+
+    let resolved: Vec<TriangleMesh> = if heavy_clusters >= 2 && num_threads > 1 {
+        let chunk_size = comp_groups.len().div_ceil(num_threads).max(1);
+        let mut results: Vec<Vec<TriangleMesh>> = Vec::new();
+        std::thread::scope(|s| {
+            let mut handles = Vec::new();
+            let mut iter = comp_groups.into_iter();
+            loop {
+                let chunk: Vec<Vec<TriangleMesh>> = iter.by_ref().take(chunk_size).collect();
+                if chunk.is_empty() {
+                    break;
+                }
+                handles.push(s.spawn(move || {
+                    chunk
+                        .into_iter()
+                        .map(reduce_union_balanced)
+                        .collect::<Vec<_>>()
+                }));
+            }
+            for h in handles {
+                if let Ok(part) = h.join() {
+                    results.push(part);
+                }
+            }
+        });
+        results.into_iter().flatten().collect()
+    } else {
+        comp_groups.into_iter().map(reduce_union_balanced).collect()
+    };
+
     merge_many_meshes(resolved)
+}
+
+/// Balanced binary-tree union reduction for overlapping solids (keeps BSP trees shallow).
+fn reduce_union_balanced(mut group: Vec<TriangleMesh>) -> TriangleMesh {
+    if group.is_empty() {
+        return TriangleMesh::empty();
+    }
+    if group.len() == 1 {
+        return group.into_iter().next().unwrap_or_default();
+    }
+    while group.len() > 1 {
+        let mut next = Vec::with_capacity(group.len().div_ceil(2));
+        let mut iter = group.into_iter();
+        let mut pairs = Vec::new();
+        while let Some(a) = iter.next() {
+            if let Some(b) = iter.next() {
+                pairs.push((a, b));
+            } else {
+                next.push(a);
+            }
+        }
+        if pairs.len() >= 2 {
+            let mut merged_pairs = Vec::with_capacity(pairs.len());
+            std::thread::scope(|s| {
+                let handles: Vec<_> = pairs
+                    .into_iter()
+                    .map(|(a, b)| s.spawn(move || csg_union(a, b)))
+                    .collect();
+                for h in handles {
+                    if let Ok(m) = h.join() {
+                        merged_pairs.push(m);
+                    }
+                }
+            });
+            merged_pairs.extend(next);
+            group = merged_pairs;
+        } else {
+            for (a, b) in pairs {
+                next.push(csg_union(a, b));
+            }
+            group = next;
+        }
+    }
+    group.into_iter().next().unwrap_or_default()
 }
 
 /// Multi-mesh boolean difference: `children[0] - (children[1] ∪ ... ∪ children[k])`.

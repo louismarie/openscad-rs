@@ -1,0 +1,7 @@
+{
+  "mode": "2d",
+  "scad": "projection(cut=true)\n    difference() {\n        cube([20, 20, 10], center=true);\n        cylinder(h=14, r=4, center=true, $fn=24);\n    }\n",
+  "expected_area_2d": 350.293,
+  "expected_bbox_2d": [-10.0, -10.0, 10.0, 10.0],
+  "volume_tol": 1.0
+}

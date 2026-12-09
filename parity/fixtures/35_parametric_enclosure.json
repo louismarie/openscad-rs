@@ -1,0 +1,10 @@
+{
+  "scad": "module rounded_box(w, d, h, r) {\n    linear_extrude(height=h)\n        offset(r=r, $fn=16)\n            square([w - 2*r, d - 2*r], center=true);\n}\n\nmodule enclosure(w=40, d=30, h=14, wall=3, r=4) {\n    difference() {\n        rounded_box(w, d, h, r);\n        translate([0, 0, wall])\n            rounded_box(w - 2*wall, d - 2*wall, h, max(1, r - wall));\n    }\n}\n\nenclosure();\n",
+  "expected_min": [-20.0, -15.0, 0.0],
+  "expected_max": [20.0, 15.0, 14.0],
+  "expected_volume": 7624.093,
+  "volume_tol": 2.0,
+  "bbox_tol": 0.1,
+  "expected_euler": 2,
+  "expected_watertight": true
+}

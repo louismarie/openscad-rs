@@ -1,0 +1,7 @@
+{
+  "mode": "2d",
+  "scad": "projection(cut=false) {\n    cube([10, 10, 10]);\n    translate([5, 5, 2]) cube([10, 10, 10]);\n}\n",
+  "expected_area_2d": 175.0,
+  "expected_bbox_2d": [0.0, 0.0, 15.0, 15.0],
+  "volume_tol": 0.5
+}

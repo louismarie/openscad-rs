@@ -1,6 +1,6 @@
 use crate::math::{deg_to_rad, Vec2, Vec3};
 use crate::mesh::{merge_many_meshes, weld_mesh, TriangleMesh};
-use crate::primitives::{ring_signed_area, Geometry2D, Polygon2D};
+use crate::primitives::{fragments_for_radius, ring_signed_area, Geometry2D, Polygon2D};
 
 /// Triangulate a 2D polygon (CCW outer ring + optional CW hole rings).
 ///
@@ -412,4 +412,175 @@ fn extrude_single_polygon(
     } else {
         mesh
     }
+}
+
+/// Revolve 2D geometry around the Z axis (`rotate_extrude(angle, $fn, $fa, $fs)`).
+///
+/// Maps 2D `(x, y)` to 3D `(x * cos(theta), x * sin(theta), y)`. Supports full 360-degree
+/// revolutions as well as partial angles (e.g. `angle=180` or `angle=270`) with watertight end caps.
+pub fn rotate_extrude(
+    geom: &Geometry2D,
+    angle_deg: f64,
+    fn_val: f64,
+    fa: f64,
+    fs: f64,
+) -> TriangleMesh {
+    if geom.is_empty() || !angle_deg.is_finite() || angle_deg.abs() < 1e-9 {
+        return TriangleMesh::empty();
+    }
+
+    let clamped_angle = angle_deg.clamp(-360.0, 360.0);
+    let is_full = clamped_angle.abs() >= 360.0 - 1e-7;
+
+    let mut max_r = 0.0f64;
+    for poly in &geom.polygons {
+        for p in &poly.outer {
+            max_r = max_r.max(p.0.abs());
+        }
+        for h in &poly.holes {
+            for p in h {
+                max_r = max_r.max(p.0.abs());
+            }
+        }
+    }
+    if max_r <= 1e-9 {
+        return TriangleMesh::empty();
+    }
+
+    let full_seg = fragments_for_radius(max_r, fn_val, fa, fs);
+    let steps = if is_full {
+        full_seg
+    } else {
+        ((full_seg as f64) * clamped_angle.abs() / 360.0)
+            .ceil()
+            .clamp(1.0, 2048.0) as usize
+    };
+
+    let mut parts = Vec::with_capacity(geom.polygons.len());
+    for poly in &geom.polygons {
+        let part = revolve_single_polygon(poly, clamped_angle, is_full, steps);
+        if !part.is_empty() {
+            parts.push(part);
+        }
+    }
+    merge_many_meshes(parts)
+}
+
+fn revolve_single_polygon(
+    poly: &Polygon2D,
+    angle_deg: f64,
+    is_full: bool,
+    steps: usize,
+) -> TriangleMesh {
+    if poly.outer.len() < 3 {
+        return TriangleMesh::empty();
+    }
+
+    // OpenSCAD requires all points of a revolved polygon to lie on one side of the Y axis (x >= 0 or x <= 0).
+    let mut has_pos = false;
+    let mut has_neg = false;
+    let mut touches_axis = false;
+    for &p in poly
+        .outer
+        .iter()
+        .chain(poly.holes.iter().flat_map(|h| h.iter()))
+    {
+        if p.0 > 1e-9 {
+            has_pos = true;
+        } else if p.0 < -1e-9 {
+            has_neg = true;
+        } else {
+            touches_axis = true;
+        }
+    }
+    if has_pos && has_neg {
+        return TriangleMesh::empty();
+    }
+
+    let mut base_pts: Vec<Vec2> = Vec::new();
+    let mut ring_ranges: Vec<(usize, usize)> = Vec::new();
+
+    let mut outer = poly.outer.clone();
+    if ring_signed_area(&outer) < 0.0 {
+        outer.reverse();
+    }
+    let outer_start = base_pts.len();
+    base_pts.extend_from_slice(&outer);
+    ring_ranges.push((outer_start, outer.len()));
+
+    let mut normalized_holes: Vec<Vec<Vec2>> = Vec::new();
+    for h in &poly.holes {
+        if h.len() < 3 {
+            continue;
+        }
+        let mut hr = h.clone();
+        if ring_signed_area(&hr) > 0.0 {
+            hr.reverse();
+        }
+        let start = base_pts.len();
+        base_pts.extend_from_slice(&hr);
+        ring_ranges.push((start, hr.len()));
+        normalized_holes.push(hr);
+    }
+
+    let pts_per_slice = base_pts.len();
+    let slice_count = if is_full { steps } else { steps + 1 };
+
+    let mut vertices = Vec::with_capacity(pts_per_slice * slice_count);
+    for k in 0..slice_count {
+        let theta = if is_full {
+            deg_to_rad(360.0 * (k as f64) / (steps as f64))
+        } else {
+            deg_to_rad(angle_deg * (k as f64) / (steps as f64))
+        };
+        let (st, ct) = theta.sin_cos();
+        for &p in &base_pts {
+            let x = if p.0.abs() < 1e-9 { 0.0 } else { p.0 };
+            vertices.push(Vec3(x * ct, x * st, p.1));
+        }
+    }
+
+    let mut triangles = Vec::with_capacity(pts_per_slice * steps * 2 + pts_per_slice * 2);
+
+    // Side surfaces between angular slice k and next_k.
+    for k in 0..steps {
+        let next_k = if is_full { (k + 1) % steps } else { k + 1 };
+        let off0 = k * pts_per_slice;
+        let off1 = next_k * pts_per_slice;
+        for &(start, len) in &ring_ranges {
+            for i in 0..len {
+                let next = (i + 1) % len;
+                let u0 = off0 + start + i;
+                let v0 = off0 + start + next;
+                let u1 = off1 + start + i;
+                let v1 = off1 + start + next;
+                triangles.push([u0, u1, v1]);
+                triangles.push([u0, v1, v0]);
+            }
+        }
+    }
+
+    // End caps for partial revolutions.
+    if !is_full {
+        let cap_tris = triangulate_polygon_2d(&outer, &normalized_holes);
+        let end_off = steps * pts_per_slice;
+        for &[a, b, c] in &cap_tris {
+            // Start cap at theta = 0 (outward normal -Y for x >= 0, angle > 0)
+            triangles.push([a, b, c]);
+            // End cap at theta = angle (outward normal +T_theta)
+            triangles.push([end_off + a, end_off + c, end_off + b]);
+        }
+    }
+
+    let mut mesh = TriangleMesh {
+        vertices,
+        triangles,
+    };
+    if touches_axis {
+        mesh = weld_mesh(&mesh);
+    }
+    if mesh.signed_volume() < 0.0 {
+        mesh.invert();
+    }
+    mesh
 }

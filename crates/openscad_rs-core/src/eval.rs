@@ -1,8 +1,11 @@
-use crate::ast::{Arg, BinOp, Expr, Modifier, Param, Stmt, UnaryOp};
+use crate::ast::{Arg, BinOp, Expr, ListElem, Modifier, Param, Stmt, UnaryOp};
 use crate::csg::{csg_difference_many, csg_intersection_many, csg_union_many};
 use crate::error::{ScadError, ScadResult};
-use crate::extrude::linear_extrude;
-use crate::math::{deg_to_rad, rad_to_deg, Mat4, Vec2, Vec3};
+use crate::export::import_stl;
+use crate::extrude::{linear_extrude, rotate_extrude};
+use crate::geom2d::{offset_2d, project_mesh_to_2d, union_2d_polygons};
+use crate::hull::{convex_hull_2d, convex_hull_3d};
+use crate::math::{deg_to_rad, rad_to_deg, Aabb, Mat4, Vec2, Vec3};
 use crate::mesh::TriangleMesh;
 use crate::parser::{parse_expression, parse_program};
 use crate::primitives::{
@@ -11,10 +14,30 @@ use crate::primitives::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::PI;
+use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 
 const MAX_CALL_DEPTH: usize = 96;
 const MAX_LOOP_ITERS: usize = 50_000;
-const MAX_STEPS: usize = 500_000;
+const MAX_STEPS: usize = 2_000_000;
+const PARALLEL_FOR_THRESHOLD: usize = 16;
+
+/// Compilation options: `-D` variable overrides, base directory for `include`/`use`/`import`,
+/// and optional in-memory virtual files.
+#[derive(Debug, Clone, Default)]
+pub struct CompileOptions {
+    pub defines: BTreeMap<String, String>,
+    pub base_dir: Option<PathBuf>,
+    pub virtual_files: BTreeMap<String, Vec<u8>>,
+}
+
+/// Complete compilation output containing 3D mesh, 2D geometry, and captured `echo()` messages.
+#[derive(Debug, Clone, Default)]
+pub struct CompileOutput {
+    pub mesh: TriangleMesh,
+    pub geometry_2d: Geometry2D,
+    pub echoes: Vec<String>,
+}
 
 /// Runtime value produced by OpenSCAD expression evaluation.
 #[derive(Debug, Clone, PartialEq)]
@@ -53,6 +76,13 @@ impl Value {
         }
     }
 
+    pub fn as_str(&self) -> Option<&str> {
+        match self {
+            Self::String(s) => Some(s.as_str()),
+            _ => None,
+        }
+    }
+
     pub fn as_vec(&self) -> Option<&[Value]> {
         match self {
             Self::Vector(v) => Some(v.as_slice()),
@@ -62,16 +92,40 @@ impl Value {
 
     pub fn to_display_string(&self) -> String {
         match self {
-            Self::Number(n) => format!("{n}"),
+            Self::Number(n) => format_scad_number(*n),
             Self::Bool(b) => format!("{b}"),
             Self::String(s) => s.clone(),
             Self::Undef => "undef".to_string(),
-            Self::Range { start, step, end } => format!("[{start} : {step} : {end}]"),
+            Self::Range { start, step, end } => {
+                format!(
+                    "[{} : {} : {}]",
+                    format_scad_number(*start),
+                    format_scad_number(*step),
+                    format_scad_number(*end)
+                )
+            }
             Self::Vector(v) => {
-                let parts: Vec<String> = v.iter().map(Self::to_display_string).collect();
+                let parts: Vec<String> = v.iter().map(Self::to_echo_string).collect();
                 format!("[{}]", parts.join(", "))
             }
         }
+    }
+
+    pub fn to_echo_string(&self) -> String {
+        match self {
+            Self::String(s) => format!("\"{s}\""),
+            other => other.to_display_string(),
+        }
+    }
+}
+
+fn format_scad_number(n: f64) -> String {
+    if n == 0.0 {
+        "0".to_string()
+    } else if n.fract().abs() < 1e-12 && n.abs() < 1e15 {
+        format!("{}", n.round() as i64)
+    } else {
+        format!("{n}")
     }
 }
 
@@ -79,12 +133,18 @@ impl Value {
 struct UserFunction {
     params: Vec<Param>,
     body: Expr,
+    /// Optional lexical environment captured from a `use <file.scad>` library.
+    lib_env: Option<Arc<ScopeFrame>>,
 }
 
 #[derive(Debug, Clone)]
 struct UserModule {
     params: Vec<Param>,
     body: Stmt,
+    /// Optional lexical environment captured from a `use <file.scad>` library.
+    lib_env: Option<Arc<ScopeFrame>>,
+    /// Base directory of the file where this module was defined (for relative `import()`).
+    def_dir: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone)]
@@ -100,6 +160,20 @@ impl ScopeFrame {
             vars: BTreeMap::new(),
             funcs: BTreeMap::new(),
             modules: BTreeMap::new(),
+        }
+    }
+
+    /// Clone frame without dynamically scoped `$`-prefixed special variables.
+    fn without_special_vars(&self) -> Self {
+        Self {
+            vars: self
+                .vars
+                .iter()
+                .filter(|(k, _)| !k.starts_with('$'))
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect(),
+            funcs: self.funcs.clone(),
+            modules: self.modules.clone(),
         }
     }
 }
@@ -122,20 +196,26 @@ impl GeomNode {
 #[derive(Debug, Clone)]
 struct ChildrenContext {
     stmts: Vec<Stmt>,
-    /// Snapshot of caller scope frames so `children()` sees caller variables.
     caller_scopes: Vec<ScopeFrame>,
 }
 
+#[derive(Debug, Clone)]
 struct Evaluator {
     scopes: Vec<ScopeFrame>,
     children_stack: Vec<ChildrenContext>,
     root_overrides: BTreeSet<String>,
+    base_dir: Option<PathBuf>,
+    dir_stack: Vec<PathBuf>,
+    virtual_files: Arc<BTreeMap<String, Vec<u8>>>,
+    active_files: BTreeSet<String>,
+    echoes: Vec<String>,
     call_depth: usize,
     steps: usize,
+    in_parallel_worker: bool,
 }
 
 impl Evaluator {
-    fn new(defines: &BTreeMap<String, String>) -> ScadResult<Self> {
+    fn new(opts: &CompileOptions) -> ScadResult<Self> {
         let mut root = ScopeFrame::new();
         root.vars.insert("PI".to_string(), Value::Number(PI));
         root.vars.insert("$fn".to_string(), Value::Number(0.0));
@@ -145,15 +225,26 @@ impl Evaluator {
         root.vars
             .insert("$children".to_string(), Value::Number(0.0));
 
+        let mut dir_stack = Vec::new();
+        if let Some(ref base) = opts.base_dir {
+            dir_stack.push(base.clone());
+        }
+
         let mut eval = Self {
             scopes: vec![root],
             children_stack: Vec::new(),
             root_overrides: BTreeSet::new(),
+            base_dir: opts.base_dir.clone(),
+            dir_stack,
+            virtual_files: Arc::new(opts.virtual_files.clone()),
+            active_files: BTreeSet::new(),
+            echoes: Vec::new(),
             call_depth: 0,
             steps: 0,
+            in_parallel_worker: false,
         };
 
-        for (k, v_src) in defines {
+        for (k, v_src) in &opts.defines {
             let expr = parse_expression(v_src)?;
             let val = eval.eval_expr(&expr)?;
             if let Some(frame) = eval.scopes.first_mut() {
@@ -163,6 +254,74 @@ impl Evaluator {
         }
 
         Ok(eval)
+    }
+
+    fn current_dir(&self) -> Option<PathBuf> {
+        self.dir_stack
+            .last()
+            .cloned()
+            .or_else(|| self.base_dir.clone())
+    }
+
+    fn resolve_file_bytes(&self, raw_rel: &str) -> ScadResult<(String, Option<PathBuf>, Vec<u8>)> {
+        let rel = raw_rel.trim();
+        let rel_path = Path::new(rel);
+
+        // 1. Check virtual files relative to current virtual dir and directly.
+        if let Some(cur_dir) = self.current_dir() {
+            let joined = normalize_lexical_path(&cur_dir.join(rel_path));
+            let key = joined.to_string_lossy().replace('\\', "/");
+            if let Some(bytes) = self.virtual_files.get(&key) {
+                let parent = joined.parent().map(Path::to_path_buf);
+                return Ok((key, parent, bytes.clone()));
+            }
+        }
+        let norm_rel = normalize_lexical_path(rel_path);
+        let rel_key = norm_rel.to_string_lossy().replace('\\', "/");
+        if let Some(bytes) = self.virtual_files.get(&rel_key) {
+            let parent = norm_rel.parent().map(Path::to_path_buf);
+            return Ok((rel_key, parent, bytes.clone()));
+        }
+        if let Some(bytes) = self.virtual_files.get(rel) {
+            let parent = rel_path.parent().map(Path::to_path_buf);
+            return Ok((rel.to_string(), parent, bytes.clone()));
+        }
+
+        // 2. Check filesystem relative to current directory, then base_dir.
+        let mut candidates: Vec<PathBuf> = Vec::new();
+        if rel_path.is_absolute() {
+            candidates.push(rel_path.to_path_buf());
+        } else {
+            if let Some(cur) = self.current_dir() {
+                candidates.push(cur.join(rel_path));
+            }
+            if let Some(ref base) = self.base_dir {
+                candidates.push(base.join(rel_path));
+            }
+            candidates.push(rel_path.to_path_buf());
+        }
+
+        for cand in candidates {
+            if cand.is_file() {
+                let canonical = std::fs::canonicalize(&cand).unwrap_or_else(|_| cand.clone());
+                let bytes = std::fs::read(&canonical).map_err(|e| {
+                    ScadError::ExportError(format!("failed to read '{}': {e}", canonical.display()))
+                })?;
+                let parent = canonical.parent().map(Path::to_path_buf);
+                return Ok((canonical.to_string_lossy().into_owned(), parent, bytes));
+            }
+        }
+
+        Err(ScadError::EvalError(format!(
+            "cannot resolve file '{raw_rel}'"
+        )))
+    }
+
+    fn resolve_file_text(&self, raw_rel: &str) -> ScadResult<(String, Option<PathBuf>, String)> {
+        let (key, parent, bytes) = self.resolve_file_bytes(raw_rel)?;
+        let text = String::from_utf8(bytes)
+            .map_err(|_| ScadError::EvalError(format!("file '{raw_rel}' is not valid UTF-8")))?;
+        Ok((key, parent, text))
     }
 
     fn tick(&mut self) -> ScadResult<()> {
@@ -244,12 +403,90 @@ impl Evaluator {
         (fn_val, fa, fs)
     }
 
-    /// Evaluate a list of statements with OpenSCAD hoisting:
-    /// 1) register function/module definitions, 2) evaluate variable assignments, 3) run geometry.
-    fn eval_stmt_list(&mut self, stmts: &[Stmt], is_root: bool) -> ScadResult<Vec<GeomNode>> {
-        // Pass 1: hoist functions and modules
+    /// Process `use <file.scad>`: import ONLY functions and modules (with their library env),
+    /// without executing top-level geometry or leaking library variables into caller scope.
+    fn eval_use_directive(&mut self, raw_path: &str) -> ScadResult<()> {
+        let (key, parent_dir, text) = self.resolve_file_text(raw_path)?;
+        if !self.active_files.insert(key.clone()) {
+            return Err(ScadError::EvalError(format!(
+                "circular include/use detected: '{raw_path}'"
+            )));
+        }
+
+        let res = (|| -> ScadResult<()> {
+            let stmts = parse_program(&text)?;
+            // Evaluate the used file's definitions & assignments in an isolated child evaluator
+            // so its top-level geometry is discarded and its variables stay private to its functions/modules.
+            let lib_opts = CompileOptions {
+                base_dir: parent_dir.clone().or_else(|| self.base_dir.clone()),
+                ..Default::default()
+            };
+            let mut lib_eval = Evaluator::new(&lib_opts)?;
+            lib_eval.virtual_files = Arc::clone(&self.virtual_files);
+            lib_eval.active_files = self.active_files.clone();
+            if let Some(ref pd) = parent_dir {
+                lib_eval.dir_stack.push(pd.clone());
+            }
+
+            lib_eval.eval_defs_and_assigns_only(&stmts)?;
+
+            let lib_frame = lib_eval
+                .scopes
+                .first()
+                .cloned()
+                .unwrap_or_else(ScopeFrame::new);
+            let captured = Arc::new(lib_frame.without_special_vars());
+
+            if let Some(cur) = self.scopes.last_mut() {
+                for (name, mut func) in lib_frame.funcs {
+                    if func.lib_env.is_none() {
+                        func.lib_env = Some(Arc::clone(&captured));
+                    }
+                    cur.funcs.insert(name, func);
+                }
+                for (name, mut m) in lib_frame.modules {
+                    if m.lib_env.is_none() {
+                        m.lib_env = Some(Arc::clone(&captured));
+                    }
+                    if m.def_dir.is_none() {
+                        m.def_dir = parent_dir.clone();
+                    }
+                    cur.modules.insert(name, m);
+                }
+            }
+            Ok(())
+        })();
+
+        self.active_files.remove(&key);
+        res
+    }
+
+    /// Evaluate only functions, modules, `use`/`include` definitions, and variable assignments
+    /// (used internally when loading a `use <file.scad>` library).
+    fn eval_defs_and_assigns_only(&mut self, stmts: &[Stmt]) -> ScadResult<()> {
+        let mut included_lists: Vec<(String, Option<PathBuf>, Vec<Stmt>)> = Vec::new();
         for stmt in stmts {
             match stmt {
+                Stmt::Use(path) => self.eval_use_directive(path)?,
+                Stmt::Include(path) => {
+                    let (key, parent_dir, text) = self.resolve_file_text(path)?;
+                    if !self.active_files.insert(key.clone()) {
+                        return Err(ScadError::EvalError(format!(
+                            "circular include/use detected: '{path}'"
+                        )));
+                    }
+                    let sub_stmts = parse_program(&text)?;
+                    if let Some(ref pd) = parent_dir {
+                        self.dir_stack.push(pd.clone());
+                    }
+                    let res = self.eval_defs_and_assigns_only(&sub_stmts);
+                    if parent_dir.is_some() {
+                        self.dir_stack.pop();
+                    }
+                    self.active_files.remove(&key);
+                    res?;
+                    included_lists.push((key, parent_dir, sub_stmts));
+                }
                 Stmt::FunctionDef { name, params, body } => {
                     if let Some(frame) = self.scopes.last_mut() {
                         frame.funcs.insert(
@@ -257,17 +494,87 @@ impl Evaluator {
                             UserFunction {
                                 params: params.clone(),
                                 body: body.clone(),
+                                lib_env: None,
                             },
                         );
                     }
                 }
                 Stmt::ModuleDef { name, params, body } => {
+                    let def_dir = self.current_dir();
                     if let Some(frame) = self.scopes.last_mut() {
                         frame.modules.insert(
                             name.clone(),
                             UserModule {
                                 params: params.clone(),
                                 body: (**body).clone(),
+                                lib_env: None,
+                                def_dir,
+                            },
+                        );
+                    }
+                }
+                _ => {}
+            }
+        }
+        let _ = included_lists;
+        for stmt in stmts {
+            if let Stmt::Assign { name, value } = stmt {
+                let val = self.eval_expr(value)?;
+                self.set_var(name.clone(), val, false);
+            }
+        }
+        Ok(())
+    }
+
+    /// Evaluate a list of statements with OpenSCAD hoisting and `include`/`use` semantics:
+    /// 1) process `use`/`include` & hoist functions/modules,
+    /// 2) evaluate variable assignments in order (including from `include`d files),
+    /// 3) run geometry / control-flow statements (including from `include`d files).
+    fn eval_stmt_list(&mut self, stmts: &[Stmt], is_root: bool) -> ScadResult<Vec<GeomNode>> {
+        // Pre-parse any direct `include` directives once while guarding cycles.
+        type ParsedInclude = (String, Option<PathBuf>, Vec<Stmt>);
+        let mut expanded_includes: Vec<Option<ParsedInclude>> = vec![None; stmts.len()];
+
+        // Pass 1: hoist `use`, `include` definitions, functions, and modules.
+        for (idx, stmt) in stmts.iter().enumerate() {
+            match stmt {
+                Stmt::Use(path) => {
+                    self.eval_use_directive(path)?;
+                }
+                Stmt::Include(path) => {
+                    let (key, parent_dir, text) = self.resolve_file_text(path)?;
+                    if self.active_files.contains(&key) {
+                        return Err(ScadError::EvalError(format!(
+                            "circular include/use detected: '{path}'"
+                        )));
+                    }
+                    let sub_stmts = parse_program(&text)?;
+                    if let Some(slot) = expanded_includes.get_mut(idx) {
+                        *slot = Some((key, parent_dir, sub_stmts));
+                    }
+                }
+                Stmt::FunctionDef { name, params, body } => {
+                    if let Some(frame) = self.scopes.last_mut() {
+                        frame.funcs.insert(
+                            name.clone(),
+                            UserFunction {
+                                params: params.clone(),
+                                body: body.clone(),
+                                lib_env: None,
+                            },
+                        );
+                    }
+                }
+                Stmt::ModuleDef { name, params, body } => {
+                    let def_dir = self.current_dir();
+                    if let Some(frame) = self.scopes.last_mut() {
+                        frame.modules.insert(
+                            name.clone(),
+                            UserModule {
+                                params: params.clone(),
+                                body: (**body).clone(),
+                                lib_env: None,
+                                def_dir,
                             },
                         );
                     }
@@ -276,22 +583,189 @@ impl Evaluator {
             }
         }
 
-        // Pass 2: evaluate assignments in order
-        for stmt in stmts {
-            if let Stmt::Assign { name, value } = stmt {
-                let val = self.eval_expr(value)?;
-                self.set_var(name.clone(), val, is_root);
+        // Also hoist functions & modules from included files before evaluating assignments.
+        for inc in expanded_includes.iter().flatten() {
+            let (key, parent_dir, sub_stmts) = inc;
+            self.active_files.insert(key.clone());
+            if let Some(ref pd) = parent_dir {
+                self.dir_stack.push(pd.clone());
+            }
+            let res = self.hoist_only(sub_stmts);
+            if parent_dir.is_some() {
+                self.dir_stack.pop();
+            }
+            self.active_files.remove(key);
+            res?;
+        }
+
+        // Pass 2: evaluate assignments in order (included file assignments run at the include point).
+        for (idx, stmt) in stmts.iter().enumerate() {
+            match stmt {
+                Stmt::Assign { name, value } => {
+                    let val = self.eval_expr(value)?;
+                    self.set_var(name.clone(), val, is_root);
+                }
+                Stmt::Include(_) => {
+                    if let Some(Some((key, parent_dir, sub_stmts))) = expanded_includes.get(idx) {
+                        self.active_files.insert(key.clone());
+                        if let Some(ref pd) = parent_dir {
+                            self.dir_stack.push(pd.clone());
+                        }
+                        let res = self.eval_assigns_recursive(sub_stmts, is_root);
+                        if parent_dir.is_some() {
+                            self.dir_stack.pop();
+                        }
+                        self.active_files.remove(key);
+                        res?;
+                    }
+                }
+                _ => {}
             }
         }
 
-        // Pass 3: execute geometry / control-flow statements
+        // Pass 3: execute geometry / control-flow statements (including included top-level geometry).
+        let mut nodes = Vec::new();
+        for (idx, stmt) in stmts.iter().enumerate() {
+            match stmt {
+                Stmt::Assign { .. }
+                | Stmt::FunctionDef { .. }
+                | Stmt::ModuleDef { .. }
+                | Stmt::Use(_)
+                | Stmt::Empty => {}
+                Stmt::Include(_) => {
+                    if let Some(Some((key, parent_dir, sub_stmts))) = expanded_includes.get(idx) {
+                        self.active_files.insert(key.clone());
+                        if let Some(ref pd) = parent_dir {
+                            self.dir_stack.push(pd.clone());
+                        }
+                        let res = self.eval_geometry_only(sub_stmts);
+                        if parent_dir.is_some() {
+                            self.dir_stack.pop();
+                        }
+                        self.active_files.remove(key);
+                        nodes.extend(res?);
+                    }
+                }
+                other => {
+                    nodes.extend(self.eval_stmt(other)?);
+                }
+            }
+        }
+        Ok(nodes)
+    }
+
+    fn hoist_only(&mut self, stmts: &[Stmt]) -> ScadResult<()> {
+        for stmt in stmts {
+            match stmt {
+                Stmt::Use(path) => self.eval_use_directive(path)?,
+                Stmt::Include(path) => {
+                    let (key, parent_dir, text) = self.resolve_file_text(path)?;
+                    if !self.active_files.insert(key.clone()) {
+                        return Err(ScadError::EvalError(format!(
+                            "circular include/use detected: '{path}'"
+                        )));
+                    }
+                    let sub_stmts = parse_program(&text)?;
+                    if let Some(ref pd) = parent_dir {
+                        self.dir_stack.push(pd.clone());
+                    }
+                    let res = self.hoist_only(&sub_stmts);
+                    if parent_dir.is_some() {
+                        self.dir_stack.pop();
+                    }
+                    self.active_files.remove(&key);
+                    res?;
+                }
+                Stmt::FunctionDef { name, params, body } => {
+                    if let Some(frame) = self.scopes.last_mut() {
+                        frame.funcs.insert(
+                            name.clone(),
+                            UserFunction {
+                                params: params.clone(),
+                                body: body.clone(),
+                                lib_env: None,
+                            },
+                        );
+                    }
+                }
+                Stmt::ModuleDef { name, params, body } => {
+                    let def_dir = self.current_dir();
+                    if let Some(frame) = self.scopes.last_mut() {
+                        frame.modules.insert(
+                            name.clone(),
+                            UserModule {
+                                params: params.clone(),
+                                body: (**body).clone(),
+                                lib_env: None,
+                                def_dir,
+                            },
+                        );
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn eval_assigns_recursive(&mut self, stmts: &[Stmt], is_root: bool) -> ScadResult<()> {
+        for stmt in stmts {
+            match stmt {
+                Stmt::Assign { name, value } => {
+                    let val = self.eval_expr(value)?;
+                    self.set_var(name.clone(), val, is_root);
+                }
+                Stmt::Include(path) => {
+                    let (key, parent_dir, text) = self.resolve_file_text(path)?;
+                    if !self.active_files.insert(key.clone()) {
+                        return Err(ScadError::EvalError(format!(
+                            "circular include/use detected: '{path}'"
+                        )));
+                    }
+                    let sub_stmts = parse_program(&text)?;
+                    if let Some(ref pd) = parent_dir {
+                        self.dir_stack.push(pd.clone());
+                    }
+                    let res = self.eval_assigns_recursive(&sub_stmts, is_root);
+                    if parent_dir.is_some() {
+                        self.dir_stack.pop();
+                    }
+                    self.active_files.remove(&key);
+                    res?;
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn eval_geometry_only(&mut self, stmts: &[Stmt]) -> ScadResult<Vec<GeomNode>> {
         let mut nodes = Vec::new();
         for stmt in stmts {
             match stmt {
                 Stmt::Assign { .. }
                 | Stmt::FunctionDef { .. }
                 | Stmt::ModuleDef { .. }
+                | Stmt::Use(_)
                 | Stmt::Empty => {}
+                Stmt::Include(path) => {
+                    let (key, parent_dir, text) = self.resolve_file_text(path)?;
+                    if !self.active_files.insert(key.clone()) {
+                        return Err(ScadError::EvalError(format!(
+                            "circular include/use detected: '{path}'"
+                        )));
+                    }
+                    let sub_stmts = parse_program(&text)?;
+                    if let Some(ref pd) = parent_dir {
+                        self.dir_stack.push(pd.clone());
+                    }
+                    let res = self.eval_geometry_only(&sub_stmts);
+                    if parent_dir.is_some() {
+                        self.dir_stack.pop();
+                    }
+                    self.active_files.remove(&key);
+                    nodes.extend(res?);
+                }
                 other => {
                     nodes.extend(self.eval_stmt(other)?);
                 }
@@ -306,7 +780,26 @@ impl Evaluator {
             Stmt::Empty
             | Stmt::Assign { .. }
             | Stmt::FunctionDef { .. }
-            | Stmt::ModuleDef { .. } => Ok(Vec::new()),
+            | Stmt::ModuleDef { .. }
+            | Stmt::Use(_) => Ok(Vec::new()),
+            Stmt::Include(path) => {
+                let (key, parent_dir, text) = self.resolve_file_text(path)?;
+                if !self.active_files.insert(key.clone()) {
+                    return Err(ScadError::EvalError(format!(
+                        "circular include/use detected: '{path}'"
+                    )));
+                }
+                let sub_stmts = parse_program(&text)?;
+                if let Some(ref pd) = parent_dir {
+                    self.dir_stack.push(pd.clone());
+                }
+                let res = self.eval_stmt_list(&sub_stmts, false);
+                if parent_dir.is_some() {
+                    self.dir_stack.pop();
+                }
+                self.active_files.remove(&key);
+                res
+            }
             Stmt::Block(stmts) => {
                 self.scopes.push(ScopeFrame::new());
                 let res = self.eval_stmt_list(stmts, false);
@@ -342,6 +835,16 @@ impl Evaluator {
                 self.eval_for_bindings(bindings, 0, body, &mut out)?;
                 Ok(out)
             }
+            Stmt::IntersectionFor { bindings, body } => {
+                let mut iter_groups: Vec<TriangleMesh> = Vec::new();
+                self.eval_intersection_for_bindings(bindings, 0, body, &mut iter_groups)?;
+                let res = csg_intersection_many(iter_groups);
+                if res.is_empty() {
+                    Ok(Vec::new())
+                } else {
+                    Ok(vec![GeomNode::Solid(res)])
+                }
+            }
             Stmt::ModuleCall {
                 modifiers,
                 name,
@@ -370,11 +873,105 @@ impl Evaluator {
         let iter_val = self.eval_expr(iter_expr)?;
         let items = expand_iterable(&iter_val)?;
 
+        // Parallelize outermost heavy `for` loops deterministically across CPU cores.
+        let num_threads = std::thread::available_parallelism()
+            .map(std::num::NonZeroUsize::get)
+            .unwrap_or(1)
+            .min(8);
+        if idx == 0
+            && !self.in_parallel_worker
+            && items.len() >= PARALLEL_FOR_THRESHOLD
+            && num_threads > 1
+        {
+            let chunk_size = items.len().div_ceil(num_threads).max(1);
+            let mut template = self.clone();
+            template.in_parallel_worker = true;
+            template.echoes.clear();
+
+            type ChunkOutput = (Vec<GeomNode>, Vec<String>, usize);
+            let mut chunk_results: Vec<ScadResult<ChunkOutput>> = Vec::new();
+            std::thread::scope(|s| {
+                let mut handles = Vec::new();
+                for chunk in items.chunks(chunk_size) {
+                    let mut worker = template.clone();
+                    let var = var_name.clone();
+                    handles.push(s.spawn(move || -> ScadResult<ChunkOutput> {
+                        let mut local_out = Vec::new();
+                        let start_steps = worker.steps;
+                        for item in chunk {
+                            worker.tick()?;
+                            worker.scopes.push(ScopeFrame::new());
+                            worker.set_var(var.clone(), item.clone(), false);
+                            let r =
+                                worker.eval_for_bindings(bindings, idx + 1, body, &mut local_out);
+                            worker.scopes.pop();
+                            r?;
+                        }
+                        let delta_steps = worker.steps.saturating_sub(start_steps);
+                        Ok((local_out, worker.echoes, delta_steps))
+                    }));
+                }
+                for h in handles {
+                    match h.join() {
+                        Ok(res) => chunk_results.push(res),
+                        Err(_) => chunk_results.push(Err(ScadError::EvalError(
+                            "parallel for-loop worker failed".to_string(),
+                        ))),
+                    }
+                }
+            });
+
+            for res in chunk_results {
+                let (nodes, echoes, delta_steps) = res?;
+                self.steps = self.steps.saturating_add(delta_steps);
+                if self.steps > MAX_STEPS {
+                    return Err(ScadError::LimitExceeded(
+                        "evaluation step limit exceeded".to_string(),
+                    ));
+                }
+                out.extend(nodes);
+                self.echoes.extend(echoes);
+            }
+            return Ok(());
+        }
+
         for item in items {
             self.tick()?;
             self.scopes.push(ScopeFrame::new());
             self.set_var(var_name.clone(), item, false);
             let res = self.eval_for_bindings(bindings, idx + 1, body, out);
+            self.scopes.pop();
+            res?;
+        }
+        Ok(())
+    }
+
+    fn eval_intersection_for_bindings(
+        &mut self,
+        bindings: &[(String, Expr)],
+        idx: usize,
+        body: &Stmt,
+        out: &mut Vec<TriangleMesh>,
+    ) -> ScadResult<()> {
+        let Some((var_name, iter_expr)) = bindings.get(idx) else {
+            let nodes = self.eval_stmt(body)?;
+            let solids: Vec<TriangleMesh> = nodes
+                .into_iter()
+                .filter_map(|n| match n {
+                    GeomNode::Solid(m) if !m.is_empty() => Some(m),
+                    _ => None,
+                })
+                .collect();
+            out.push(csg_union_many(solids));
+            return Ok(());
+        };
+        let iter_val = self.eval_expr(iter_expr)?;
+        let items = expand_iterable(&iter_val)?;
+        for item in items {
+            self.tick()?;
+            self.scopes.push(ScopeFrame::new());
+            self.set_var(var_name.clone(), item, false);
+            let res = self.eval_intersection_for_bindings(bindings, idx + 1, body, out);
             self.scopes.pop();
             res?;
         }
@@ -396,10 +993,40 @@ impl Evaluator {
         Ok((positional, named))
     }
 
-    /// Evaluate a module's children list as separate grouped child items (important for `difference` / `intersection`).
+    fn eval_echo_args(&mut self, args: &[Arg]) -> ScadResult<()> {
+        let mut parts = Vec::with_capacity(args.len());
+        for arg in args {
+            let val = self.eval_expr(&arg.value)?;
+            match &arg.name {
+                Some(k) => parts.push(format!("{k} = {}", val.to_echo_string())),
+                None => parts.push(val.to_echo_string()),
+            }
+        }
+        self.echoes.push(format!("ECHO: {}", parts.join(", ")));
+        Ok(())
+    }
+
+    fn check_assert_args(&mut self, args: &[Arg]) -> ScadResult<()> {
+        let (pos, named) = self.eval_args(args)?;
+        let cond = named
+            .get("condition")
+            .or_else(|| pos.first())
+            .cloned()
+            .unwrap_or(Value::Bool(false));
+        if !cond.is_truthy() {
+            let msg = named
+                .get("message")
+                .or_else(|| pos.get(1))
+                .map(Value::to_display_string)
+                .unwrap_or_else(|| "condition evaluated to false".to_string());
+            return Err(ScadError::EvalError(format!("Assertion failed: {msg}")));
+        }
+        Ok(())
+    }
+
+    /// Evaluate a module's children list as separate grouped child items.
     fn eval_children_grouped(&mut self, children: &[Stmt]) -> ScadResult<Vec<GeomNode>> {
         self.scopes.push(ScopeFrame::new());
-        // Hoist local defs & assignments inside `{ ... }` block
         for stmt in children {
             match stmt {
                 Stmt::FunctionDef { name, params, body } => {
@@ -409,17 +1036,21 @@ impl Evaluator {
                             UserFunction {
                                 params: params.clone(),
                                 body: body.clone(),
+                                lib_env: None,
                             },
                         );
                     }
                 }
                 Stmt::ModuleDef { name, params, body } => {
+                    let def_dir = self.current_dir();
                     if let Some(frame) = self.scopes.last_mut() {
                         frame.modules.insert(
                             name.clone(),
                             UserModule {
                                 params: params.clone(),
                                 body: (**body).clone(),
+                                lib_env: None,
+                                def_dir,
                             },
                         );
                     }
@@ -440,13 +1071,13 @@ impl Evaluator {
                 Stmt::Assign { .. }
                 | Stmt::FunctionDef { .. }
                 | Stmt::ModuleDef { .. }
+                | Stmt::Use(_)
                 | Stmt::Empty => {}
                 other => {
                     let sub_nodes = self.eval_stmt(other)?;
                     if sub_nodes.is_empty() {
                         continue;
                     }
-                    // Group each child statement (e.g., `for` loop inside `difference`) as one logical child.
                     let mut solids = Vec::new();
                     let mut shapes2d = Geometry2D::empty();
                     for node in sub_nodes {
@@ -491,6 +1122,24 @@ impl Evaluator {
         args: &[Arg],
         children: &[Stmt],
     ) -> ScadResult<Vec<GeomNode>> {
+        // Handle `echo` and `assert` before generic arg evaluation to preserve arg order/names.
+        if name == "echo" && self.get_module(name).is_none() {
+            self.eval_echo_args(args)?;
+            return if children.is_empty() {
+                Ok(Vec::new())
+            } else {
+                self.eval_children_grouped(children)
+            };
+        }
+        if name == "assert" && self.get_module(name).is_none() {
+            self.check_assert_args(args)?;
+            return if children.is_empty() {
+                Ok(Vec::new())
+            } else {
+                self.eval_children_grouped(children)
+            };
+        }
+
         let (pos, named) = self.eval_args(args)?;
 
         // Check user-defined modules first (OpenSCAD allows shadowing builtins).
@@ -499,8 +1148,6 @@ impl Evaluator {
         }
 
         match name {
-            "echo" | "assert" => Ok(Vec::new()),
-
             "children" => self.eval_children_builtin(&pos),
 
             "cube" => {
@@ -616,6 +1263,19 @@ impl Evaluator {
                 Ok(vec![GeomNode::Solid(mesh)])
             }
 
+            "import" => {
+                let file_path = named
+                    .get("file")
+                    .or_else(|| pos.first())
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| {
+                        ScadError::EvalError("import() requires a string file path".to_string())
+                    })?;
+                let (_, _, bytes) = self.resolve_file_bytes(file_path)?;
+                let mesh = import_stl(&bytes)?;
+                Ok(vec![GeomNode::Solid(mesh)])
+            }
+
             "square" => {
                 let size_val = named.get("size").or_else(|| pos.first());
                 let (sx, sy) = match size_val {
@@ -685,6 +1345,32 @@ impl Evaluator {
                 Ok(vec![GeomNode::Shape2D(g2d)])
             }
 
+            "offset" => {
+                let (fn_val, fa, fs) = self.special_fn_fa_fs(&named);
+                let r = named.get("r").and_then(Value::as_num).or_else(|| {
+                    if !named.contains_key("delta") {
+                        pos.first().and_then(Value::as_num)
+                    } else {
+                        None
+                    }
+                });
+                let delta = named.get("delta").and_then(Value::as_num);
+                let chamfer = named
+                    .get("chamfer")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+
+                let child_nodes = self.eval_children_grouped(children)?;
+                let mut combined_2d = Geometry2D::empty();
+                for node in child_nodes {
+                    if let GeomNode::Shape2D(g) = node {
+                        combined_2d.extend(g);
+                    }
+                }
+                let shifted = offset_2d(&combined_2d, r, delta, chamfer, fn_val, fa, fs);
+                Ok(vec![GeomNode::Shape2D(shifted)])
+            }
+
             "linear_extrude" => {
                 let (fn_val, fa, _) = self.special_fn_fa_fs(&named);
                 let height = named
@@ -727,6 +1413,143 @@ impl Evaluator {
                 }
                 let mesh = linear_extrude(&combined_2d, height, center, twist, scale, slices);
                 Ok(vec![GeomNode::Solid(mesh)])
+            }
+
+            "rotate_extrude" => {
+                let (fn_val, fa, fs) = self.special_fn_fa_fs(&named);
+                let angle = named
+                    .get("angle")
+                    .and_then(Value::as_num)
+                    .or_else(|| pos.first().and_then(Value::as_num))
+                    .unwrap_or(360.0);
+
+                let child_nodes = self.eval_children_grouped(children)?;
+                let mut combined_2d = Geometry2D::empty();
+                for node in child_nodes {
+                    if let GeomNode::Shape2D(g) = node {
+                        combined_2d.extend(g);
+                    }
+                }
+                let mesh = rotate_extrude(&combined_2d, angle, fn_val, fa, fs);
+                Ok(vec![GeomNode::Solid(mesh)])
+            }
+
+            "hull" => {
+                let child_nodes = self.eval_children_grouped(children)?;
+                let mut solids = Vec::new();
+                let mut shapes2d = Vec::new();
+                for n in child_nodes {
+                    match n {
+                        GeomNode::Solid(m) if !m.is_empty() => solids.push(m),
+                        GeomNode::Shape2D(g) if !g.is_empty() => shapes2d.push(g),
+                        _ => {}
+                    }
+                }
+                let mut out = Vec::new();
+                if !solids.is_empty() {
+                    let h = convex_hull_3d(&solids);
+                    if !h.is_empty() {
+                        out.push(GeomNode::Solid(h));
+                    }
+                }
+                if !shapes2d.is_empty() {
+                    let h2 = convex_hull_2d(&shapes2d);
+                    if !h2.is_empty() {
+                        out.push(GeomNode::Shape2D(h2));
+                    }
+                }
+                Ok(out)
+            }
+
+            "projection" => {
+                let cut = named
+                    .get("cut")
+                    .or_else(|| pos.first())
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let child_nodes = self.eval_children_grouped(children)?;
+                let solids: Vec<TriangleMesh> = child_nodes
+                    .into_iter()
+                    .filter_map(|n| match n {
+                        GeomNode::Solid(m) if !m.is_empty() => Some(m),
+                        _ => None,
+                    })
+                    .collect();
+                let merged = csg_union_many(solids);
+                let g2d = project_mesh_to_2d(&merged, cut);
+                if g2d.is_empty() {
+                    Ok(Vec::new())
+                } else {
+                    Ok(vec![GeomNode::Shape2D(g2d)])
+                }
+            }
+
+            "resize" => {
+                let newsize_val = named.get("newsize").or_else(|| pos.first());
+                let target = match newsize_val {
+                    Some(Value::Vector(v)) => [
+                        v.first().and_then(Value::as_num).unwrap_or(0.0),
+                        v.get(1).and_then(Value::as_num).unwrap_or(0.0),
+                        v.get(2).and_then(Value::as_num).unwrap_or(0.0),
+                    ],
+                    Some(Value::Number(s)) => [*s, *s, *s],
+                    _ => [0.0, 0.0, 0.0],
+                };
+                let auto_val = named.get("auto").or_else(|| pos.get(1));
+                let auto_flags = match auto_val {
+                    Some(Value::Bool(b)) => [*b, *b, *b],
+                    Some(Value::Vector(v)) => [
+                        v.first().and_then(Value::as_bool).unwrap_or(false),
+                        v.get(1).and_then(Value::as_bool).unwrap_or(false),
+                        v.get(2).and_then(Value::as_bool).unwrap_or(false),
+                    ],
+                    _ => [false, false, false],
+                };
+
+                let mut nodes = self.eval_children_grouped(children)?;
+                let mut aabb = Aabb::empty();
+                for n in &nodes {
+                    match n {
+                        GeomNode::Solid(m) => aabb.expand_aabb(&m.aabb()),
+                        GeomNode::Shape2D(g) => {
+                            if let Some((min_x, min_y, max_x, max_y)) = g.bbox() {
+                                aabb.expand_point(Vec3(min_x, min_y, 0.0));
+                                aabb.expand_point(Vec3(max_x, max_y, 0.0));
+                            }
+                        }
+                    }
+                }
+                if aabb.is_empty() {
+                    return Ok(nodes);
+                }
+
+                let extents = [
+                    aabb.max[0] - aabb.min[0],
+                    aabb.max[1] - aabb.min[1],
+                    aabb.max[2] - aabb.min[2],
+                ];
+                let mut scales = [1.0f64; 3];
+                let mut auto_scale: Option<f64> = None;
+                for i in 0..3 {
+                    if target[i] > 0.0 && extents[i] > 1e-12 {
+                        let s = target[i] / extents[i];
+                        scales[i] = s;
+                        if auto_scale.is_none() {
+                            auto_scale = Some(s);
+                        }
+                    }
+                }
+                let fallback_auto = auto_scale.unwrap_or(1.0);
+                for i in 0..3 {
+                    if target[i] <= 0.0 && auto_flags[i] {
+                        scales[i] = fallback_auto;
+                    }
+                }
+                let mat = Mat4::scale(scales[0], scales[1], scales[2]);
+                for n in &mut nodes {
+                    n.transform(&mat);
+                }
+                Ok(nodes)
             }
 
             "translate" => {
@@ -810,7 +1633,12 @@ impl Evaluator {
                     out.push(GeomNode::Solid(csg_union_many(solids)));
                 }
                 if !shapes2d.is_empty() {
-                    out.push(GeomNode::Shape2D(shapes2d));
+                    let merged_2d = if shapes2d.polygons.len() > 1 {
+                        union_2d_polygons(&shapes2d)
+                    } else {
+                        shapes2d
+                    };
+                    out.push(GeomNode::Shape2D(merged_2d));
                 }
                 Ok(out)
             }
@@ -882,10 +1710,24 @@ impl Evaluator {
                         | Stmt::Assign { .. }
                         | Stmt::FunctionDef { .. }
                         | Stmt::ModuleDef { .. }
+                        | Stmt::Use(_)
                 )
             })
             .cloned()
             .collect();
+
+        let pushed_lib = if let Some(ref lib_env) = user_mod.lib_env {
+            self.scopes.push((**lib_env).clone());
+            true
+        } else {
+            false
+        };
+        let pushed_dir = if let Some(ref dd) = user_mod.def_dir {
+            self.dir_stack.push(dd.clone());
+            true
+        } else {
+            false
+        };
 
         let mut frame = ScopeFrame::new();
         frame.vars.insert(
@@ -893,37 +1735,52 @@ impl Evaluator {
             Value::Number(child_stmts.len() as f64),
         );
 
-        // Propagate any special `$`-prefixed named arguments dynamically.
         for (k, v) in named {
             if k.starts_with('$') {
                 frame.vars.insert(k.clone(), v.clone());
             }
         }
 
-        // Bind module parameters (named overrides positional overrides default).
         self.scopes.push(frame);
+        let mut param_err = None;
         for (i, param) in user_mod.params.iter().enumerate() {
             let val = if let Some(v) = named.get(&param.name) {
                 v.clone()
             } else if let Some(v) = pos.get(i) {
                 v.clone()
             } else if let Some(ref def_expr) = param.default {
-                self.eval_expr(def_expr)?
+                match self.eval_expr(def_expr) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        param_err = Some(e);
+                        break;
+                    }
+                }
             } else {
                 Value::Undef
             };
             self.set_var(param.name.clone(), val, false);
         }
 
-        self.children_stack.push(ChildrenContext {
-            stmts: child_stmts,
-            caller_scopes,
-        });
+        let res = if let Some(e) = param_err {
+            Err(e)
+        } else {
+            self.children_stack.push(ChildrenContext {
+                stmts: child_stmts,
+                caller_scopes,
+            });
+            let r = self.eval_stmt(&user_mod.body);
+            self.children_stack.pop();
+            r
+        };
 
-        let res = self.eval_stmt(&user_mod.body);
-
-        self.children_stack.pop();
         self.scopes.pop();
+        if pushed_dir {
+            self.dir_stack.pop();
+        }
+        if pushed_lib {
+            self.scopes.pop();
+        }
         res
     }
 
@@ -976,7 +1833,6 @@ impl Evaluator {
             _ => Vec::new(),
         };
 
-        // Temporarily restore caller scope (preserving dynamic `$` vars) to evaluate children.
         let saved_scopes = std::mem::replace(&mut self.scopes, ctx.caller_scopes);
         let saved_ctx = self.children_stack.pop();
 
@@ -1034,13 +1890,11 @@ impl Evaluator {
                     end: e,
                 })
             }
-            Expr::ListComp {
-                bindings,
-                cond,
-                body,
-            } => {
+            Expr::ListComp(elems) => {
                 let mut out = Vec::new();
-                self.eval_list_comp(bindings, 0, cond.as_deref(), body, &mut out)?;
+                for elem in elems {
+                    self.eval_list_elem(elem, &mut out)?;
+                }
                 Ok(Value::Vector(out))
             }
             Expr::Unary { op, expr } => {
@@ -1048,7 +1902,6 @@ impl Evaluator {
                 eval_unary(*op, v)
             }
             Expr::Binary { op, lhs, rhs } => {
-                // Short-circuit logical operators
                 if *op == BinOp::And {
                     let lv = self.eval_expr(lhs)?;
                     if !lv.is_truthy() {
@@ -1128,26 +1981,114 @@ impl Evaluator {
                 self.scopes.pop();
                 res
             }
+            Expr::Assert { args, body } => {
+                self.check_assert_args(args)?;
+                self.eval_expr(body)
+            }
+            Expr::Echo { args, body } => {
+                self.eval_echo_args(args)?;
+                self.eval_expr(body)
+            }
             Expr::Call { name, args } => self.eval_func_call(name, args),
         }
     }
 
-    fn eval_list_comp(
+    fn eval_list_elem(&mut self, elem: &ListElem, out: &mut Vec<Value>) -> ScadResult<()> {
+        self.tick()?;
+        match elem {
+            ListElem::Expr(e) => {
+                out.push(self.eval_expr(e)?);
+                Ok(())
+            }
+            ListElem::Each(inner) => {
+                let mut tmp = Vec::new();
+                self.eval_list_elem(inner, &mut tmp)?;
+                for val in tmp {
+                    match val {
+                        Value::Vector(v) => out.extend(v),
+                        Value::Range { start, step, end } => {
+                            out.extend(expand_iterable(&Value::Range { start, step, end })?);
+                        }
+                        Value::String(s) => {
+                            out.extend(s.chars().map(|c| Value::String(c.to_string())));
+                        }
+                        other => out.push(other),
+                    }
+                }
+                Ok(())
+            }
+            ListElem::For { bindings, body } => self.eval_list_for_bindings(bindings, 0, body, out),
+            ListElem::CFor {
+                init,
+                cond,
+                update,
+                body,
+            } => {
+                self.scopes.push(ScopeFrame::new());
+                let res = (|| -> ScadResult<()> {
+                    for (name, expr) in init {
+                        let val = self.eval_expr(expr)?;
+                        self.set_var(name.clone(), val, false);
+                    }
+                    let mut iters = 0usize;
+                    while self.eval_expr(cond)?.is_truthy() {
+                        iters += 1;
+                        if iters > MAX_LOOP_ITERS {
+                            return Err(ScadError::LimitExceeded(
+                                "C-style for comprehension exceeds iteration limit".to_string(),
+                            ));
+                        }
+                        self.tick()?;
+                        self.eval_list_elem(body, out)?;
+
+                        // OpenSCAD evaluates C-style for update clauses sequentially left-to-right.
+                        for (name, expr) in update {
+                            let val = self.eval_expr(expr)?;
+                            self.set_var(name.clone(), val, false);
+                        }
+                    }
+                    Ok(())
+                })();
+                self.scopes.pop();
+                res
+            }
+            ListElem::If {
+                cond,
+                then_elem,
+                else_elem,
+            } => {
+                if self.eval_expr(cond)?.is_truthy() {
+                    self.eval_list_elem(then_elem, out)
+                } else if let Some(el) = else_elem {
+                    self.eval_list_elem(el, out)
+                } else {
+                    Ok(())
+                }
+            }
+            ListElem::Let { bindings, body } => {
+                self.scopes.push(ScopeFrame::new());
+                let res = (|| -> ScadResult<()> {
+                    for (name, expr) in bindings {
+                        let val = self.eval_expr(expr)?;
+                        self.set_var(name.clone(), val, false);
+                    }
+                    self.eval_list_elem(body, out)
+                })();
+                self.scopes.pop();
+                res
+            }
+        }
+    }
+
+    fn eval_list_for_bindings(
         &mut self,
         bindings: &[(String, Expr)],
         idx: usize,
-        cond: Option<&Expr>,
-        body: &Expr,
+        body: &ListElem,
         out: &mut Vec<Value>,
     ) -> ScadResult<()> {
         let Some((var_name, iter_expr)) = bindings.get(idx) else {
-            if let Some(c_expr) = cond {
-                if !self.eval_expr(c_expr)?.is_truthy() {
-                    return Ok(());
-                }
-            }
-            out.push(self.eval_expr(body)?);
-            return Ok(());
+            return self.eval_list_elem(body, out);
         };
         let iter_val = self.eval_expr(iter_expr)?;
         let items = expand_iterable(&iter_val)?;
@@ -1155,7 +2096,7 @@ impl Evaluator {
             self.tick()?;
             self.scopes.push(ScopeFrame::new());
             self.set_var(var_name.clone(), item, false);
-            let res = self.eval_list_comp(bindings, idx + 1, cond, body, out);
+            let res = self.eval_list_for_bindings(bindings, idx + 1, body, out);
             self.scopes.pop();
             res?;
         }
@@ -1174,27 +2115,49 @@ impl Evaluator {
 
         // Check user-defined functions first
         if let Some(func) = self.get_func(name) {
+            let pushed_lib = if let Some(ref lib_env) = func.lib_env {
+                self.scopes.push((**lib_env).clone());
+                true
+            } else {
+                false
+            };
             self.scopes.push(ScopeFrame::new());
+            let mut param_err = None;
             for (i, param) in func.params.iter().enumerate() {
                 let val = if let Some(v) = named.get(&param.name) {
                     v.clone()
                 } else if let Some(v) = pos.get(i) {
                     v.clone()
                 } else if let Some(ref def_expr) = param.default {
-                    self.eval_expr(def_expr)?
+                    match self.eval_expr(def_expr) {
+                        Ok(v) => v,
+                        Err(e) => {
+                            param_err = Some(e);
+                            break;
+                        }
+                    }
                 } else {
                     Value::Undef
                 };
                 self.set_var(param.name.clone(), val, false);
             }
-            let res = self.eval_expr(&func.body);
+            let res = if let Some(e) = param_err {
+                Err(e)
+            } else {
+                self.eval_expr(&func.body)
+            };
             self.scopes.pop();
+            if pushed_lib {
+                self.scopes.pop();
+            }
             return res;
         }
 
         // OpenSCAD built-in functions (angles in DEGREES!)
         let arg0 = pos.first();
         let arg1 = pos.get(1);
+        let arg2 = pos.get(2);
+        let arg3 = pos.get(3);
 
         let val = match name {
             "sin" => arg0
@@ -1287,17 +2250,38 @@ impl Evaluator {
                 }
                 _ => Value::Undef,
             },
-            "cross" => match (arg0.and_then(value_to_vec3), arg1.and_then(value_to_vec3)) {
-                (Some(a), Some(b)) => {
+            "cross" => {
+                if let (Some(a), Some(b)) =
+                    (arg0.and_then(value_to_vec3), arg1.and_then(value_to_vec3))
+                {
                     let c = a.cross(b);
                     Value::Vector(vec![
                         Value::Number(c.0),
                         Value::Number(c.1),
                         Value::Number(c.2),
                     ])
+                } else if let (Some(a), Some(b)) =
+                    (arg0.and_then(value_to_vec2), arg1.and_then(value_to_vec2))
+                {
+                    Value::Number(a.0 * b.1 - a.1 * b.0)
+                } else {
+                    Value::Undef
                 }
-                _ => Value::Undef,
-            },
+            }
+            "lookup" => eval_lookup(arg0, arg1),
+            "search" => {
+                let num_ret = named
+                    .get("num_returns_per_match")
+                    .or(arg2)
+                    .and_then(Value::as_num)
+                    .map_or(1usize, |n| n.max(0.0).round() as usize);
+                let idx_col = named
+                    .get("index_col_num")
+                    .or(arg3)
+                    .and_then(Value::as_num)
+                    .map_or(0usize, |n| n.max(0.0).round() as usize);
+                eval_search(arg0, arg1, num_ret, idx_col)
+            }
             "concat" => {
                 let mut out = Vec::new();
                 for v in pos {
@@ -1315,6 +2299,20 @@ impl Evaluator {
                 }
                 Value::String(s)
             }
+            "chr" => {
+                let mut out = String::new();
+                for v in &pos {
+                    append_chr(&mut out, v);
+                }
+                Value::String(out)
+            }
+            "ord" => match arg0 {
+                Some(Value::String(s)) => s
+                    .chars()
+                    .next()
+                    .map_or(Value::Undef, |c| Value::Number(u32::from(c) as f64)),
+                _ => Value::Undef,
+            },
             "is_undef" => Value::Bool(matches!(arg0, Some(Value::Undef) | None)),
             "is_bool" => Value::Bool(matches!(arg0, Some(Value::Bool(_)))),
             "is_num" => Value::Bool(matches!(arg0, Some(Value::Number(_)))),
@@ -1324,6 +2322,174 @@ impl Evaluator {
         };
         Ok(val)
     }
+}
+
+fn append_chr(out: &mut String, val: &Value) {
+    match val {
+        Value::Number(n) if n.is_finite() && *n >= 0.0 => {
+            if let Some(c) = char::from_u32(n.trunc() as u32) {
+                out.push(c);
+            }
+        }
+        Value::Vector(list) => {
+            for item in list {
+                append_chr(out, item);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn eval_lookup(key_val: Option<&Value>, table_val: Option<&Value>) -> Value {
+    let (Some(key), Some(Value::Vector(rows))) = (key_val.and_then(Value::as_num), table_val)
+    else {
+        return Value::Undef;
+    };
+    let mut pairs: Vec<(f64, f64)> = Vec::new();
+    for row in rows {
+        if let Some(v) = row.as_vec() {
+            if let (Some(k), Some(val)) = (
+                v.first().and_then(Value::as_num),
+                v.get(1).and_then(Value::as_num),
+            ) {
+                pairs.push((k, val));
+            }
+        }
+    }
+    if pairs.is_empty() {
+        return Value::Undef;
+    }
+    pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
+
+    let Some(&(first_k, first_v)) = pairs.first() else {
+        return Value::Undef;
+    };
+    if key <= first_k {
+        return Value::Number(first_v);
+    }
+    let Some(&(last_k, last_v)) = pairs.last() else {
+        return Value::Undef;
+    };
+    if key >= last_k {
+        return Value::Number(last_v);
+    }
+
+    for w in pairs.windows(2) {
+        if let (Some(&(k0, v0)), Some(&(k1, v1))) = (w.first(), w.get(1)) {
+            if key >= k0 && key <= k1 {
+                let span = k1 - k0;
+                if span.abs() < 1e-15 {
+                    return Value::Number(v0);
+                }
+                let t = (key - k0) / span;
+                return Value::Number(v0 + (v1 - v0) * t);
+            }
+        }
+    }
+    Value::Number(last_v)
+}
+
+fn eval_search(
+    match_val: Option<&Value>,
+    haystack: Option<&Value>,
+    num_returns: usize,
+    index_col: usize,
+) -> Value {
+    let (Some(mv), Some(hay)) = (match_val, haystack) else {
+        return Value::Vector(Vec::new());
+    };
+
+    let find_matches = |needle: &Value| -> Vec<usize> {
+        let mut hits = Vec::new();
+        match hay {
+            Value::String(s) => {
+                if let Value::String(ns) = needle {
+                    if let Some(nc) = ns.chars().next() {
+                        for (idx, ch) in s.chars().enumerate() {
+                            if ch == nc {
+                                hits.push(idx);
+                                if num_returns > 0 && hits.len() >= num_returns {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Value::Vector(list) => {
+                for (idx, item) in list.iter().enumerate() {
+                    let target = match item {
+                        Value::Vector(sub) => sub.get(index_col).unwrap_or(&Value::Undef),
+                        other => other,
+                    };
+                    if values_equal(needle, target) {
+                        hits.push(idx);
+                        if num_returns > 0 && hits.len() >= num_returns {
+                            break;
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+        hits
+    };
+
+    match mv {
+        Value::String(s) => {
+            let mut out = Vec::new();
+            for ch in s.chars() {
+                let needle = Value::String(ch.to_string());
+                let hits = find_matches(&needle);
+                if num_returns == 1 {
+                    if let Some(&first) = hits.first() {
+                        out.push(Value::Number(first as f64));
+                    }
+                } else {
+                    out.push(Value::Vector(
+                        hits.into_iter().map(|i| Value::Number(i as f64)).collect(),
+                    ));
+                }
+            }
+            Value::Vector(out)
+        }
+        Value::Vector(needles) => {
+            let mut out = Vec::new();
+            for needle in needles {
+                let hits = find_matches(needle);
+                if num_returns == 1 {
+                    if let Some(&first) = hits.first() {
+                        out.push(Value::Number(first as f64));
+                    } else {
+                        out.push(Value::Vector(Vec::new()));
+                    }
+                } else {
+                    out.push(Value::Vector(
+                        hits.into_iter().map(|i| Value::Number(i as f64)).collect(),
+                    ));
+                }
+            }
+            Value::Vector(out)
+        }
+        scalar => {
+            let hits = find_matches(scalar);
+            Value::Vector(hits.into_iter().map(|i| Value::Number(i as f64)).collect())
+        }
+    }
+}
+
+fn normalize_lexical_path(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for comp in path.components() {
+        match comp {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
 }
 
 fn collect_minmax_numbers(pos: &[Value]) -> Vec<f64> {
@@ -1397,19 +2563,31 @@ fn eval_binary(op: BinOp, lhs: Value, rhs: Value) -> ScadResult<Value> {
         BinOp::Ne => Ok(Value::Bool(!values_equal(&lhs, &rhs))),
         BinOp::Lt => Ok(Value::Bool(match (lhs.as_num(), rhs.as_num()) {
             (Some(a), Some(b)) => a < b,
-            _ => false,
+            _ => match (lhs.as_str(), rhs.as_str()) {
+                (Some(a), Some(b)) => a < b,
+                _ => false,
+            },
         })),
         BinOp::Le => Ok(Value::Bool(match (lhs.as_num(), rhs.as_num()) {
             (Some(a), Some(b)) => a <= b,
-            _ => false,
+            _ => match (lhs.as_str(), rhs.as_str()) {
+                (Some(a), Some(b)) => a <= b,
+                _ => false,
+            },
         })),
         BinOp::Gt => Ok(Value::Bool(match (lhs.as_num(), rhs.as_num()) {
             (Some(a), Some(b)) => a > b,
-            _ => false,
+            _ => match (lhs.as_str(), rhs.as_str()) {
+                (Some(a), Some(b)) => a > b,
+                _ => false,
+            },
         })),
         BinOp::Ge => Ok(Value::Bool(match (lhs.as_num(), rhs.as_num()) {
             (Some(a), Some(b)) => a >= b,
-            _ => false,
+            _ => match (lhs.as_str(), rhs.as_str()) {
+                (Some(a), Some(b)) => a >= b,
+                _ => false,
+            },
         })),
         BinOp::Add => match (lhs, rhs) {
             (Value::Number(a), Value::Number(b)) => Ok(Value::Number(a + b)),
@@ -1445,7 +2623,6 @@ fn eval_binary(op: BinOp, lhs: Value, rhs: Value) -> ScadResult<Value> {
                 Ok(Value::Vector(out))
             }
             (Value::Vector(a), Value::Vector(b)) => {
-                // Dot product of numeric vectors
                 if a.len() == b.len() && a.iter().all(|x| x.as_num().is_some()) {
                     let mut sum = 0.0;
                     for (ea, eb) in a.iter().zip(b.iter()) {
@@ -1537,6 +2714,46 @@ fn value_to_mat4(val: &Value) -> Option<Mat4> {
     Some(Mat4 { m })
 }
 
+/// Compile an OpenSCAD `.scad` script into full [`CompileOutput`] (3D mesh, 2D geometry, echoes).
+pub fn compile_scad_full(src: &str, opts: &CompileOptions) -> ScadResult<CompileOutput> {
+    let stmts = parse_program(src)?;
+    let mut eval = Evaluator::new(opts)?;
+    let nodes = eval.eval_stmt_list(&stmts, true)?;
+    let mut solids = Vec::new();
+    let mut geom2d = Geometry2D::empty();
+    for n in nodes {
+        match n {
+            GeomNode::Solid(m) => {
+                if !m.is_empty() {
+                    solids.push(m);
+                }
+            }
+            GeomNode::Shape2D(g) => geom2d.extend(g),
+        }
+    }
+    let mesh = csg_union_many(solids);
+    Ok(CompileOutput {
+        mesh,
+        geometry_2d: geom2d,
+        echoes: eval.echoes,
+    })
+}
+
+/// Compile an OpenSCAD `.scad` file from disk, resolving `include`/`use`/`import` relative to it.
+pub fn compile_scad_file(
+    path: &Path,
+    defines: &BTreeMap<String, String>,
+) -> ScadResult<CompileOutput> {
+    let src = std::fs::read_to_string(path)
+        .map_err(|e| ScadError::ExportError(format!("failed to read '{}': {e}", path.display())))?;
+    let opts = CompileOptions {
+        defines: defines.clone(),
+        base_dir: path.parent().map(Path::to_path_buf),
+        virtual_files: BTreeMap::new(),
+    };
+    compile_scad_full(&src, &opts)
+}
+
 /// Compile an OpenSCAD `.scad` script into a 3D [`TriangleMesh`].
 pub fn compile_scad(src: &str) -> ScadResult<TriangleMesh> {
     compile_scad_with_defines(src, &BTreeMap::new())
@@ -1547,24 +2764,19 @@ pub fn compile_scad_with_defines(
     src: &str,
     defines: &BTreeMap<String, String>,
 ) -> ScadResult<TriangleMesh> {
-    let stmts = parse_program(src)?;
-    let mut eval = Evaluator::new(defines)?;
-    let nodes = eval.eval_stmt_list(&stmts, true)?;
-    let solids: Vec<TriangleMesh> = nodes
-        .into_iter()
-        .filter_map(|n| match n {
-            GeomNode::Solid(m) => Some(m),
-            GeomNode::Shape2D(_) => None,
-        })
-        .collect();
-    Ok(csg_union_many(solids))
+    let opts = CompileOptions {
+        defines: defines.clone(),
+        base_dir: None,
+        virtual_files: BTreeMap::new(),
+    };
+    Ok(compile_scad_full(src, &opts)?.mesh)
 }
 
 /// Evaluate a single `.scad` expression after executing the setup statements in `scad_prelude`.
 pub fn eval_scad_expr(scad_prelude: &str, expr_src: &str) -> ScadResult<Value> {
     let stmts = parse_program(scad_prelude)?;
     let expr = parse_expression(expr_src)?;
-    let mut eval = Evaluator::new(&BTreeMap::new())?;
+    let mut eval = Evaluator::new(&CompileOptions::default())?;
     let _ = eval.eval_stmt_list(&stmts, true)?;
     eval.eval_expr(&expr)
 }

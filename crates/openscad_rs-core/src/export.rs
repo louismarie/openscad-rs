@@ -1,6 +1,8 @@
 use crate::error::{ScadError, ScadResult};
 use crate::math::Vec3;
 use crate::mesh::{weld_mesh, TriangleMesh};
+use crate::primitives::Geometry2D;
+use std::collections::BTreeMap;
 use std::fmt::Write;
 
 /// Compute the unit outward normal of a triangle `(a, b, c)` (or `(0, 0, 0)` if degenerate).
@@ -210,4 +212,276 @@ fn parse_stl_ascii(text: &str) -> ScadResult<TriangleMesh> {
         vertices,
         triangles,
     }))
+}
+
+/// Export a 2D [`Geometry2D`] to deterministic SVG 1.1 matching OpenSCAD's Y-flipped coordinate system.
+pub fn export_svg(geom: &Geometry2D) -> String {
+    let (min_x, min_y, max_x, max_y) = geom.bbox().unwrap_or((0.0, 0.0, 0.0, 0.0));
+    let width = (max_x - min_x).max(0.0);
+    let height = (max_y - min_y).max(0.0);
+
+    let mut out = String::with_capacity(512);
+    let _ = writeln!(out, "<?xml version=\"1.0\" standalone=\"no\"?>");
+    let _ = writeln!(
+        out,
+        "<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\" \"http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd\">"
+    );
+    let _ = writeln!(
+        out,
+        "<svg width=\"{:.6}mm\" height=\"{:.6}mm\" viewBox=\"{:.6} {:.6} {:.6} {:.6}\" xmlns=\"http://www.w3.org/2000/svg\" version=\"1.1\">",
+        width,
+        height,
+        min_x,
+        -max_y,
+        width,
+        height
+    );
+    let _ = writeln!(out, "<title>OpenSCAD Model</title>");
+
+    if !geom.polygons.is_empty() {
+        let mut d = String::new();
+        for poly in &geom.polygons {
+            append_svg_ring(&mut d, &poly.outer);
+            for hole in &poly.holes {
+                append_svg_ring(&mut d, hole);
+            }
+        }
+        let _ = writeln!(
+            out,
+            "<path d=\"{}\" stroke=\"black\" fill=\"lightgray\" fill-rule=\"evenodd\" stroke-width=\"0.5\"/>",
+            d.trim()
+        );
+    }
+
+    let _ = writeln!(out, "</svg>");
+    out
+}
+
+fn append_svg_ring(out: &mut String, ring: &[crate::math::Vec2]) {
+    if ring.len() < 3 {
+        return;
+    }
+    for (i, p) in ring.iter().enumerate() {
+        let cmd = if i == 0 { "M" } else { "L" };
+        let y_svg = if p.1.abs() < 1e-12 { 0.0 } else { -p.1 };
+        let x_svg = if p.0.abs() < 1e-12 { 0.0 } else { p.0 };
+        let _ = write!(out, "{cmd} {x_svg:.6},{y_svg:.6} ");
+    }
+    out.push_str("Z ");
+}
+
+/// Export a 3D [`TriangleMesh`] to a deterministic, spec-compliant 3MF (ZIP + XML) archive.
+pub fn export_3mf(mesh: &TriangleMesh) -> Vec<u8> {
+    let content_types = r#"<?xml version="1.0" encoding="UTF-8"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>
+</Types>
+"#;
+
+    let rels = r#"<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>
+</Relationships>
+"#;
+
+    let mut model = String::with_capacity(
+        512 + mesh.vertices.len().saturating_mul(64) + mesh.triangles.len().saturating_mul(48),
+    );
+    model.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
+    model.push_str("<model unit=\"millimeter\" xml:lang=\"en-US\" xmlns=\"http://schemas.microsoft.com/3dmanufacturing/core/2015/02\">\n");
+    model.push_str("  <metadata name=\"Application\">openscad-rs</metadata>\n");
+    model.push_str("  <resources>\n");
+    model.push_str("    <object id=\"1\" type=\"model\">\n");
+    model.push_str("      <mesh>\n");
+    model.push_str("        <vertices>\n");
+    for v in &mesh.vertices {
+        let _ = writeln!(
+            model,
+            "          <vertex x=\"{:.6}\" y=\"{:.6}\" z=\"{:.6}\"/>",
+            v.0, v.1, v.2
+        );
+    }
+    model.push_str("        </vertices>\n");
+    model.push_str("        <triangles>\n");
+    for &[i0, i1, i2] in &mesh.triangles {
+        if i0 < mesh.vertices.len() && i1 < mesh.vertices.len() && i2 < mesh.vertices.len() {
+            let _ = writeln!(
+                model,
+                "          <triangle v1=\"{i0}\" v2=\"{i1}\" v3=\"{i2}\"/>"
+            );
+        }
+    }
+    model.push_str("        </triangles>\n");
+    model.push_str("      </mesh>\n");
+    model.push_str("    </object>\n");
+    model.push_str("  </resources>\n");
+    model.push_str("  <build>\n");
+    model.push_str("    <item objectid=\"1\"/>\n");
+    model.push_str("  </build>\n");
+    model.push_str("</model>\n");
+
+    let entries: [(&str, &[u8]); 3] = [
+        ("[Content_Types].xml", content_types.as_bytes()),
+        ("_rels/.rels", rels.as_bytes()),
+        ("3D/3dmodel.model", model.as_bytes()),
+    ];
+    build_deterministic_zip(&entries)
+}
+
+/// Pure-Rust IEEE 802.3 CRC32 (tableless deterministic computation).
+fn crc32_ieee(data: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFFu32;
+    for &byte in data {
+        crc ^= u32::from(byte);
+        for _ in 0..8 {
+            if (crc & 1) != 0 {
+                crc = (crc >> 1) ^ 0xEDB8_8320;
+            } else {
+                crc >>= 1;
+            }
+        }
+    }
+    !crc
+}
+
+/// Build a deterministic uncompressed (STORE) ZIP archive valid under PKZIP / 3MF OPC.
+fn build_deterministic_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut central_dir = Vec::new();
+
+    for &(name, data) in entries {
+        let name_bytes = name.as_bytes();
+        let crc = crc32_ieee(data);
+        let size = u32::try_from(data.len()).unwrap_or(u32::MAX);
+        let name_len = u16::try_from(name_bytes.len()).unwrap_or(u16::MAX);
+        let local_offset = u32::try_from(out.len()).unwrap_or(u32::MAX);
+
+        // Local file header (30 bytes + name)
+        out.extend_from_slice(&0x0403_4B50u32.to_le_bytes()); // signature
+        out.extend_from_slice(&20u16.to_le_bytes()); // version needed (2.0)
+        out.extend_from_slice(&0u16.to_le_bytes()); // flags
+        out.extend_from_slice(&0u16.to_le_bytes()); // compression = STORE
+        out.extend_from_slice(&0u16.to_le_bytes()); // mod time
+        out.extend_from_slice(&0u16.to_le_bytes()); // mod date
+        out.extend_from_slice(&crc.to_le_bytes());
+        out.extend_from_slice(&size.to_le_bytes()); // compressed size
+        out.extend_from_slice(&size.to_le_bytes()); // uncompressed size
+        out.extend_from_slice(&name_len.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes()); // extra len
+        out.extend_from_slice(name_bytes);
+        out.extend_from_slice(data);
+
+        // Central directory file header (46 bytes + name)
+        central_dir.extend_from_slice(&0x0201_4B50u32.to_le_bytes()); // signature
+        central_dir.extend_from_slice(&20u16.to_le_bytes()); // version made by
+        central_dir.extend_from_slice(&20u16.to_le_bytes()); // version needed
+        central_dir.extend_from_slice(&0u16.to_le_bytes()); // flags
+        central_dir.extend_from_slice(&0u16.to_le_bytes()); // compression = STORE
+        central_dir.extend_from_slice(&0u16.to_le_bytes()); // mod time
+        central_dir.extend_from_slice(&0u16.to_le_bytes()); // mod date
+        central_dir.extend_from_slice(&crc.to_le_bytes());
+        central_dir.extend_from_slice(&size.to_le_bytes());
+        central_dir.extend_from_slice(&size.to_le_bytes());
+        central_dir.extend_from_slice(&name_len.to_le_bytes());
+        central_dir.extend_from_slice(&0u16.to_le_bytes()); // extra len
+        central_dir.extend_from_slice(&0u16.to_le_bytes()); // comment len
+        central_dir.extend_from_slice(&0u16.to_le_bytes()); // disk number
+        central_dir.extend_from_slice(&0u16.to_le_bytes()); // internal attrs
+        central_dir.extend_from_slice(&0u32.to_le_bytes()); // external attrs
+        central_dir.extend_from_slice(&local_offset.to_le_bytes());
+        central_dir.extend_from_slice(name_bytes);
+    }
+
+    let cd_offset = u32::try_from(out.len()).unwrap_or(u32::MAX);
+    let cd_size = u32::try_from(central_dir.len()).unwrap_or(u32::MAX);
+    let count = u16::try_from(entries.len()).unwrap_or(u16::MAX);
+
+    out.extend_from_slice(&central_dir);
+
+    // End of central directory record (22 bytes)
+    out.extend_from_slice(&0x0605_4B50u32.to_le_bytes()); // signature
+    out.extend_from_slice(&0u16.to_le_bytes()); // disk number
+    out.extend_from_slice(&0u16.to_le_bytes()); // cd start disk
+    out.extend_from_slice(&count.to_le_bytes()); // entries on disk
+    out.extend_from_slice(&count.to_le_bytes()); // total entries
+    out.extend_from_slice(&cd_size.to_le_bytes());
+    out.extend_from_slice(&cd_offset.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes()); // comment len
+
+    out
+}
+
+/// Parse and verify CRC32 integrity of a STORE-encoded 3MF ZIP archive, returning its UTF-8 entries.
+pub fn inspect_3mf_zip(bytes: &[u8]) -> ScadResult<BTreeMap<String, String>> {
+    let mut out = BTreeMap::new();
+    let mut pos = 0usize;
+
+    while pos + 4 <= bytes.len() {
+        let sig = read_u32_le(bytes, pos)?;
+        if sig == 0x0201_4B50 || sig == 0x0605_4B50 {
+            break;
+        }
+        if sig != 0x0403_4B50 {
+            return Err(ScadError::ExportError(format!(
+                "invalid ZIP local header signature 0x{sig:08x} at offset {pos}"
+            )));
+        }
+        let method = read_u16_le(bytes, pos + 8)?;
+        if method != 0 {
+            return Err(ScadError::ExportError(format!(
+                "unsupported ZIP compression method {method} in 3MF inspector"
+            )));
+        }
+        let expected_crc = read_u32_le(bytes, pos + 14)?;
+        let size = read_u32_le(bytes, pos + 18)? as usize;
+        let name_len = read_u16_le(bytes, pos + 26)? as usize;
+        let extra_len = read_u16_le(bytes, pos + 28)? as usize;
+
+        let name_start = pos + 30;
+        let name_end = name_start + name_len;
+        let data_start = name_end + extra_len;
+        let data_end = data_start + size;
+
+        let name_slice = bytes
+            .get(name_start..name_end)
+            .ok_or_else(|| ScadError::ExportError("truncated ZIP entry name".to_string()))?;
+        let data_slice = bytes
+            .get(data_start..data_end)
+            .ok_or_else(|| ScadError::ExportError("truncated ZIP entry data".to_string()))?;
+
+        let actual_crc = crc32_ieee(data_slice);
+        if actual_crc != expected_crc {
+            return Err(ScadError::ExportError(format!(
+                "CRC32 mismatch in 3MF archive (expected 0x{expected_crc:08x}, got 0x{actual_crc:08x})"
+            )));
+        }
+
+        let name = std::str::from_utf8(name_slice)
+            .map_err(|_| ScadError::ExportError("non-UTF-8 entry name in 3MF".to_string()))?
+            .to_string();
+        let text = std::str::from_utf8(data_slice)
+            .map_err(|_| ScadError::ExportError("non-UTF-8 XML entry in 3MF".to_string()))?
+            .to_string();
+        out.insert(name, text);
+        pos = data_end;
+    }
+
+    Ok(out)
+}
+
+fn read_u16_le(bytes: &[u8], offset: usize) -> ScadResult<u16> {
+    let arr: [u8; 2] = bytes
+        .get(offset..(offset + 2))
+        .and_then(|s| s.try_into().ok())
+        .ok_or_else(|| ScadError::ExportError("unexpected EOF reading u16".to_string()))?;
+    Ok(u16::from_le_bytes(arr))
+}
+
+fn read_u32_le(bytes: &[u8], offset: usize) -> ScadResult<u32> {
+    let arr: [u8; 4] = bytes
+        .get(offset..(offset + 4))
+        .and_then(|s| s.try_into().ok())
+        .ok_or_else(|| ScadError::ExportError("unexpected EOF reading u32".to_string()))?;
+    Ok(u32::from_le_bytes(arr))
 }

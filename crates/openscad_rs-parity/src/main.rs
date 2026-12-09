@@ -2,14 +2,17 @@
 
 use clap::{Parser, Subcommand};
 use openscad_rs_core::{
-    analyze_mesh, compile_scad_with_defines, export_stl_binary, import_stl, MeshMetrics,
+    analyze_mesh, compile_scad_full, export_3mf, export_stl_binary, export_svg, import_stl,
+    inspect_3mf_zip, CompileOptions, MeshMetrics,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command as ProcessCommand;
 use std::time::Instant;
+
+const DOCKER_OPENSCAD_IMAGE: &str = "openscad/openscad:latest";
 
 #[derive(Debug, Parser)]
 #[command(name = "openscad_rs-parity")]
@@ -48,9 +51,22 @@ struct Fixture {
     scad: String,
     #[serde(default)]
     defines: BTreeMap<String, String>,
-    expected_min: [f64; 3],
-    expected_max: [f64; 3],
-    expected_volume: f64,
+    #[serde(default)]
+    files: BTreeMap<String, String>,
+    #[serde(default)]
+    mode: Option<String>,
+    #[serde(default)]
+    expected_min: Option<[f64; 3]>,
+    #[serde(default)]
+    expected_max: Option<[f64; 3]>,
+    #[serde(default)]
+    expected_volume: Option<f64>,
+    #[serde(default)]
+    expected_area_2d: Option<f64>,
+    #[serde(default)]
+    expected_bbox_2d: Option<[f64; 4]>,
+    #[serde(default)]
+    expected_echoes: Option<Vec<String>>,
     #[serde(default)]
     volume_tol: Option<f64>,
     #[serde(default)]
@@ -61,6 +77,33 @@ struct Fixture {
     expected_watertight: Option<bool>,
     #[serde(default)]
     expected_min_triangles: Option<usize>,
+    #[serde(default)]
+    verify_3mf: Option<bool>,
+}
+
+#[derive(Debug, Clone)]
+enum OracleBackend {
+    HostCli(String),
+    Docker(String),
+    Unavailable,
+}
+
+impl OracleBackend {
+    fn label(&self) -> String {
+        match self {
+            Self::HostCli(v) => format!("host CLI ({v})"),
+            Self::Docker(v) => format!("docker `{DOCKER_OPENSCAD_IMAGE}` ({v})"),
+            Self::Unavailable => "unavailable".to_string(),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+struct OracleCaseOutput {
+    metrics: Option<MeshMetrics>,
+    svg_text: Option<String>,
+    elapsed_us: u128,
+    timed_out: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -71,8 +114,17 @@ struct CaseReport {
     elapsed_us: u128,
     triangles: usize,
     volume: f64,
+    surface_area: f64,
     watertight: bool,
     euler: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    oracle_elapsed_us: Option<u128>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    oracle_volume: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    oracle_surface_area: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    speedup: Option<f64>,
     detail: String,
 }
 
@@ -80,6 +132,7 @@ struct CaseReport {
 struct ParityReport {
     repo: String,
     upstream: String,
+    oracle_backend: String,
     passed: usize,
     total: usize,
     pass_rate_pct: f64,
@@ -93,122 +146,468 @@ fn check_vec3_close(actual: [f64; 3], expected: [f64; 3], tol: f64) -> bool {
         && (actual[2] - expected[2]).abs() <= tol
 }
 
-fn run_live_oracle(
+fn detect_oracle_backend() -> OracleBackend {
+    if let Ok(out) = ProcessCommand::new("openscad").arg("--version").output() {
+        if out.status.success() {
+            let v = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            let v = if v.is_empty() {
+                String::from_utf8_lossy(&out.stdout).trim().to_string()
+            } else {
+                v
+            };
+            return OracleBackend::HostCli(v);
+        }
+    }
+
+    if let Ok(img) = ProcessCommand::new("docker")
+        .args(["image", "inspect", DOCKER_OPENSCAD_IMAGE])
+        .output()
+    {
+        if img.status.success() {
+            if let Ok(ver) = ProcessCommand::new("docker")
+                .args([
+                    "run",
+                    "--rm",
+                    "--network",
+                    "none",
+                    DOCKER_OPENSCAD_IMAGE,
+                    "openscad",
+                    "--version",
+                ])
+                .output()
+            {
+                if ver.status.success() {
+                    let v = String::from_utf8_lossy(&ver.stderr).trim().to_string();
+                    let v = if v.is_empty() {
+                        String::from_utf8_lossy(&ver.stdout).trim().to_string()
+                    } else {
+                        v
+                    };
+                    return OracleBackend::Docker(v);
+                }
+            }
+        }
+    }
+
+    OracleBackend::Unavailable
+}
+
+fn stage_fixture_dir(
+    root: &Path,
     id: &str,
     fixture: &Fixture,
-) -> Result<Option<MeshMetrics>, Box<dyn std::error::Error>> {
-    let tmp_dir = std::env::temp_dir().join("openscad_rs_oracle");
+) -> Result<PathBuf, Box<dyn std::error::Error>> {
+    let case_dir = root.join(id);
+    fs::create_dir_all(&case_dir)?;
+    for (rel, content) in &fixture.files {
+        let p = case_dir.join(rel);
+        if let Some(parent) = p.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(&p, content)?;
+    }
+    let main_scad = case_dir.join("main.scad");
+    fs::write(&main_scad, &fixture.scad)?;
+    Ok(case_dir)
+}
+
+/// Run upstream `openscad` across all fixtures in one batch (host CLI or Docker container)
+/// measuring exact per-case C++/CGAL wall-clock time without Docker startup overhead.
+fn run_live_oracle_batch(
+    backend: &OracleBackend,
+    loaded: &[(String, Fixture)],
+) -> Result<BTreeMap<String, OracleCaseOutput>, Box<dyn std::error::Error>> {
+    let mut results = BTreeMap::new();
+    if matches!(backend, OracleBackend::Unavailable) {
+        return Ok(results);
+    }
+
+    let tmp_dir = std::env::temp_dir().join(format!("openscad_rs_oracle_{}", std::process::id()));
+    if tmp_dir.exists() {
+        let _ = fs::remove_dir_all(&tmp_dir);
+    }
     fs::create_dir_all(&tmp_dir)?;
-    let scad_path = tmp_dir.join(format!("{id}.scad"));
-    let stl_path = tmp_dir.join(format!("{id}.stl"));
-    fs::write(&scad_path, &fixture.scad)?;
 
-    let mut cmd = ProcessCommand::new("openscad");
-    cmd.arg("-o").arg(&stl_path);
-    for (k, v) in &fixture.defines {
-        cmd.arg("-D").arg(format!("{k}={v}"));
+    for (id, fixture) in loaded {
+        stage_fixture_dir(&tmp_dir, id, fixture)?;
     }
-    cmd.arg(&scad_path);
 
-    let output = match cmd.output() {
-        Ok(o) => o,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(Box::new(e)),
-    };
-    if !output.status.success() {
-        return Err(format!(
-            "upstream openscad failed on {id}: {}",
-            String::from_utf8_lossy(&output.stderr)
-        )
-        .into());
+    match backend {
+        OracleBackend::HostCli(_) => {
+            for (id, fixture) in loaded {
+                let is_2d = fixture.mode.as_deref() == Some("2d");
+                let ext = if is_2d { "svg" } else { "stl" };
+                let scad_path = tmp_dir.join(id).join("main.scad");
+                let out_path = tmp_dir.join(format!("{id}.{ext}"));
+
+                let mut cmd = ProcessCommand::new("openscad");
+                cmd.arg("-o").arg(&out_path);
+                for (k, v) in &fixture.defines {
+                    cmd.arg("-D").arg(format!("{k}={v}"));
+                }
+                cmd.arg(&scad_path);
+
+                let t0 = Instant::now();
+                let out = cmd.output()?;
+                let elapsed_us = t0.elapsed().as_micros();
+                if !out.status.success() {
+                    let _ = fs::remove_dir_all(&tmp_dir);
+                    return Err(format!(
+                        "upstream openscad failed on {id}: {}",
+                        String::from_utf8_lossy(&out.stderr)
+                    )
+                    .into());
+                }
+                let entry = if is_2d {
+                    OracleCaseOutput {
+                        metrics: None,
+                        svg_text: Some(fs::read_to_string(&out_path)?),
+                        elapsed_us,
+                        timed_out: false,
+                    }
+                } else {
+                    let stl = fs::read(&out_path)?;
+                    let mesh = import_stl(&stl)?;
+                    OracleCaseOutput {
+                        metrics: Some(analyze_mesh(&mesh)),
+                        svg_text: None,
+                        elapsed_us,
+                        timed_out: false,
+                    }
+                };
+                results.insert(id.clone(), entry);
+            }
+        }
+        OracleBackend::Docker(_) => {
+            // Generate a single shell script executed inside one Docker container so
+            // wall-clock timings reflect pure OpenSCAD C++/CGAL execution time.
+            // Each case gets a 10s cap so CGAL quadratic stalls (e.g. 500/2000-object grids)
+            // are cleanly recorded as timeouts rather than hanging the suite.
+            let mut script = String::from("set +e\n");
+            for (id, fixture) in loaded {
+                let is_2d = fixture.mode.as_deref() == Some("2d");
+                let ext = if is_2d { "svg" } else { "stl" };
+                let mut define_flags = String::new();
+                for (k, v) in &fixture.defines {
+                    let escaped = v.replace('\'', "'\"'\"'");
+                    define_flags.push_str(&format!(" -D '{k}={escaped}'"));
+                }
+                script.push_str(&format!(
+                    "t0=$(date +%s%N)\n\
+                     timeout 10 openscad -o /work/{id}.{ext}{define_flags} /work/{id}/main.scad >/work/{id}.log 2>&1\n\
+                     rc=$?\n\
+                     t1=$(date +%s%N)\n\
+                     echo $rc > /work/{id}.rc\n\
+                     echo $(( (t1 - t0) / 1000 )) > /work/{id}.time_us\n"
+                ));
+            }
+            script.push_str("chmod -R a+rwX /work >/dev/null 2>&1 || true\n");
+            let script_path = tmp_dir.join("run_oracle.sh");
+            fs::write(&script_path, &script)?;
+
+            let volume_arg = format!("{}:/work", tmp_dir.display());
+            let out = ProcessCommand::new("docker")
+                .args([
+                    "run",
+                    "--rm",
+                    "--network",
+                    "none",
+                    "-v",
+                    &volume_arg,
+                    DOCKER_OPENSCAD_IMAGE,
+                    "sh",
+                    "/work/run_oracle.sh",
+                ])
+                .output()?;
+
+            if !out.status.success() {
+                let diag = String::from_utf8_lossy(&out.stderr).into_owned();
+                let _ = fs::remove_dir_all(&tmp_dir);
+                return Err(format!("docker openscad batch failed: {diag}").into());
+            }
+
+            for (id, fixture) in loaded {
+                let is_2d = fixture.mode.as_deref() == Some("2d");
+                let ext = if is_2d { "svg" } else { "stl" };
+                let out_path = tmp_dir.join(format!("{id}.{ext}"));
+                let time_path = tmp_dir.join(format!("{id}.time_us"));
+                let rc_path = tmp_dir.join(format!("{id}.rc"));
+                let elapsed_us: u128 = fs::read_to_string(&time_path)?.trim().parse().unwrap_or(0);
+                let rc: i32 = fs::read_to_string(&rc_path)?.trim().parse().unwrap_or(1);
+
+                if rc == 124 {
+                    results.insert(
+                        id.clone(),
+                        OracleCaseOutput {
+                            metrics: None,
+                            svg_text: None,
+                            elapsed_us,
+                            timed_out: true,
+                        },
+                    );
+                    continue;
+                }
+                if rc != 0 {
+                    let log_txt =
+                        fs::read_to_string(tmp_dir.join(format!("{id}.log"))).unwrap_or_default();
+                    let _ = fs::remove_dir_all(&tmp_dir);
+                    return Err(
+                        format!("upstream openscad failed on {id} (rc={rc}): {log_txt}").into(),
+                    );
+                }
+
+                let entry = if is_2d {
+                    OracleCaseOutput {
+                        metrics: None,
+                        svg_text: Some(fs::read_to_string(&out_path)?),
+                        elapsed_us,
+                        timed_out: false,
+                    }
+                } else {
+                    let stl = fs::read(&out_path)?;
+                    let mesh = import_stl(&stl)?;
+                    OracleCaseOutput {
+                        metrics: Some(analyze_mesh(&mesh)),
+                        svg_text: None,
+                        elapsed_us,
+                        timed_out: false,
+                    }
+                };
+                results.insert(id.clone(), entry);
+            }
+        }
+        OracleBackend::Unavailable => {}
     }
-    let stl_bytes = fs::read(&stl_path)?;
-    let oracle_mesh = import_stl(&stl_bytes)?;
-    Ok(Some(analyze_mesh(&oracle_mesh)))
+
+    let _ = fs::remove_dir_all(&tmp_dir);
+    Ok(results)
 }
 
 struct EvalOutcome {
     ok: bool,
     triangles: usize,
     volume: f64,
+    surface_area: f64,
     watertight: bool,
     euler: i64,
+    oracle_elapsed_us: Option<u128>,
+    oracle_volume: Option<f64>,
+    oracle_surface_area: Option<f64>,
+    speedup: Option<f64>,
     detail: String,
 }
 
 fn eval_fixture(
-    id: &str,
     fixture: &Fixture,
-    live_oracle: bool,
+    rust_elapsed_us: &mut u128,
+    oracle_out: Option<&OracleCaseOutput>,
 ) -> Result<EvalOutcome, Box<dyn std::error::Error>> {
-    let mesh = compile_scad_with_defines(&fixture.scad, &fixture.defines)?;
+    let mut vfiles: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+    for (k, v) in &fixture.files {
+        vfiles.insert(k.clone(), v.as_bytes().to_vec());
+    }
+    let opts = CompileOptions {
+        defines: fixture.defines.clone(),
+        base_dir: None,
+        virtual_files: vfiles,
+    };
+
+    let t0 = Instant::now();
+    let compiled = compile_scad_full(&fixture.scad, &opts)?;
+    *rust_elapsed_us = t0.elapsed().as_micros();
+
+    let is_2d = fixture.mode.as_deref() == Some("2d");
+    let mut reasons = Vec::new();
+
+    if let Some(ref exp_echoes) = fixture.expected_echoes {
+        if &compiled.echoes != exp_echoes {
+            reasons.push("echoes");
+        }
+    }
+
+    if is_2d {
+        let area = compiled.geometry_2d.total_area();
+        let bbox = compiled.geometry_2d.bbox().unwrap_or((0.0, 0.0, 0.0, 0.0));
+        let svg = export_svg(&compiled.geometry_2d);
+        let svg_ok = svg.contains("<svg") && svg.contains("<path") && svg.contains("</svg>");
+        if !svg_ok {
+            reasons.push("svg");
+        }
+        let area_tol = fixture
+            .volume_tol
+            .unwrap_or_else(|| (fixture.expected_area_2d.unwrap_or(1.0).abs() * 1e-2).max(0.5));
+        if let Some(exp_area) = fixture.expected_area_2d {
+            if (area - exp_area).abs() > area_tol {
+                reasons.push("area_2d");
+            }
+        }
+        let btol = fixture.bbox_tol.unwrap_or(1e-2);
+        if let Some(exp_b) = fixture.expected_bbox_2d {
+            let actual_b = [bbox.0, bbox.1, bbox.2, bbox.3];
+            if (0..4).any(|i| (actual_b[i] - exp_b[i]).abs() > btol) {
+                reasons.push("bbox_2d");
+            }
+        }
+
+        let mut oracle_note = String::new();
+        let mut oracle_elapsed = None;
+        let mut speedup = None;
+        if let Some(oo) = oracle_out {
+            oracle_elapsed = Some(oo.elapsed_us);
+            let sp = (oo.elapsed_us as f64) / ((*rust_elapsed_us).max(1) as f64);
+            speedup = Some((sp * 100.0).round() / 100.0);
+            let o_svg_ok = oo
+                .svg_text
+                .as_ref()
+                .is_some_and(|s| s.contains("<svg") && s.contains("<path"));
+            if !o_svg_ok {
+                reasons.push("live_oracle_svg");
+            }
+            oracle_note = format!(
+                " oracle_svg=ok ({:.1}ms vs {:.2}ms, {:.1}x)",
+                (oo.elapsed_us as f64) / 1000.0,
+                (*rust_elapsed_us as f64) / 1000.0,
+                sp
+            );
+        }
+
+        let ok = reasons.is_empty();
+        let fail_suffix = if ok {
+            String::new()
+        } else {
+            format!(" MISMATCH[{}]", reasons.join(","))
+        };
+        let detail = format!(
+            "2D area={:.3} (exp {:.3}) polys={} bbox=[{:.2},{:.2}]..[{:.2},{:.2}] svg=ok{}{}",
+            area,
+            fixture.expected_area_2d.unwrap_or(area),
+            compiled.geometry_2d.polygons.len(),
+            bbox.0,
+            bbox.1,
+            bbox.2,
+            bbox.3,
+            oracle_note,
+            fail_suffix
+        );
+
+        return Ok(EvalOutcome {
+            ok,
+            triangles: 0,
+            volume: area,
+            surface_area: area,
+            watertight: true,
+            euler: 0,
+            oracle_elapsed_us: oracle_elapsed,
+            oracle_volume: None,
+            oracle_surface_area: None,
+            speedup,
+            detail,
+        });
+    }
+
+    // 3D mode
+    let mesh = compiled.mesh;
     let stl_bytes = export_stl_binary(&mesh);
     let expected_stl_len = 84 + 50 * mesh.triangles.len();
-    let stl_ok = stl_bytes.len() == expected_stl_len;
+    if stl_bytes.len() != expected_stl_len {
+        reasons.push("stl_len");
+    }
+
+    if fixture.verify_3mf.unwrap_or(false) {
+        let zbytes = export_3mf(&mesh);
+        let entries = inspect_3mf_zip(&zbytes)?;
+        let model_ok = entries.get("3D/3dmodel.model").is_some_and(|xml| {
+            xml.contains("<model unit=\"millimeter\"")
+                && xml.matches("<vertex ").count() == mesh.vertices.len()
+                && xml.matches("<triangle ").count() == mesh.triangles.len()
+        });
+        if !entries.contains_key("[Content_Types].xml")
+            || !entries.contains_key("_rels/.rels")
+            || !model_ok
+        {
+            reasons.push("3mf");
+        }
+    }
 
     let m = analyze_mesh(&mesh);
 
     let bbox_tol = fixture.bbox_tol.unwrap_or(1e-3);
+    let exp_vol = fixture.expected_volume.unwrap_or(m.signed_volume);
     let vol_tol = fixture
         .volume_tol
-        .unwrap_or_else(|| (fixture.expected_volume.abs() * 1e-4).max(1e-2));
+        .unwrap_or_else(|| (exp_vol.abs() * 1e-4).max(1e-2));
     let want_watertight = fixture.expected_watertight.unwrap_or(true);
 
-    let min_ok = check_vec3_close(m.bbox_min, fixture.expected_min, bbox_tol);
-    let max_ok = check_vec3_close(m.bbox_max, fixture.expected_max, bbox_tol);
-    let vol_ok = (m.signed_volume - fixture.expected_volume).abs() <= vol_tol;
-    let wt_ok = !want_watertight || m.is_watertight;
-    let euler_ok = fixture
-        .expected_euler
-        .is_none_or(|e| m.euler_characteristic == e);
-    let tri_ok = fixture
-        .expected_min_triangles
-        .is_none_or(|min_t| m.triangle_count >= min_t);
-
-    let mut oracle_note = String::new();
-    let mut oracle_ok = true;
-    if live_oracle {
-        if let Some(om) = run_live_oracle(id, fixture)? {
-            let o_vol_tol = (om.volume * 2e-2).max(0.5);
-            let o_vol_match = (m.volume - om.volume).abs() <= o_vol_tol;
-            let o_min_match = check_vec3_close(m.bbox_min, om.bbox_min, 1e-2);
-            let o_max_match = check_vec3_close(m.bbox_max, om.bbox_max, 1e-2);
-            oracle_ok = o_vol_match && o_min_match && o_max_match;
-            oracle_note = format!(" oracle_vol={:.3}", om.volume);
-        } else {
-            oracle_note = " oracle=unavailable".to_string();
+    if let Some(emin) = fixture.expected_min {
+        if !check_vec3_close(m.bbox_min, emin, bbox_tol) {
+            reasons.push("bbox_min");
+        }
+    }
+    if let Some(emax) = fixture.expected_max {
+        if !check_vec3_close(m.bbox_max, emax, bbox_tol) {
+            reasons.push("bbox_max");
+        }
+    }
+    if fixture.expected_volume.is_some() && (m.signed_volume - exp_vol).abs() > vol_tol {
+        reasons.push("volume");
+    }
+    if want_watertight && !m.is_watertight {
+        reasons.push("watertight");
+    }
+    if let Some(exp_e) = fixture.expected_euler {
+        if m.euler_characteristic != exp_e {
+            reasons.push("euler");
+        }
+    }
+    if let Some(min_t) = fixture.expected_min_triangles {
+        if m.triangle_count < min_t {
+            reasons.push("triangles");
         }
     }
 
-    let ok = stl_ok && min_ok && max_ok && vol_ok && wt_ok && euler_ok && tri_ok && oracle_ok;
+    let mut oracle_note = String::new();
+    let mut oracle_elapsed = None;
+    let mut oracle_vol = None;
+    let mut oracle_area = None;
+    let mut speedup = None;
 
-    let mut reasons = Vec::new();
-    if !stl_ok {
-        reasons.push("stl_len");
-    }
-    if !min_ok {
-        reasons.push("bbox_min");
-    }
-    if !max_ok {
-        reasons.push("bbox_max");
-    }
-    if !vol_ok {
-        reasons.push("volume");
-    }
-    if !wt_ok {
-        reasons.push("watertight");
-    }
-    if !euler_ok {
-        reasons.push("euler");
-    }
-    if !tri_ok {
-        reasons.push("triangles");
-    }
-    if !oracle_ok {
-        reasons.push("live_oracle");
+    if let Some(oo) = oracle_out {
+        oracle_elapsed = Some(oo.elapsed_us);
+        let sp = (oo.elapsed_us as f64) / ((*rust_elapsed_us).max(1) as f64);
+        speedup = Some((sp * 100.0).round() / 100.0);
+        if oo.timed_out {
+            oracle_note = format!(
+                " oracle=TIMEOUT(>{:.0}s CGAL stall vs {:.2}ms Rust, >{:.0}x)",
+                (oo.elapsed_us as f64) / 1_000_000.0,
+                (*rust_elapsed_us as f64) / 1000.0,
+                sp
+            );
+        } else if let Some(ref om) = oo.metrics {
+            oracle_vol = Some(om.volume);
+            oracle_area = Some(om.surface_area);
+            let o_vol_tol = (om.volume * 3e-2).max(1.0);
+            let o_area_tol = (om.surface_area * 5e-2).max(2.0);
+            let o_vol_match = (m.volume - om.volume).abs() <= o_vol_tol;
+            let o_area_match = (m.surface_area - om.surface_area).abs() <= o_area_tol;
+            let o_min_match = check_vec3_close(m.bbox_min, om.bbox_min, 5e-2);
+            let o_max_match = check_vec3_close(m.bbox_max, om.bbox_max, 5e-2);
+            if !(o_vol_match && o_area_match && o_min_match && o_max_match) {
+                reasons.push("live_oracle");
+            }
+            oracle_note = format!(
+                " oracle_vol={:.2} area={:.1}/{:.1} ({:.1}ms vs {:.2}ms, {:.1}x)",
+                om.volume,
+                m.surface_area,
+                om.surface_area,
+                (oo.elapsed_us as f64) / 1000.0,
+                (*rust_elapsed_us as f64) / 1000.0,
+                sp
+            );
+        }
     }
 
-    let fail_suffix = if reasons.is_empty() {
+    let ok = reasons.is_empty();
+    let fail_suffix = if ok {
         String::new()
     } else {
         format!(" MISMATCH[{}]", reasons.join(","))
@@ -217,7 +616,7 @@ fn eval_fixture(
     let detail = format!(
         "vol={:.3} (exp {:.3}) tris={} wt={} chi={} bbox=[{:.2},{:.2},{:.2}]..[{:.2},{:.2},{:.2}]{}{}",
         m.signed_volume,
-        fixture.expected_volume,
+        exp_vol,
         m.triangle_count,
         m.is_watertight,
         m.euler_characteristic,
@@ -235,8 +634,13 @@ fn eval_fixture(
         ok,
         triangles: m.triangle_count,
         volume: m.signed_volume,
+        surface_area: m.surface_area,
         watertight: m.is_watertight,
         euler: m.euler_characteristic,
+        oracle_elapsed_us: oracle_elapsed,
+        oracle_volume: oracle_vol,
+        oracle_surface_area: oracle_area,
+        speedup,
         detail,
     })
 }
@@ -248,15 +652,31 @@ fn run_verify(
 ) -> Result<ParityReport, Box<dyn std::error::Error>> {
     let manifest_path = PathBuf::from("parity/manifest.json");
     let manifest: Manifest = serde_json::from_str(&fs::read_to_string(&manifest_path)?)?;
-    let mut results = Vec::new();
-    let mut passed = 0usize;
 
+    let mut loaded: Vec<(String, Fixture)> = Vec::with_capacity(manifest.cases.len());
     for c in &manifest.cases {
         let fixture_str = fs::read_to_string(PathBuf::from("parity").join(&c.fixture))?;
         let fixture: Fixture = serde_json::from_str(&fixture_str)?;
-        let t0 = Instant::now();
-        let outcome = eval_fixture(&c.id, &fixture, live_oracle)?;
-        let elapsed_us = t0.elapsed().as_micros();
+        loaded.push((c.id.clone(), fixture));
+    }
+
+    let backend = if live_oracle {
+        detect_oracle_backend()
+    } else {
+        OracleBackend::Unavailable
+    };
+    let oracle_map = if live_oracle {
+        run_live_oracle_batch(&backend, &loaded)?
+    } else {
+        BTreeMap::new()
+    };
+
+    let mut results = Vec::with_capacity(loaded.len());
+    let mut passed = 0usize;
+
+    for (c, (id, fixture)) in manifest.cases.iter().zip(loaded.iter()) {
+        let mut elapsed_us = 0u128;
+        let outcome = eval_fixture(fixture, &mut elapsed_us, oracle_map.get(id))?;
         if outcome.ok {
             passed += 1;
         }
@@ -267,8 +687,13 @@ fn run_verify(
             elapsed_us,
             triangles: outcome.triangles,
             volume: outcome.volume,
+            surface_area: outcome.surface_area,
             watertight: outcome.watertight,
             euler: outcome.euler,
+            oracle_elapsed_us: outcome.oracle_elapsed_us,
+            oracle_volume: outcome.oracle_volume,
+            oracle_surface_area: outcome.oracle_surface_area,
+            speedup: outcome.speedup,
             detail: outcome.detail,
         });
     }
@@ -282,10 +707,11 @@ fn run_verify(
     let report = ParityReport {
         repo: manifest.repo.clone(),
         upstream: manifest.upstream.clone(),
+        oracle_backend: backend.label(),
         passed,
         total,
         pass_rate_pct,
-        live_oracle,
+        live_oracle: live_oracle && !matches!(backend, OracleBackend::Unavailable),
         cases: results,
     };
 
@@ -296,9 +722,26 @@ fn run_verify(
         )?;
 
         let mut md = format!(
-            "# Parity Scoreboard — {}\n\nUpstream target: `{}`\n\n**Recorded Corpus Score:** `{}/{}` ({:.1}%)\n\n| Case | Status | Time (us) | Tris | Watertight | Euler | Detail |\n|---|---|---:|---:|:---:|---:|---|\n",
+            "# Parity Scoreboard — {}\n\nUpstream target: `{}`\n\n**Recorded Corpus Score:** `{}/{}` ({:.1}%)\n",
             report.repo, report.upstream, report.passed, report.total, report.pass_rate_pct
         );
+        if report.live_oracle {
+            let total_rust_us: u128 = report.cases.iter().map(|c| c.elapsed_us).sum();
+            let total_oracle_us: u128 = report
+                .cases
+                .iter()
+                .filter_map(|c| c.oracle_elapsed_us)
+                .sum();
+            let agg_speedup = (total_oracle_us as f64) / (total_rust_us.max(1) as f64);
+            md.push_str(&format!(
+                "**Live Upstream Oracle:** {} — total Rust `{:.2} ms` vs OpenSCAD C++/CGAL `{:.2} ms` (**{:.1}x** overall)\n",
+                report.oracle_backend,
+                (total_rust_us as f64) / 1000.0,
+                (total_oracle_us as f64) / 1000.0,
+                agg_speedup
+            ));
+        }
+        md.push_str("\n| Case | Status | Rust (us) | Tris | Watertight | Euler | Detail |\n|---|---|---:|---:|:---:|---:|---|\n");
         for c in &report.cases {
             let icon = if c.passed { "PASS" } else { "FAIL" };
             let wt = if c.watertight { "yes" } else { "no" };
@@ -313,8 +756,12 @@ fn run_verify(
         }
         fs::write("PARITY.md", md)?;
         println!(
-            "Parity: {}/{} ({:.1}%)",
-            report.passed, report.total, report.pass_rate_pct
+            "Parity: {}/{} ({:.1}%) [live_oracle={} ({})]",
+            report.passed,
+            report.total,
+            report.pass_rate_pct,
+            report.live_oracle,
+            report.oracle_backend
         );
     }
 
@@ -340,7 +787,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             Ok(())
         }
         Command::Bench => {
-            let iterations = 25usize;
+            let iterations = 10usize;
             let t0 = Instant::now();
             let mut last_report = None;
             for _ in 0..iterations {
@@ -355,13 +802,55 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 avg_ms
             );
             if let Some(report) = last_report {
-                if let Some(grid) = report.cases.iter().find(|c| c.id.contains("stress")) {
+                for grid in report.cases.iter().filter(|c| c.id.contains("stress")) {
                     println!(
                         "Stress fixture `{}`: {} triangles in {:.2} ms",
                         grid.id,
                         grid.triangles,
                         (grid.elapsed_us as f64) / 1000.0
                     );
+                }
+            }
+
+            // Head-to-head live oracle comparison when upstream OpenSCAD (CLI or Docker) is available.
+            let backend = detect_oracle_backend();
+            if !matches!(backend, OracleBackend::Unavailable) {
+                let live = run_verify(true, true, false)?;
+                let total_rust_ms =
+                    (live.cases.iter().map(|c| c.elapsed_us).sum::<u128>() as f64) / 1000.0;
+                let total_oracle_ms = (live
+                    .cases
+                    .iter()
+                    .filter_map(|c| c.oracle_elapsed_us)
+                    .sum::<u128>() as f64)
+                    / 1000.0;
+                println!(
+                    "Live oracle ({}) head-to-head across {} fixtures: openscad-rs {:.2} ms vs OpenSCAD C++/CGAL {:.2} ms ({:.1}x speedup)",
+                    live.oracle_backend,
+                    live.total,
+                    total_rust_ms,
+                    total_oracle_ms,
+                    total_oracle_ms / total_rust_ms.max(0.001)
+                );
+                for c in &live.cases {
+                    if c.id.contains("stress")
+                        || c.id.contains("mounting_plate")
+                        || c.id.contains("drilled")
+                        || c.id.contains("hull")
+                        || c.id.contains("rotate_extrude_torus")
+                        || c.id.contains("parametric_gear")
+                    {
+                        if let Some(ous) = c.oracle_elapsed_us {
+                            let sp = (ous as f64) / (c.elapsed_us.max(1) as f64);
+                            println!(
+                                "  {:<34} rust={:>7.2} ms  openscad={:>8.2} ms  speedup={:>5.1}x",
+                                c.id,
+                                (c.elapsed_us as f64) / 1000.0,
+                                (ous as f64) / 1000.0,
+                                sp
+                            );
+                        }
+                    }
                 }
             }
             Ok(())

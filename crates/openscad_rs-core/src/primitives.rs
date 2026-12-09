@@ -32,6 +32,43 @@ impl Geometry2D {
         self.polygons.extend(other.polygons);
     }
 
+    /// 2D axis-aligned bounding box `(min_x, min_y, max_x, max_y)`, or `None` if empty.
+    pub fn bbox(&self) -> Option<(f64, f64, f64, f64)> {
+        let mut min_x = f64::INFINITY;
+        let mut min_y = f64::INFINITY;
+        let mut max_x = f64::NEG_INFINITY;
+        let mut max_y = f64::NEG_INFINITY;
+        let mut any = false;
+        for poly in &self.polygons {
+            for &p in poly
+                .outer
+                .iter()
+                .chain(poly.holes.iter().flat_map(|h| h.iter()))
+            {
+                if p.is_finite() {
+                    min_x = min_x.min(p.0);
+                    min_y = min_y.min(p.1);
+                    max_x = max_x.max(p.0);
+                    max_y = max_y.max(p.1);
+                    any = true;
+                }
+            }
+        }
+        any.then_some((min_x, min_y, max_x, max_y))
+    }
+
+    /// Total signed 2D area (sum of outer areas minus hole areas).
+    pub fn total_area(&self) -> f64 {
+        let mut area = 0.0;
+        for poly in &self.polygons {
+            area += ring_signed_area(&poly.outer).abs();
+            for h in &poly.holes {
+                area -= ring_signed_area(h).abs();
+            }
+        }
+        area.max(0.0)
+    }
+
     /// Transform all 2D polygons using the XY components of a 4x4 matrix.
     pub fn transform(&mut self, mat: &Mat4) {
         let det2 = mat.m[0][0] * mat.m[1][1] - mat.m[0][1] * mat.m[1][0];

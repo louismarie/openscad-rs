@@ -24,6 +24,8 @@ pub enum Modifier {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Stmt {
     Empty,
+    Include(String),
+    Use(String),
     Assign {
         name: String,
         value: Expr,
@@ -45,6 +47,10 @@ pub enum Stmt {
         else_branch: Option<Box<Stmt>>,
     },
     For {
+        bindings: Vec<(String, Expr)>,
+        body: Box<Stmt>,
+    },
+    IntersectionFor {
         bindings: Vec<(String, Expr)>,
         body: Box<Stmt>,
     },
@@ -85,6 +91,32 @@ pub enum UnaryOp {
     Not,
 }
 
+/// List comprehension / vector element supporting `each`, `for`, C-style `for`, `if`/`else`, `let`.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ListElem {
+    Expr(Expr),
+    Each(Box<ListElem>),
+    For {
+        bindings: Vec<(String, Expr)>,
+        body: Box<ListElem>,
+    },
+    CFor {
+        init: Vec<(String, Expr)>,
+        cond: Expr,
+        update: Vec<(String, Expr)>,
+        body: Box<ListElem>,
+    },
+    If {
+        cond: Expr,
+        then_elem: Box<ListElem>,
+        else_elem: Option<Box<ListElem>>,
+    },
+    Let {
+        bindings: Vec<(String, Expr)>,
+        body: Box<ListElem>,
+    },
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Expr {
     Number(f64),
@@ -98,11 +130,7 @@ pub enum Expr {
         step: Option<Box<Expr>>,
         end: Box<Expr>,
     },
-    ListComp {
-        bindings: Vec<(String, Expr)>,
-        cond: Option<Box<Expr>>,
-        body: Box<Expr>,
-    },
+    ListComp(Vec<ListElem>),
     Unary {
         op: UnaryOp,
         expr: Box<Expr>,
@@ -131,6 +159,14 @@ pub enum Expr {
     },
     Let {
         bindings: Vec<(String, Expr)>,
+        body: Box<Expr>,
+    },
+    Assert {
+        args: Vec<Arg>,
+        body: Box<Expr>,
+    },
+    Echo {
+        args: Vec<Arg>,
         body: Box<Expr>,
     },
 }

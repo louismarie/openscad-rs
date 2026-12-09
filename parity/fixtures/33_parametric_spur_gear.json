@@ -1,0 +1,10 @@
+{
+  "scad": "module spur_gear(teeth=12, r_inner=12, r_outer=16, h=5, bore=4) {\n    pts = [for (i = [0 : teeth - 1]) each [\n        [r_inner * cos(i * 360 / teeth), r_inner * sin(i * 360 / teeth)],\n        [r_outer * cos((i + 0.25) * 360 / teeth), r_outer * sin((i + 0.25) * 360 / teeth)],\n        [r_outer * cos((i + 0.55) * 360 / teeth), r_outer * sin((i + 0.55) * 360 / teeth)],\n        [r_inner * cos((i + 0.8) * 360 / teeth), r_inner * sin((i + 0.8) * 360 / teeth)]\n    ]];\n    difference() {\n        linear_extrude(height=h, center=true) polygon(points=pts);\n        cylinder(h=h + 4, r=bore, center=true, $fn=24);\n    }\n}\n\nspur_gear();\n",
+  "expected_min": [-16.0, -16.0, -2.5],
+  "expected_max": [16.0, 16.0, 2.5],
+  "expected_volume": 2908.175,
+  "volume_tol": 2.0,
+  "bbox_tol": 0.2,
+  "expected_euler": 0,
+  "expected_watertight": true
+}

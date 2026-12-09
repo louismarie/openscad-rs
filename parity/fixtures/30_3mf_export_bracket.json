@@ -1,0 +1,10 @@
+{
+  "scad": "difference() {\n    union() {\n        cube([30, 16, 4]);\n        cube([4, 16, 20]);\n    }\n    translate([18, 8, -1]) cylinder(h=6, r=3, $fn=24);\n}\n",
+  "verify_3mf": true,
+  "expected_min": [0.0, 0.0, 0.0],
+  "expected_max": [30.0, 16.0, 20.0],
+  "expected_volume": 2832.2266,
+  "volume_tol": 2.0,
+  "expected_euler": 0,
+  "expected_watertight": true
+}

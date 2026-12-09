@@ -1,0 +1,12 @@
+{
+  "scad": "difference() {\n    import(\"block.stl\");\n    cylinder(h=14, r=4, center=true, $fn=24);\n}\n",
+  "files": {
+    "block.stl": "solid block\n  facet normal 0 0 -1\n    outer loop\n      vertex -10 -10 -5\n      vertex 10 10 -5\n      vertex 10 -10 -5\n    endloop\n  endfacet\n  facet normal 0 0 -1\n    outer loop\n      vertex -10 -10 -5\n      vertex -10 10 -5\n      vertex 10 10 -5\n    endloop\n  endfacet\n  facet normal 0 0 1\n    outer loop\n      vertex -10 -10 5\n      vertex 10 -10 5\n      vertex 10 10 5\n    endloop\n  endfacet\n  facet normal 0 0 1\n    outer loop\n      vertex -10 -10 5\n      vertex 10 10 5\n      vertex -10 10 5\n    endloop\n  endfacet\n  facet normal 0 -1 0\n    outer loop\n      vertex -10 -10 -5\n      vertex 10 -10 -5\n      vertex 10 -10 5\n    endloop\n  endfacet\n  facet normal 0 -1 0\n    outer loop\n      vertex -10 -10 -5\n      vertex 10 -10 5\n      vertex -10 -10 5\n    endloop\n  endfacet\n  facet normal 0 1 0\n    outer loop\n      vertex 10 10 -5\n      vertex -10 10 -5\n      vertex -10 10 5\n    endloop\n  endfacet\n  facet normal 0 1 0\n    outer loop\n      vertex 10 10 -5\n      vertex -10 10 5\n      vertex 10 10 5\n    endloop\n  endfacet\n  facet normal -1 0 0\n    outer loop\n      vertex -10 -10 -5\n      vertex -10 -10 5\n      vertex -10 10 5\n    endloop\n  endfacet\n  facet normal -1 0 0\n    outer loop\n      vertex -10 -10 -5\n      vertex -10 10 5\n      vertex -10 10 -5\n    endloop\n  endfacet\n  facet normal 1 0 0\n    outer loop\n      vertex 10 -10 -5\n      vertex 10 10 -5\n      vertex 10 10 5\n    endloop\n  endfacet\n  facet normal 1 0 0\n    outer loop\n      vertex 10 -10 -5\n      vertex 10 10 5\n      vertex 10 -10 5\n    endloop\n  endfacet\nendsolid block\n"
+  },
+  "expected_min": [-10.0, -10.0, -5.0],
+  "expected_max": [10.0, 10.0, 5.0],
+  "expected_volume": 3502.9316,
+  "volume_tol": 1.0,
+  "expected_euler": 0,
+  "expected_watertight": true
+}

@@ -1,0 +1,12 @@
+{
+  "scad": "include <common.scad>\nuse <helpers.scad>\n\ntranslate([20, 0, 0]) make_bar(calc_len(3), BASE_H);\n",
+  "files": {
+    "common.scad": "BASE_H = 4;\ncube([10, 10, BASE_H]);\n",
+    "helpers.scad": "LIB_WIDTH = 6;\nfunction calc_len(k) = k * 5;\nmodule make_bar(l, h) { cube([l, LIB_WIDTH, h]); }\n// Top-level geometry in a `use`d file must NOT be rendered:\ncube([99, 99, 99]);\n"
+  },
+  "expected_min": [0.0, 0.0, 0.0],
+  "expected_max": [35.0, 10.0, 4.0],
+  "expected_volume": 760.0,
+  "expected_euler": 4,
+  "expected_watertight": true
+}

@@ -6,6 +6,8 @@ pub mod error;
 pub mod eval;
 pub mod export;
 pub mod extrude;
+pub mod geom2d;
+pub mod hull;
 pub mod lexer;
 pub mod math;
 pub mod mesh;
@@ -17,9 +19,17 @@ pub use csg::{
     csg_union_many,
 };
 pub use error::{ScadError, ScadResult};
-pub use eval::{compile_scad, compile_scad_with_defines, eval_scad_expr, Value};
-pub use export::{export_obj, export_stl_ascii, export_stl_binary, import_stl};
-pub use extrude::{linear_extrude, triangulate_polygon_2d};
+pub use eval::{
+    compile_scad, compile_scad_file, compile_scad_full, compile_scad_with_defines, eval_scad_expr,
+    CompileOptions, CompileOutput, Value,
+};
+pub use export::{
+    export_3mf, export_obj, export_stl_ascii, export_stl_binary, export_svg, import_stl,
+    inspect_3mf_zip,
+};
+pub use extrude::{linear_extrude, rotate_extrude, triangulate_polygon_2d};
+pub use geom2d::{offset_2d, project_mesh_to_2d, union_2d_polygons};
+pub use hull::{convex_hull_2d, convex_hull_3d};
 pub use math::{Aabb, Mat4, Vec2, Vec3};
 pub use mesh::{
     analyze_mesh, compact_mesh, fix_t_junctions, merge_many_meshes, merge_meshes, weld_mesh,
@@ -481,6 +491,413 @@ mod tests {
         let b1 = export_stl_binary(&compile_scad(scad).unwrap());
         let b2 = export_stl_binary(&compile_scad(scad).unwrap());
         assert_eq!(b1, b2);
+    }
+
+    #[test]
+    fn test_29_include_and_use_semantics_and_cycle_guard() {
+        let mut vfiles = BTreeMap::new();
+        vfiles.insert(
+            "lib_geom.scad".to_string(),
+            b"BASE_H = 4;\nfunction double_it(x) = x * 2;\nmodule pillar(r=2) { cylinder(h=BASE_H, r=r, $fn=16); }\ncube([10, 10, BASE_H]);\n".to_vec(),
+        );
+        vfiles.insert(
+            "lib_use.scad".to_string(),
+            b"SECRET_W = 6;\nfunction calc_h(k) = k * 3;\nmodule bar(len=10) { cube([len, SECRET_W, 2]); }\ncube([99, 99, 99]);\n".to_vec(),
+        );
+
+        // `include` brings top-level geometry + vars + functions/modules
+        let opts_inc = CompileOptions {
+            virtual_files: vfiles.clone(),
+            ..Default::default()
+        };
+        let out_inc = compile_scad_full(
+            "include <lib_geom.scad>\ntranslate([20, 0, 0]) cube([double_it(2), 5, BASE_H]);",
+            &opts_inc,
+        )
+        .unwrap();
+        let m_inc = analyze_mesh(&out_inc.mesh);
+        // 10*10*4 = 400 + 4*5*4 = 80 => 480
+        assert_close(m_inc.volume, 480.0, 1e-4);
+        assert!(m_inc.is_watertight);
+
+        // `use` imports ONLY functions/modules (with private library vars), NO top-level geometry (99x99x99 skipped!)
+        let out_use = compile_scad_full(
+            "use <lib_use.scad>\nbar(calc_h(4));\n// SECRET_W must NOT leak into caller scope:\nassert(is_undef(SECRET_W));",
+            &opts_inc,
+        )
+        .unwrap();
+        let m_use = analyze_mesh(&out_use.mesh);
+        // bar(12) => 12 * 6 * 2 = 144
+        assert_close(m_use.volume, 144.0, 1e-4);
+        assert!(m_use.is_watertight);
+
+        // Cycle guard must return Err instead of recursing forever
+        let mut cyc = BTreeMap::new();
+        cyc.insert("a.scad".to_string(), b"include <b.scad>\ncube(1);".to_vec());
+        cyc.insert("b.scad".to_string(), b"include <a.scad>\ncube(2);".to_vec());
+        let opts_cyc = CompileOptions {
+            virtual_files: cyc,
+            ..Default::default()
+        };
+        assert!(compile_scad_full("include <a.scad>", &opts_cyc).is_err());
+    }
+
+    #[test]
+    fn test_30_rotate_extrude_full_partial_and_axis_touching() {
+        // Full 360-deg rectangular ring torus: x in [8, 12], y in [-3, 3] => cross section 4x6=24
+        let torus = compile_scad(
+            "rotate_extrude(angle=360, $fn=32) translate([10, 0, 0]) square([4, 6], center=true);",
+        )
+        .unwrap();
+        let mt = analyze_mesh(&torus);
+        assert!(mt.is_watertight);
+        assert_eq!(mt.euler_characteristic, 0); // genus 1 torus
+        let n = 32.0f64;
+        // Exact polygonal torus volume = n * 0.5 * sin(2*pi/n) * (12^2 - 8^2) * 6
+        let exp_full = n * 0.5 * (2.0 * PI / n).sin() * (144.0 - 64.0) * 6.0;
+        assert_close(mt.signed_volume, exp_full, 1e-2);
+
+        // Partial 180-deg arc with watertight end caps
+        let half = compile_scad(
+            "rotate_extrude(angle=180, $fn=32) translate([10, 0, 0]) square([4, 6], center=true);",
+        )
+        .unwrap();
+        let mh = analyze_mesh(&half);
+        assert!(mh.is_watertight);
+        assert_eq!(mh.euler_characteristic, 2);
+        assert_close(mh.signed_volume, exp_full / 2.0, 1e-2);
+        assert_close(mh.bbox_min[1], 0.0, 1e-6);
+
+        // Axis-touching triangle -> cone (x=0 pole welded)
+        let cone =
+            compile_scad("rotate_extrude($fn=24) polygon(points=[[0,0],[5,0],[0,10]]);").unwrap();
+        let mc = analyze_mesh(&cone);
+        assert!(mc.is_watertight);
+        assert_eq!(mc.euler_characteristic, 2);
+        let exp_cone = 24.0 * 0.5 * 25.0 * (2.0 * PI / 24.0).sin() * 10.0 / 3.0;
+        assert_close(mc.signed_volume, exp_cone, 1e-2);
+    }
+
+    #[test]
+    fn test_31_convex_hull_3d_and_2d() {
+        // 3D hull of two cylinders -> stadium bar: area = pi*r^2 + 2*r*L
+        let scad = r#"
+            hull() {
+                translate([-10, 0, 0]) cylinder(h=6, r=5, center=true, $fn=32);
+                translate([10, 0, 0]) cylinder(h=6, r=5, center=true, $fn=32);
+            }
+        "#;
+        let m = analyze_mesh(&compile_scad(scad).unwrap());
+        assert!(m.is_watertight);
+        assert_eq!(m.euler_characteristic, 2);
+        let poly_circle_area = 32.0 * 0.5 * 25.0 * (2.0 * PI / 32.0).sin();
+        let expected_vol = (poly_circle_area + 20.0 * 10.0) * 6.0;
+        assert_close(m.signed_volume, expected_vol, 2.0);
+        assert_close(m.bbox_min[0], -15.0, 1e-4);
+        assert_close(m.bbox_max[0], 15.0, 1e-4);
+
+        // 2D hull extruded
+        let scad2d = r#"
+            linear_extrude(height=4)
+            hull() {
+                translate([0, 0]) circle(r=5, $fn=32);
+                translate([20, 0]) circle(r=5, $fn=32);
+            }
+        "#;
+        let m2 = analyze_mesh(&compile_scad(scad2d).unwrap());
+        assert!(m2.is_watertight);
+        assert_eq!(m2.euler_characteristic, 2);
+        assert_close(
+            m2.signed_volume,
+            (poly_circle_area + 20.0 * 10.0) * 4.0,
+            2.0,
+        );
+    }
+
+    #[test]
+    fn test_32_offset_rounded_and_chamfer() {
+        // Rounded square: 10x10 with r=2 => area = 100 + 4*20 + pi*4 ≈ 192.566
+        let scad_r = "linear_extrude(height=5) offset(r=2, $fn=32) square([10, 10], center=true);";
+        let mr = analyze_mesh(&compile_scad(scad_r).unwrap());
+        assert!(mr.is_watertight);
+        assert_eq!(mr.euler_characteristic, 2);
+        assert_close(mr.bbox_min[0], -7.0, 1e-4);
+        assert_close(mr.bbox_max[0], 7.0, 1e-4);
+        assert!((mr.signed_volume - (100.0 + 80.0 + PI * 4.0) * 5.0).abs() < 3.0);
+
+        // Chamfered square (OpenSCAD jtSquare): 14x14 minus 4 corner cuts of leg 2*(2 - sqrt(2))
+        let scad_c =
+            "linear_extrude(height=5) offset(delta=2, chamfer=true) square([10, 10], center=true);";
+        let mc = analyze_mesh(&compile_scad(scad_c).unwrap());
+        assert!(mc.is_watertight);
+        assert_eq!(mc.euler_characteristic, 2);
+        let cut_leg = 2.0 * (2.0 - 2.0_f64.sqrt());
+        let expected_chamfer_vol = (196.0 - 2.0 * cut_leg * cut_leg) * 5.0;
+        assert_close(mc.signed_volume, expected_chamfer_vol, 1e-3);
+
+        // Negative delta inset: 10x10 with delta=-1 => 8x8, vol = 64 * 5 = 320
+        let scad_in = "linear_extrude(height=5) offset(delta=-1) square([10, 10], center=true);";
+        let mi = analyze_mesh(&compile_scad(scad_in).unwrap());
+        assert!(mi.is_watertight);
+        assert_close(mi.signed_volume, 320.0, 1e-3);
+    }
+
+    #[test]
+    fn test_33_import_stl_and_csg_drill() {
+        let base_stl = export_stl_binary(&make_box(20.0, 20.0, 10.0, true));
+        let mut vfiles = BTreeMap::new();
+        vfiles.insert("block.stl".to_string(), base_stl);
+        let opts = CompileOptions {
+            virtual_files: vfiles,
+            ..Default::default()
+        };
+        let scad = r#"
+            difference() {
+                import("block.stl");
+                cylinder(h=14, r=4, center=true, $fn=24);
+            }
+        "#;
+        let out = compile_scad_full(scad, &opts).unwrap();
+        let m = analyze_mesh(&out.mesh);
+        assert!(m.is_watertight);
+        assert_eq!(m.euler_characteristic, 0);
+        let v_cyl = 24.0 * 0.5 * 16.0 * (2.0 * PI / 24.0).sin() * 10.0;
+        assert_close(m.signed_volume, 4000.0 - v_cyl, 0.5);
+    }
+
+    #[test]
+    fn test_34_projection_svg_and_3mf_export() {
+        // projection(cut=true) of drilled block -> 20x20 square minus r=4 hole
+        let scad_cut = r#"
+            projection(cut=true)
+            difference() {
+                cube([20, 20, 10], center=true);
+                cylinder(h=14, r=4, center=true, $fn=24);
+            }
+        "#;
+        let out_cut = compile_scad_full(scad_cut, &CompileOptions::default()).unwrap();
+        let expected_area = 400.0 - 24.0 * 0.5 * 16.0 * (2.0 * PI / 24.0).sin();
+        assert_close(out_cut.geometry_2d.total_area(), expected_area, 0.5);
+        let svg = export_svg(&out_cut.geometry_2d);
+        assert!(svg.contains("<svg"));
+        assert!(svg.contains("fill-rule=\"evenodd\""));
+        assert!(svg.contains("</svg>"));
+
+        // projection(cut=false) silhouette of two overlapping cubes: 10x10 + 10x10 shifted [5,5] = area 175
+        let scad_sil = r#"
+            projection(cut=false) {
+                cube([10, 10, 10]);
+                translate([5, 5, 0]) cube([10, 10, 10]);
+            }
+        "#;
+        let out_sil = compile_scad_full(scad_sil, &CompileOptions::default()).unwrap();
+        assert_close(out_sil.geometry_2d.total_area(), 175.0, 0.5);
+
+        // 3MF archive export + CRC32 + XML verification
+        let mesh = compile_scad("cube([10, 20, 30]);").unwrap();
+        let bytes_3mf = export_3mf(&mesh);
+        let entries = inspect_3mf_zip(&bytes_3mf).unwrap();
+        assert!(entries.contains_key("[Content_Types].xml"));
+        assert!(entries.contains_key("_rels/.rels"));
+        let model_xml = entries.get("3D/3dmodel.model").unwrap();
+        assert!(model_xml.contains("<model unit=\"millimeter\""));
+        assert_eq!(model_xml.matches("<vertex ").count(), 8);
+        assert_eq!(model_xml.matches("<triangle ").count(), 12);
+    }
+
+    #[test]
+    fn test_35_builtins_lookup_search_chr_ord_each_cfor_echo_assert_resize() {
+        // norm & 2D/3D cross
+        assert_close(
+            eval_scad_expr("", "norm([3, 4])")
+                .unwrap()
+                .as_num()
+                .unwrap(),
+            5.0,
+            1e-12,
+        );
+        assert_close(
+            eval_scad_expr("", "cross([2, 3], [4, 5])")
+                .unwrap()
+                .as_num()
+                .unwrap(),
+            -2.0,
+            1e-12,
+        );
+        assert_eq!(
+            eval_scad_expr("", "cross([1, 0, 0], [0, 1, 0])").unwrap(),
+            Value::Vector(vec![
+                Value::Number(0.0),
+                Value::Number(0.0),
+                Value::Number(1.0),
+            ])
+        );
+
+        // lookup linear interpolation & clamping
+        let lk = eval_scad_expr("", "lookup(2.5, [[0, 0], [2, 10], [4, 30]])")
+            .unwrap()
+            .as_num()
+            .unwrap();
+        assert_close(lk, 15.0, 1e-12);
+        let lk_lo = eval_scad_expr("", "lookup(-5, [[0, 10], [5, 20]])")
+            .unwrap()
+            .as_num()
+            .unwrap();
+        assert_close(lk_lo, 10.0, 1e-12);
+
+        // search
+        let sr = eval_scad_expr("", "search(\"a\", \"abracadabra\", 0)").unwrap();
+        assert_eq!(
+            sr,
+            Value::Vector(vec![Value::Vector(vec![
+                Value::Number(0.0),
+                Value::Number(3.0),
+                Value::Number(5.0),
+                Value::Number(7.0),
+                Value::Number(10.0),
+            ])])
+        );
+        let sr_tbl = eval_scad_expr(
+            "t = [[\"x\", 10], [\"y\", 20], [\"z\", 30]];",
+            "search([\"z\", \"x\"], t, 1, 0)",
+        )
+        .unwrap();
+        assert_eq!(
+            sr_tbl,
+            Value::Vector(vec![Value::Number(2.0), Value::Number(0.0)])
+        );
+
+        // chr / ord / str
+        assert_eq!(
+            eval_scad_expr("", "chr([72, 105])").unwrap(),
+            Value::String("Hi".to_string())
+        );
+        assert_eq!(
+            eval_scad_expr("", "ord(\"A\")").unwrap(),
+            Value::Number(65.0)
+        );
+        assert_eq!(
+            eval_scad_expr("", "str(\"v=\", 42)").unwrap(),
+            Value::String("v=42".to_string())
+        );
+
+        // each + C-style for (sequential update parity with upstream OpenSCAD!)
+        let pow2 = eval_scad_expr("", "[for (a = 0, b = 1; a < 20; a = b, b = a + b) a]").unwrap();
+        assert_eq!(
+            pow2,
+            Value::Vector(vec![
+                Value::Number(0.0),
+                Value::Number(1.0),
+                Value::Number(2.0),
+                Value::Number(4.0),
+                Value::Number(8.0),
+                Value::Number(16.0),
+            ])
+        );
+        let fib = eval_scad_expr(
+            "",
+            "[for (a = 0, b = 1, c = 1; a < 20; a = b, b = c, c = a + b) a]",
+        )
+        .unwrap();
+        assert_eq!(
+            fib,
+            Value::Vector(vec![
+                Value::Number(0.0),
+                Value::Number(1.0),
+                Value::Number(1.0),
+                Value::Number(2.0),
+                Value::Number(3.0),
+                Value::Number(5.0),
+                Value::Number(8.0),
+                Value::Number(13.0),
+            ])
+        );
+        let flattened = eval_scad_expr("", "[for (i = [1:3]) each [i, i * 10]]").unwrap();
+        assert_eq!(
+            flattened,
+            Value::Vector(vec![
+                Value::Number(1.0),
+                Value::Number(10.0),
+                Value::Number(2.0),
+                Value::Number(20.0),
+                Value::Number(3.0),
+                Value::Number(30.0),
+            ])
+        );
+
+        // echo capture & assert pass/fail
+        let out = compile_scad_full(
+            "x = 10; echo(\"dim\", val=x); assert(x == 10, \"must be 10\"); cube(x);",
+            &CompileOptions::default(),
+        )
+        .unwrap();
+        assert_eq!(out.echoes, vec!["ECHO: \"dim\", val = 10".to_string()]);
+        assert_close(analyze_mesh(&out.mesh).volume, 1000.0, 1e-6);
+
+        let fail = compile_scad_full(
+            "assert(1 == 2, \"bad math\"); cube(1);",
+            &CompileOptions::default(),
+        );
+        assert!(fail.is_err());
+
+        // resize() with auto=true
+        let resized = compile_scad("resize([20, 0, 0], auto=true) cube([5, 10, 2]);").unwrap();
+        let mr = analyze_mesh(&resized);
+        assert_close(mr.bbox_max[0] - mr.bbox_min[0], 20.0, 1e-6);
+        assert_close(mr.bbox_max[1] - mr.bbox_min[1], 40.0, 1e-6);
+        assert_close(mr.bbox_max[2] - mr.bbox_min[2], 8.0, 1e-6);
+        assert_close(mr.signed_volume, 6400.0, 1e-3);
+    }
+
+    proptest! {
+        #[test]
+        fn prop_convex_hull_3d_watertight_and_chi2(
+            dx in 2.0f64..30.0,
+            dy in 2.0f64..30.0,
+            dz in 2.0f64..30.0,
+            r in 1.0f64..8.0,
+        ) {
+            let scad = format!(
+                "hull() {{ cube([2,2,2]); translate([{dx},{dy},{dz}]) cylinder(h=4, r={r}, $fn=12); }}"
+            );
+            let mesh = compile_scad(&scad).unwrap();
+            let m = analyze_mesh(&mesh);
+            prop_assert!(m.is_watertight);
+            prop_assert_eq!(m.euler_characteristic, 2);
+            prop_assert!(m.signed_volume > 0.0);
+        }
+
+        #[test]
+        fn prop_rotate_extrude_partial_watertight(
+            r_center in 8.0f64..20.0,
+            w in 1.0f64..4.0,
+            h in 1.0f64..8.0,
+            ang in 30.0f64..350.0,
+        ) {
+            let scad = format!(
+                "rotate_extrude(angle={ang}, $fn=16) translate([{r_center}, 0]) square([{w}, {h}], center=true);"
+            );
+            let mesh = compile_scad(&scad).unwrap();
+            let m = analyze_mesh(&mesh);
+            prop_assert!(m.is_watertight);
+            prop_assert_eq!(m.euler_characteristic, 2);
+            prop_assert!(m.signed_volume > 0.0);
+        }
+
+        #[test]
+        fn prop_3mf_crc_and_xml_valid(
+            w in 1.0f64..20.0,
+            d in 1.0f64..20.0,
+            h in 1.0f64..20.0,
+        ) {
+            let mesh = make_box(w, d, h, false);
+            let zbytes = export_3mf(&mesh);
+            let entries = inspect_3mf_zip(&zbytes).unwrap();
+            prop_assert_eq!(entries.len(), 3);
+            let model = entries.get("3D/3dmodel.model").unwrap();
+            prop_assert_eq!(model.matches("<vertex ").count(), 8);
+            prop_assert_eq!(model.matches("<triangle ").count(), 12);
+        }
     }
 
     proptest! {

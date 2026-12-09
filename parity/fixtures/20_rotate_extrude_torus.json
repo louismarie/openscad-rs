@@ -1,0 +1,9 @@
+{
+  "scad": "rotate_extrude(angle=360, $fn=32)\n    translate([10, 0, 0])\n        square([4, 6], center=true);\n",
+  "expected_min": [-12.0, -12.0, -3.0],
+  "expected_max": [12.0, 12.0, 3.0],
+  "expected_volume": 1498.293274,
+  "volume_tol": 1.0,
+  "expected_euler": 0,
+  "expected_watertight": true
+}

@@ -1,0 +1,9 @@
+{
+  "scad": "resize([20, 0, 0], auto=true)\n    cube([5, 10, 2]);\ntranslate([30, 0, 0])\n    linear_extrude(height=12, scale=[0.5, 1.5], slices=8)\n        square([8, 4], center=true);\n",
+  "expected_min": [0.0, -3.0, 0.0],
+  "expected_max": [34.0, 40.0, 12.0],
+  "expected_volume": 6752.0,
+  "volume_tol": 1.0,
+  "expected_euler": 4,
+  "expected_watertight": true
+}

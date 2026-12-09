@@ -1,0 +1,9 @@
+{
+  "scad": "hull() {\n    for (sx = [-1, 1], sy = [-1, 1]) {\n        translate([sx * 15, sy * 10, 0])\n            cylinder(h=4, r=5, center=true, $fn=24);\n    }\n}\n",
+  "expected_min": [-20.0, -15.0, -2.0],
+  "expected_max": [20.0, 15.0, 2.0],
+  "expected_volume": 4710.896,
+  "volume_tol": 5.0,
+  "expected_euler": 2,
+  "expected_watertight": true
+}

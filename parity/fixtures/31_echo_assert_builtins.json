@@ -1,0 +1,11 @@
+{
+  "scad": "fibs = [for (a = 0, b = 1, c = 1; a < 20; a = b, b = c, c = a + b) a];\nflat = [for (i = [1:3]) each [i, i * 2]];\nlen_v = norm([3, 4, 0]);\nc = cross([1, 0, 0], [0, 1, 0]);\nval = lookup(2.5, [[0, 0], [2, 10], [4, 30]]);\nidx = search(\"b\", \"abc\")[0];\nch = chr(ord(\"A\") + 1);\nassert(len(fibs) == 8 && fibs[7] == 13, \"fib check\");\nassert(len(flat) == 6 && ch == \"B\" && idx == 1, \"builtin check\");\necho(str(\"dim=\", val), norm=len_v, cz=c.z);\nw = (val > 10) ? val : 5;\ncube([w, len_v * 2, fibs[7]]);\n",
+  "expected_echoes": [
+    "ECHO: \"dim=15\", norm = 5, cz = 1"
+  ],
+  "expected_min": [0.0, 0.0, 0.0],
+  "expected_max": [15.0, 10.0, 13.0],
+  "expected_volume": 1950.0,
+  "expected_euler": 2,
+  "expected_watertight": true
+}

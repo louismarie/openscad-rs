@@ -1,4 +1,4 @@
-use crate::ast::{Arg, BinOp, Expr, Modifier, Param, Stmt, UnaryOp};
+use crate::ast::{Arg, BinOp, Expr, ListElem, Modifier, Param, Stmt, UnaryOp};
 use crate::error::{ScadError, ScadResult};
 use crate::lexer::{tokenize, Token, TokenKind};
 
@@ -150,6 +150,18 @@ impl Parser {
             return Ok(Stmt::Empty);
         }
 
+        if let TokenKind::Include(path) = self.peek_kind() {
+            self.advance();
+            let _ = self.eat(&TokenKind::Semicolon);
+            return Ok(Stmt::Include(path));
+        }
+
+        if let TokenKind::Use(path) = self.peek_kind() {
+            self.advance();
+            let _ = self.eat(&TokenKind::Semicolon);
+            return Ok(Stmt::Use(path));
+        }
+
         if self.check(&TokenKind::LBrace) {
             self.advance();
             let stmts = self.parse_stmts_until(TokenKind::RBrace)?;
@@ -204,6 +216,20 @@ impl Parser {
             self.expect(&TokenKind::RParen)?;
             let body = self.parse_stmt()?;
             return Ok(Stmt::For {
+                bindings,
+                body: Box::new(body),
+            });
+        }
+
+        if matches!(self.peek_kind(), TokenKind::Ident(ref s) if s == "intersection_for")
+            && matches!(self.peek_ahead_kind(1), TokenKind::LParen)
+        {
+            self.advance();
+            self.expect(&TokenKind::LParen)?;
+            let bindings = self.parse_bindings()?;
+            self.expect(&TokenKind::RParen)?;
+            let body = self.parse_stmt()?;
+            return Ok(Stmt::IntersectionFor {
                 bindings,
                 body: Box::new(body),
             });
@@ -348,7 +374,7 @@ impl Parser {
 
     fn parse_bindings(&mut self) -> ScadResult<Vec<(String, Expr)>> {
         let mut bindings = Vec::new();
-        if self.check(&TokenKind::RParen) {
+        if self.check(&TokenKind::RParen) || self.check(&TokenKind::Semicolon) {
             return Ok(bindings);
         }
         loop {
@@ -359,7 +385,7 @@ impl Parser {
             if !self.eat(&TokenKind::Comma) {
                 break;
             }
-            if self.check(&TokenKind::RParen) {
+            if self.check(&TokenKind::RParen) || self.check(&TokenKind::Semicolon) {
                 break;
             }
         }
@@ -383,6 +409,38 @@ impl Parser {
                 bindings,
                 body: Box::new(body),
             });
+        }
+
+        if matches!(self.peek_kind(), TokenKind::Ident(ref s) if s == "assert" || s == "echo")
+            && matches!(self.peek_ahead_kind(1), TokenKind::LParen)
+        {
+            let name = self.expect_ident()?;
+            self.expect(&TokenKind::LParen)?;
+            let args = self.parse_args()?;
+            self.expect(&TokenKind::RParen)?;
+            let body = if matches!(
+                self.peek_kind(),
+                TokenKind::RParen
+                    | TokenKind::RBracket
+                    | TokenKind::Comma
+                    | TokenKind::Semicolon
+                    | TokenKind::Eof
+            ) {
+                Expr::Undef
+            } else {
+                self.parse_expr()?
+            };
+            return if name == "assert" {
+                Ok(Expr::Assert {
+                    args,
+                    body: Box::new(body),
+                })
+            } else {
+                Ok(Expr::Echo {
+                    args,
+                    body: Box::new(body),
+                })
+            };
         }
 
         let cond = self.parse_or()?;
@@ -617,59 +675,127 @@ impl Parser {
             return Ok(Expr::Vector(Vec::new()));
         }
 
-        // List comprehension: `[for (i = expr) [if (cond)] body]`
-        if self.eat(&TokenKind::For) {
-            self.expect(&TokenKind::LParen)?;
-            let bindings = self.parse_bindings()?;
-            self.expect(&TokenKind::RParen)?;
-            let cond = if self.eat(&TokenKind::If) {
-                self.expect(&TokenKind::LParen)?;
-                let c = self.parse_expr()?;
-                self.expect(&TokenKind::RParen)?;
-                Some(Box::new(c))
-            } else {
-                None
-            };
-            let body = self.parse_expr()?;
-            self.expect(&TokenKind::RBracket)?;
-            return Ok(Expr::ListComp {
-                bindings,
-                cond,
-                body: Box::new(body),
-            });
-        }
+        // Check for range `[start : end]` or `[start : step : end]` when first element is a plain expr.
+        let starts_with_generator = matches!(
+            self.peek_kind(),
+            TokenKind::For | TokenKind::If | TokenKind::Each | TokenKind::Let
+        );
 
-        let first = self.parse_expr()?;
-
-        // Range: `[start : end]` or `[start : step : end]`
-        if self.eat(&TokenKind::Colon) {
-            let second = self.parse_expr()?;
+        let mut elems = Vec::new();
+        if !starts_with_generator {
+            let first = self.parse_expr()?;
             if self.eat(&TokenKind::Colon) {
-                let third = self.parse_expr()?;
+                let second = self.parse_expr()?;
+                if self.eat(&TokenKind::Colon) {
+                    let third = self.parse_expr()?;
+                    self.expect(&TokenKind::RBracket)?;
+                    return Ok(Expr::Range {
+                        start: Box::new(first),
+                        step: Some(Box::new(second)),
+                        end: Box::new(third),
+                    });
+                }
                 self.expect(&TokenKind::RBracket)?;
                 return Ok(Expr::Range {
                     start: Box::new(first),
-                    step: Some(Box::new(second)),
-                    end: Box::new(third),
+                    step: None,
+                    end: Box::new(second),
                 });
             }
-            self.expect(&TokenKind::RBracket)?;
-            return Ok(Expr::Range {
-                start: Box::new(first),
-                step: None,
-                end: Box::new(second),
-            });
+            elems.push(ListElem::Expr(first));
+        } else {
+            elems.push(self.parse_list_elem()?);
         }
 
-        // Vector literal: `[a, b, c]`
-        let mut elems = vec![first];
         while self.eat(&TokenKind::Comma) {
             if self.check(&TokenKind::RBracket) {
                 break;
             }
-            elems.push(self.parse_expr()?);
+            elems.push(self.parse_list_elem()?);
         }
         self.expect(&TokenKind::RBracket)?;
-        Ok(Expr::Vector(elems))
+
+        let all_plain = elems.iter().all(|e| matches!(e, ListElem::Expr(_)));
+        if all_plain {
+            let exprs = elems
+                .into_iter()
+                .filter_map(|e| match e {
+                    ListElem::Expr(ex) => Some(ex),
+                    _ => None,
+                })
+                .collect();
+            Ok(Expr::Vector(exprs))
+        } else {
+            Ok(Expr::ListComp(elems))
+        }
+    }
+
+    fn parse_list_elem(&mut self) -> ScadResult<ListElem> {
+        self.enter()?;
+        let res = self.parse_list_elem_inner();
+        self.leave();
+        res
+    }
+
+    fn parse_list_elem_inner(&mut self) -> ScadResult<ListElem> {
+        if self.eat(&TokenKind::Each) {
+            let inner = self.parse_list_elem()?;
+            return Ok(ListElem::Each(Box::new(inner)));
+        }
+
+        if self.eat(&TokenKind::For) {
+            self.expect(&TokenKind::LParen)?;
+            let first_bindings = self.parse_bindings()?;
+            if self.eat(&TokenKind::Semicolon) {
+                // C-style for: `for (init; cond; update) body`
+                let cond = self.parse_expr()?;
+                self.expect(&TokenKind::Semicolon)?;
+                let update = self.parse_bindings()?;
+                self.expect(&TokenKind::RParen)?;
+                let body = self.parse_list_elem()?;
+                return Ok(ListElem::CFor {
+                    init: first_bindings,
+                    cond,
+                    update,
+                    body: Box::new(body),
+                });
+            }
+            self.expect(&TokenKind::RParen)?;
+            let body = self.parse_list_elem()?;
+            return Ok(ListElem::For {
+                bindings: first_bindings,
+                body: Box::new(body),
+            });
+        }
+
+        if self.eat(&TokenKind::If) {
+            self.expect(&TokenKind::LParen)?;
+            let cond = self.parse_expr()?;
+            self.expect(&TokenKind::RParen)?;
+            let then_elem = self.parse_list_elem()?;
+            let else_elem = if self.eat(&TokenKind::Else) {
+                Some(Box::new(self.parse_list_elem()?))
+            } else {
+                None
+            };
+            return Ok(ListElem::If {
+                cond,
+                then_elem: Box::new(then_elem),
+                else_elem,
+            });
+        }
+
+        if self.eat(&TokenKind::Let) {
+            self.expect(&TokenKind::LParen)?;
+            let bindings = self.parse_bindings()?;
+            self.expect(&TokenKind::RParen)?;
+            let body = self.parse_list_elem()?;
+            return Ok(ListElem::Let {
+                bindings,
+                body: Box::new(body),
+            });
+        }
+
+        Ok(ListElem::Expr(self.parse_expr()?))
     }
 }

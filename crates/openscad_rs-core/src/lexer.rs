@@ -12,8 +12,11 @@ pub enum TokenKind {
     Else,
     For,
     Let,
+    Each,
     Function,
     Module,
+    Include(String),
+    Use(String),
     Plus,
     Minus,
     Star,
@@ -263,6 +266,57 @@ pub fn tokenize(src: &str) -> ScadResult<Vec<Token>> {
                     break;
                 }
             }
+            if ident == "include" || ident == "use" {
+                // Look ahead past horizontal whitespace for `<path>`
+                let mut j = i;
+                let mut j_col = col;
+                while let Some(&c) = chars.get(j) {
+                    if c == ' ' || c == '\t' {
+                        j += 1;
+                        j_col += 1;
+                    } else {
+                        break;
+                    }
+                }
+                if chars.get(j) == Some(&'<') {
+                    j += 1;
+                    j_col += 1;
+                    let mut path = String::new();
+                    let mut closed = false;
+                    while let Some(&c) = chars.get(j) {
+                        j += 1;
+                        j_col += 1;
+                        if c == '>' {
+                            closed = true;
+                            break;
+                        }
+                        if c == '\n' || c == '\r' {
+                            break;
+                        }
+                        path.push(c);
+                    }
+                    if !closed {
+                        return Err(ScadError::LexError {
+                            line: start_line,
+                            col: start_col,
+                            message: format!("unterminated {ident} <...> directive"),
+                        });
+                    }
+                    i = j;
+                    col = j_col;
+                    let kind = if ident == "include" {
+                        TokenKind::Include(path.trim().to_string())
+                    } else {
+                        TokenKind::Use(path.trim().to_string())
+                    };
+                    tokens.push(Token {
+                        kind,
+                        line: start_line,
+                        col: start_col,
+                    });
+                    continue;
+                }
+            }
             let kind = match ident.as_str() {
                 "true" => TokenKind::True,
                 "false" => TokenKind::False,
@@ -271,6 +325,7 @@ pub fn tokenize(src: &str) -> ScadResult<Vec<Token>> {
                 "else" => TokenKind::Else,
                 "for" => TokenKind::For,
                 "let" => TokenKind::Let,
+                "each" => TokenKind::Each,
                 "function" => TokenKind::Function,
                 "module" => TokenKind::Module,
                 _ => TokenKind::Ident(ident),

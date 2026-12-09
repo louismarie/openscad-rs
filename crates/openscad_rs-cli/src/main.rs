@@ -2,7 +2,8 @@
 
 use clap::{Parser, ValueEnum};
 use openscad_rs_core::{
-    analyze_mesh, compile_scad_with_defines, export_obj, export_stl_ascii, export_stl_binary,
+    analyze_mesh, compile_scad_file, export_3mf, export_obj, export_stl_ascii, export_stl_binary,
+    export_svg,
 };
 use std::collections::BTreeMap;
 use std::fs;
@@ -16,16 +17,19 @@ enum ExportFormat {
     Asciistl,
     Stl,
     Obj,
+    #[value(name = "3mf")]
+    Threemf,
+    Svg,
 }
 
 #[derive(Debug, Parser)]
 #[command(
     name = "openscad-rs",
     version,
-    about = "Pure-Rust .scad compiler, BSP CSG engine, and STL/OBJ exporter compatible with OpenSCAD."
+    about = "Pure-Rust .scad compiler, parallel BSP CSG engine, and STL/OBJ/3MF/SVG exporter compatible with OpenSCAD."
 )]
 struct Cli {
-    /// Output file path (.stl or .obj)
+    /// Output file path (.stl, .obj, .3mf, or .svg)
     #[arg(short = 'o', long = "output", value_name = "FILE")]
     output: Option<PathBuf>,
 
@@ -33,7 +37,7 @@ struct Cli {
     #[arg(short = 'D', long = "define", value_name = "VAR=VAL")]
     defines: Vec<String>,
 
-    /// Explicit export format (defaults to extension: .stl -> binstl, .obj -> obj)
+    /// Explicit export format (defaults to extension: .stl -> binstl, .obj -> obj, .3mf -> 3mf, .svg -> svg)
     #[arg(long = "export-format", value_enum)]
     export_format: Option<ExportFormat>,
 
@@ -81,6 +85,8 @@ fn infer_format(output: &std::path::Path, explicit: Option<ExportFormat>) -> Exp
         .as_deref()
     {
         Some("obj") => ExportFormat::Obj,
+        Some("3mf") => ExportFormat::Threemf,
+        Some("svg") => ExportFormat::Svg,
         _ => ExportFormat::Binstl,
     }
 }
@@ -101,13 +107,14 @@ fn run(cli: Cli) -> Result<(), String> {
         );
     };
 
-    let src = fs::read_to_string(&input_path)
-        .map_err(|e| format!("failed to read '{}': {e}", input_path.display()))?;
-
     let defines = parse_defines(&cli.defines)?;
     let t0 = Instant::now();
-    let mesh = compile_scad_with_defines(&src, &defines).map_err(|e| e.to_string())?;
+    let compiled = compile_scad_file(&input_path, &defines).map_err(|e| e.to_string())?;
     let compile_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+    for line in &compiled.echoes {
+        eprintln!("{line}");
+    }
 
     if let Some(ref out_path) = cli.output {
         let fmt = infer_format(out_path, cli.export_format);
@@ -117,17 +124,30 @@ fn run(cli: Cli) -> Result<(), String> {
             .unwrap_or("openscad_model");
         match fmt {
             ExportFormat::Binstl | ExportFormat::Stl => {
-                let bytes = export_stl_binary(&mesh);
+                let bytes = export_stl_binary(&compiled.mesh);
                 fs::write(out_path, bytes)
                     .map_err(|e| format!("failed to write '{}': {e}", out_path.display()))?;
             }
             ExportFormat::Asciistl => {
-                let text = export_stl_ascii(&mesh, solid_name);
+                let text = export_stl_ascii(&compiled.mesh, solid_name);
                 fs::write(out_path, text)
                     .map_err(|e| format!("failed to write '{}': {e}", out_path.display()))?;
             }
             ExportFormat::Obj => {
-                let text = export_obj(&mesh);
+                let text = export_obj(&compiled.mesh);
+                fs::write(out_path, text)
+                    .map_err(|e| format!("failed to write '{}': {e}", out_path.display()))?;
+            }
+            ExportFormat::Threemf => {
+                let bytes = export_3mf(&compiled.mesh);
+                fs::write(out_path, bytes)
+                    .map_err(|e| format!("failed to write '{}': {e}", out_path.display()))?;
+            }
+            ExportFormat::Svg => {
+                if compiled.geometry_2d.is_empty() {
+                    return Err("Current top level object is not a 2D object.".to_string());
+                }
+                let text = export_svg(&compiled.geometry_2d);
                 fs::write(out_path, text)
                     .map_err(|e| format!("failed to write '{}': {e}", out_path.display()))?;
             }
@@ -135,11 +155,13 @@ fn run(cli: Cli) -> Result<(), String> {
     }
 
     if cli.stats || cli.output.is_none() {
-        let metrics = analyze_mesh(&mesh);
+        let metrics = analyze_mesh(&compiled.mesh);
         let summary = serde_json::json!({
             "input": input_path.display().to_string(),
             "output": cli.output.as_ref().map(|p| p.display().to_string()),
             "compile_ms": (compile_ms * 1000.0).round() / 1000.0,
+            "echoes": compiled.echoes,
+            "area_2d": compiled.geometry_2d.total_area(),
             "metrics": metrics,
         });
         let pretty = serde_json::to_string_pretty(&summary)
@@ -191,5 +213,25 @@ mod tests {
         assert_eq!(cli.input, Some(PathBuf::from("part.scad")));
         assert_eq!(cli.defines, vec!["r=5", "h=20"]);
         assert!(cli.stats);
+    }
+
+    #[test]
+    fn test_infer_format_extensions() {
+        assert!(matches!(
+            infer_format(std::path::Path::new("a.stl"), None),
+            ExportFormat::Binstl
+        ));
+        assert!(matches!(
+            infer_format(std::path::Path::new("a.obj"), None),
+            ExportFormat::Obj
+        ));
+        assert!(matches!(
+            infer_format(std::path::Path::new("a.3mf"), None),
+            ExportFormat::Threemf
+        ));
+        assert!(matches!(
+            infer_format(std::path::Path::new("a.svg"), None),
+            ExportFormat::Svg
+        ));
     }
 }

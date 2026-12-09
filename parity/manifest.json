@@ -92,6 +92,91 @@
       "id": "18_stress_grid_500_objects",
       "description": "500-object parametric grid stress benchmark (6,000 triangles)",
       "fixture": "fixtures/18_stress_grid_500_objects.json"
+    },
+    {
+      "id": "19_include_and_use_library",
+      "description": "multi-file include <common.scad> + use <helpers.scad> scoping and top-level geometry",
+      "fixture": "fixtures/19_include_and_use_library.json"
+    },
+    {
+      "id": "20_rotate_extrude_torus",
+      "description": "full 360-degree rotate_extrude torus (genus 1, watertight)",
+      "fixture": "fixtures/20_rotate_extrude_torus.json"
+    },
+    {
+      "id": "21_rotate_extrude_partial_180",
+      "description": "partial 180-degree rotate_extrude arc with watertight end caps",
+      "fixture": "fixtures/21_rotate_extrude_partial_180.json"
+    },
+    {
+      "id": "22_rotate_extrude_partial_270_flange",
+      "description": "partial 270-degree rotate_extrude polygon flange profile",
+      "fixture": "fixtures/22_rotate_extrude_partial_270_flange.json"
+    },
+    {
+      "id": "23_hull_rounded_bar",
+      "description": "3D convex hull() of two cylinders forming a rounded bar",
+      "fixture": "fixtures/23_hull_rounded_bar.json"
+    },
+    {
+      "id": "24_hull_4corner_plate",
+      "description": "3D convex hull() of four corner cylinders forming a rounded plate",
+      "fixture": "fixtures/24_hull_4corner_plate.json"
+    },
+    {
+      "id": "25_offset_rounded_extrude",
+      "description": "2D offset(r=3) rounded rectangle linearly extruded to 3D",
+      "fixture": "fixtures/25_offset_rounded_extrude.json"
+    },
+    {
+      "id": "26_offset_chamfer_extrude",
+      "description": "2D offset(delta=2, chamfer=true) beveled square extruded to 3D",
+      "fixture": "fixtures/26_offset_chamfer_extrude.json"
+    },
+    {
+      "id": "27_import_stl_csg_drill",
+      "description": "import(\"block.stl\") composed with CSG difference() drill hole",
+      "fixture": "fixtures/27_import_stl_csg_drill.json"
+    },
+    {
+      "id": "28_projection_cut_svg",
+      "description": "projection(cut=true) cross-section of drilled block + SVG export",
+      "fixture": "fixtures/28_projection_cut_svg.json"
+    },
+    {
+      "id": "29_projection_silhouette_svg",
+      "description": "projection(cut=false) orthographic silhouette + SVG export",
+      "fixture": "fixtures/29_projection_silhouette_svg.json"
+    },
+    {
+      "id": "30_3mf_export_bracket",
+      "description": "CSG L-bracket exported to 3MF ZIP archive with CRC32 and XML verification",
+      "fixture": "fixtures/30_3mf_export_bracket.json"
+    },
+    {
+      "id": "31_echo_assert_builtins",
+      "description": "echo/assert capture, C-style for, each, lookup, search, chr, ord, norm, cross",
+      "fixture": "fixtures/31_echo_assert_builtins.json"
+    },
+    {
+      "id": "32_resize_and_nonuniform_extrude",
+      "description": "resize(auto=true) and linear_extrude with non-uniform scale=[0.5, 1.5]",
+      "fixture": "fixtures/32_resize_and_nonuniform_extrude.json"
+    },
+    {
+      "id": "33_parametric_spur_gear",
+      "description": "parametric 12-tooth spur gear (list comp + each + polygon + CSG bore)",
+      "fixture": "fixtures/33_parametric_spur_gear.json"
+    },
+    {
+      "id": "34_stress_grid_2000_objects",
+      "description": "2,000-object parametric grid stress benchmark (24,000 triangles)",
+      "fixture": "fixtures/34_stress_grid_2000_objects.json"
+    },
+    {
+      "id": "35_parametric_enclosure",
+      "description": "parametric rounded electronics enclosure (offset + linear_extrude + CSG cavity)",
+      "fixture": "fixtures/35_parametric_enclosure.json"
     }
   ]
 }

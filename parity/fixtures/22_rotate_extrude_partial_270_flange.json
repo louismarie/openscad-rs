@@ -1,0 +1,9 @@
+{
+  "scad": "rotate_extrude(angle=270, $fn=24)\n    polygon(points=[[4, 0], [10, 0], [8, 8], [4, 8]]);\n",
+  "expected_min": [-10.0, -10.0, 0.0],
+  "expected_max": [10.0, 10.0, 8.0],
+  "expected_volume": 1217.485,
+  "volume_tol": 1.0,
+  "expected_euler": 2,
+  "expected_watertight": true
+}

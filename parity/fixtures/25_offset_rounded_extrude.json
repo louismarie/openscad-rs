@@ -1,0 +1,9 @@
+{
+  "scad": "linear_extrude(height=6)\n    offset(r=3, $fn=24)\n        square([16, 10], center=true);\n",
+  "expected_min": [-11.0, -8.0, 0.0],
+  "expected_max": [11.0, 8.0, 6.0],
+  "expected_volume": 2064.18,
+  "volume_tol": 5.0,
+  "expected_euler": 2,
+  "expected_watertight": true
+}
