@@ -1,0 +1,17 @@
+{
+  "repo": "openscad-rs",
+  "upstream": "openscad/openscad (C++/CGAL)",
+  "oracle_cmd": "openscad -o out.stl input.scad",
+  "cases": [
+    {
+      "id": "01_cube_and_translate",
+      "description": "cube([10, 20, 30]) translated by [5, 0, 0]",
+      "fixture": "fixtures/01_cube_and_translate.json"
+    },
+    {
+      "id": "02_centered_cube_scaled",
+      "description": "scale([2, 1, 0.5]) cube(10, center=true)",
+      "fixture": "fixtures/02_centered_cube_scaled.json"
+    }
+  ]
+}

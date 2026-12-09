@@ -1,0 +1,14 @@
+{
+  "scad": "translate([5, 0, 0]) cube([10, 20, 30]);\n",
+  "expected_min": [
+    5.0,
+    0.0,
+    0.0
+  ],
+  "expected_max": [
+    15.0,
+    20.0,
+    30.0
+  ],
+  "expected_volume": 6000.0
+}

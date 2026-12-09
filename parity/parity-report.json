@@ -1,0 +1,24 @@
+{
+  "repo": "openscad-rs",
+  "upstream": "openscad/openscad (C++/CGAL)",
+  "passed": 2,
+  "total": 2,
+  "pass_rate_pct": 100.0,
+  "live_oracle": false,
+  "cases": [
+    {
+      "id": "01_cube_and_translate",
+      "description": "cube([10, 20, 30]) translated by [5, 0, 0]",
+      "passed": true,
+      "elapsed_us": 25,
+      "detail": "vol=6000.000 bbox=[5.0, 0.0, 0.0]..[15.0, 20.0, 30.0]"
+    },
+    {
+      "id": "02_centered_cube_scaled",
+      "description": "scale([2, 1, 0.5]) cube(10, center=true)",
+      "passed": true,
+      "elapsed_us": 15,
+      "detail": "vol=1000.000 bbox=[-10.0, -5.0, -2.5]..[10.0, 5.0, 2.5]"
+    }
+  ]
+}
