@@ -1,0 +1,14 @@
+{
+  "scad": "// Anonymous function literals, lexical closures, higher-order curve sampler, recursive closure\nlerp2 = function(a, b, t) [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];\nmake_quad_bezier = function(p0, p1, p2)\n    function(t) lerp2(lerp2(p0, p1, t), lerp2(p1, p2, t), t);\n\nsample = function(fn, n) [for (i = [0 : n]) fn(i / n)];\n\nfact = function(n) n <= 1 ? 1 : n * fact(n - 1);\necho(\"fact5\", fact(5));\n\n// Parametric closed Bezier lofted polyhedron (radius profile driven by quadratic Bezier closure)\nrad_curve = make_quad_bezier([0, 10], [10, 4], [20, 9]);\nrings = 10;\nsegs = 16;\n\npts = concat(\n    [\n        for (r = [0 : rings])\n            let(pt = rad_curve(r / rings), z = pt[0], rad = pt[1])\n            for (s = [0 : segs - 1])\n                let(a = s * 360 / segs)\n                [rad * cos(a), rad * sin(a), z]\n    ],\n    [[0, 0, 0], [0, 0, 20]]\n);\n\nbot_c = (rings + 1) * segs;\ntop_c = bot_c + 1;\n\nfaces = concat(\n    // Bottom cap (CCW from outside / -Z)\n    [for (s = [0 : segs - 1]) [bot_c, (s + 1) % segs, s]],\n    // Top cap (CCW from outside / +Z)\n    [for (s = [0 : segs - 1]) [top_c, rings * segs + s, rings * segs + (s + 1) % segs]],\n    // Side quads split cleanly into outward triangles\n    [\n        for (r = [0 : rings - 1], s = [0 : segs - 1])\n            let(\n                a = r * segs + s,\n                b = r * segs + (s + 1) % segs,\n                c = (r + 1) * segs + (s + 1) % segs,\n                d = (r + 1) * segs + s\n            )\n            each [[a, b, c], [a, c, d]]\n    ]\n);\n\npolyhedron(points=pts, faces=faces);\n",
+  "expected_echoes": [
+    "ECHO: \"fact5\", 120"
+  ],
+  "expected_min": [-10.0, -10.0, 0.0],
+  "expected_max": [10.0, 10.0, 20.0],
+  "expected_volume": 3662.416,
+  "volume_tol": 2.0,
+  "bbox_tol": 0.05,
+  "expected_euler": 2,
+  "expected_watertight": true,
+  "verify_formats": true
+}

@@ -1,0 +1,11 @@
+{
+  "scad": "// Closures capturing lexical scope generating a twisted elliptical helical polyhedron loft\nmake_ring_fn = function(rx, ry, twist_deg, total_h)\n    function(t, segs) [\n        for (k = [0 : segs - 1])\n            let(\n                a = k * 360 / segs,\n                px = rx * cos(a),\n                py = ry * sin(a),\n                rot = t * twist_deg,\n                x = px * cos(rot) - py * sin(rot),\n                y = px * sin(rot) + py * cos(rot)\n            )\n            [x, y, t * total_h]\n    ];\n\nring_fn = make_ring_fn(12, 6, 90, 24);\nslices = 12;\nsegs = 16;\n\npts = concat(\n    [for (i = [0 : slices]) each ring_fn(i / slices, segs)],\n    [[0, 0, 0], [0, 0, 24]]\n);\nbot_c = (slices + 1) * segs;\ntop_c = bot_c + 1;\n\nfaces = concat(\n    [for (s = [0 : segs - 1]) [bot_c, (s + 1) % segs, s]],\n    [for (s = [0 : segs - 1]) [top_c, slices * segs + s, slices * segs + (s + 1) % segs]],\n    [\n        for (r = [0 : slices - 1], s = [0 : segs - 1])\n            let(\n                a = r * segs + s,\n                b = r * segs + (s + 1) % segs,\n                c = (r + 1) * segs + (s + 1) % segs,\n                d = (r + 1) * segs + s\n            )\n            each [[a, b, c], [a, c, d]]\n    ]\n);\n\npolyhedron(points=pts, faces=faces);\n",
+  "expected_min": [-12.0, -12.0, 0.0],
+  "expected_max": [12.0, 12.0, 24.0],
+  "expected_volume": 5217.900,
+  "volume_tol": 2.0,
+  "bbox_tol": 0.05,
+  "expected_euler": 2,
+  "expected_watertight": true,
+  "verify_formats": true
+}

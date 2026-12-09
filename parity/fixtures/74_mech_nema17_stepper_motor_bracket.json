@@ -1,0 +1,10 @@
+{
+  "scad": "// Real-world NEMA-17 stepper motor L-mount bracket with pilot bore, 4x M3 holes, gussets, and base slots\nplate_w = 44;\nwall_t = 4.5;\nface_h = 44;\nbase_d = 38;\n\ndifference() {\n    union() {\n        // Vertical motor face plate\n        translate([-plate_w / 2, 0, 0]) cube([plate_w, wall_t, face_h]);\n        // Horizontal mounting base\n        translate([-plate_w / 2, 0, 0]) cube([plate_w, base_d, wall_t]);\n        // Left and right triangular stiffening gussets\n        for (sx = [-plate_w / 2, plate_w / 2 - wall_t])\n            translate([sx, wall_t, wall_t])\n                rotate([90, 0, 90])\n                    linear_extrude(height=wall_t)\n                        polygon(points=[[0, 0], [base_d - wall_t - 4, 0], [0, face_h - wall_t - 6]]);\n    }\n    // Central 22mm pilot bore on motor face (centered at z = 23)\n    translate([0, -1, 23])\n        rotate([-90, 0, 0])\n            cylinder(h=wall_t + 2, r=11.2, $fn=32);\n    // 4x NEMA-17 M3 mounting holes (31mm square pattern)\n    for (mx = [-15.5, 15.5], mz = [-15.5, 15.5])\n        translate([mx, -1, 23 + mz])\n            rotate([-90, 0, 0])\n                cylinder(h=wall_t + 2, r=1.7, $fn=16);\n    // 2x base mounting holes\n    for (bx = [-12, 12])\n        translate([bx, base_d - 12, -1])\n            cylinder(h=wall_t + 2, r=2.6, $fn=20);\n}\n",
+  "expected_min": [-22.0, 0.0, 0.0],
+  "expected_max": [22.0, 38.0, 44.0],
+  "expected_volume": 17682.868,
+  "volume_tol": 5.0,
+  "bbox_tol": 0.05,
+  "expected_euler": -12,
+  "expected_watertight": true
+}

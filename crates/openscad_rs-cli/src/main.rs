@@ -2,10 +2,9 @@
 
 use clap::{Parser, ValueEnum};
 use openscad_rs_core::{
-    analyze_mesh, compile_scad_file, export_3mf, export_obj, export_stl_ascii, export_stl_binary,
-    export_svg,
+    analyze_mesh, compile_scad_file_ordered, export_3mf, export_dxf, export_obj, export_off,
+    export_stl_ascii, export_stl_binary, export_svg, parse_define_arg,
 };
-use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -17,27 +16,29 @@ enum ExportFormat {
     Asciistl,
     Stl,
     Obj,
+    Off,
     #[value(name = "3mf")]
     Threemf,
     Svg,
+    Dxf,
 }
 
 #[derive(Debug, Parser)]
 #[command(
     name = "openscad-rs",
     version,
-    about = "Pure-Rust .scad compiler, parallel BSP CSG engine, and STL/OBJ/3MF/SVG exporter compatible with OpenSCAD."
+    about = "Pure-Rust .scad compiler, parallel BSP CSG engine, and STL/OBJ/OFF/3MF/SVG/DXF exporter compatible with OpenSCAD."
 )]
 struct Cli {
-    /// Output file path (.stl, .obj, .3mf, or .svg)
+    /// Output file path (.stl, .obj, .off, .3mf, .svg, or .dxf)
     #[arg(short = 'o', long = "output", value_name = "FILE")]
     output: Option<PathBuf>,
 
-    /// Override top-level variables (`-D var=val`), repeatable
+    /// Override top-level variables (`-D var=val`), repeatable in order
     #[arg(short = 'D', long = "define", value_name = "VAR=VAL")]
     defines: Vec<String>,
 
-    /// Explicit export format (defaults to extension: .stl -> binstl, .obj -> obj, .3mf -> 3mf, .svg -> svg)
+    /// Explicit export format (defaults to extension: .stl -> binstl, .obj -> obj, .off -> off, .3mf -> 3mf, .svg -> svg, .dxf -> dxf)
     #[arg(long = "export-format", value_enum)]
     export_format: Option<ExportFormat>,
 
@@ -54,24 +55,13 @@ struct Cli {
     input: Option<PathBuf>,
 }
 
-fn parse_defines(raw: &[String]) -> Result<BTreeMap<String, String>, String> {
-    let mut map = BTreeMap::new();
+fn parse_defines(raw: &[String]) -> Result<Vec<(String, String)>, String> {
+    let mut ordered = Vec::with_capacity(raw.len());
     for entry in raw {
-        let Some((k, v)) = entry.split_once('=') else {
-            return Err(format!(
-                "invalid -D definition '{entry}': expected VAR=EXPR"
-            ));
-        };
-        let key = k.trim();
-        let val = v.trim();
-        if key.is_empty() || val.is_empty() {
-            return Err(format!(
-                "invalid -D definition '{entry}': variable name and value must be non-empty"
-            ));
-        }
-        map.insert(key.to_string(), val.to_string());
+        let pair = parse_define_arg(entry).map_err(|e| e.to_string())?;
+        ordered.push(pair);
     }
-    Ok(map)
+    Ok(ordered)
 }
 
 fn infer_format(output: &std::path::Path, explicit: Option<ExportFormat>) -> ExportFormat {
@@ -85,8 +75,10 @@ fn infer_format(output: &std::path::Path, explicit: Option<ExportFormat>) -> Exp
         .as_deref()
     {
         Some("obj") => ExportFormat::Obj,
+        Some("off") => ExportFormat::Off,
         Some("3mf") => ExportFormat::Threemf,
         Some("svg") => ExportFormat::Svg,
+        Some("dxf") => ExportFormat::Dxf,
         _ => ExportFormat::Binstl,
     }
 }
@@ -109,7 +101,7 @@ fn run(cli: Cli) -> Result<(), String> {
 
     let defines = parse_defines(&cli.defines)?;
     let t0 = Instant::now();
-    let compiled = compile_scad_file(&input_path, &defines).map_err(|e| e.to_string())?;
+    let compiled = compile_scad_file_ordered(&input_path, &defines).map_err(|e| e.to_string())?;
     let compile_ms = t0.elapsed().as_secs_f64() * 1000.0;
 
     for line in &compiled.echoes {
@@ -138,6 +130,11 @@ fn run(cli: Cli) -> Result<(), String> {
                 fs::write(out_path, text)
                     .map_err(|e| format!("failed to write '{}': {e}", out_path.display()))?;
             }
+            ExportFormat::Off => {
+                let text = export_off(&compiled.mesh);
+                fs::write(out_path, text)
+                    .map_err(|e| format!("failed to write '{}': {e}", out_path.display()))?;
+            }
             ExportFormat::Threemf => {
                 let bytes = export_3mf(&compiled.mesh);
                 fs::write(out_path, bytes)
@@ -148,6 +145,14 @@ fn run(cli: Cli) -> Result<(), String> {
                     return Err("Current top level object is not a 2D object.".to_string());
                 }
                 let text = export_svg(&compiled.geometry_2d);
+                fs::write(out_path, text)
+                    .map_err(|e| format!("failed to write '{}': {e}", out_path.display()))?;
+            }
+            ExportFormat::Dxf => {
+                if compiled.geometry_2d.is_empty() {
+                    return Err("Current top level object is not a 2D object.".to_string());
+                }
+                let text = export_dxf(&compiled.geometry_2d);
                 fs::write(out_path, text)
                     .map_err(|e| format!("failed to write '{}': {e}", out_path.display()))?;
             }
@@ -189,10 +194,22 @@ mod tests {
 
     #[test]
     fn test_parse_defines_valid_and_invalid() {
-        let map = parse_defines(&["r=10".to_string(), "n = 5 * 2".to_string()]).unwrap();
-        assert_eq!(map.get("r").map(String::as_str), Some("10"));
-        assert_eq!(map.get("n").map(String::as_str), Some("5 * 2"));
+        let defs = parse_defines(&[
+            "count=8".to_string(),
+            "size=[10,20,30]".to_string(),
+            "label=\"V2\"".to_string(),
+            "hollow=true".to_string(),
+            "count=12".to_string(),
+        ])
+        .unwrap();
+        assert_eq!(defs.len(), 5);
+        assert_eq!(defs[0], ("count".to_string(), "8".to_string()));
+        assert_eq!(defs[1], ("size".to_string(), "[10,20,30]".to_string()));
+        assert_eq!(defs[2], ("label".to_string(), "\"V2\"".to_string()));
+        assert_eq!(defs[3], ("hollow".to_string(), "true".to_string()));
+        assert_eq!(defs[4], ("count".to_string(), "12".to_string()));
         assert!(parse_defines(&["bad_define".to_string()]).is_err());
+        assert!(parse_defines(&["123=5".to_string()]).is_err());
     }
 
     #[test]
@@ -226,12 +243,20 @@ mod tests {
             ExportFormat::Obj
         ));
         assert!(matches!(
+            infer_format(std::path::Path::new("a.off"), None),
+            ExportFormat::Off
+        ));
+        assert!(matches!(
             infer_format(std::path::Path::new("a.3mf"), None),
             ExportFormat::Threemf
         ));
         assert!(matches!(
             infer_format(std::path::Path::new("a.svg"), None),
             ExportFormat::Svg
+        ));
+        assert!(matches!(
+            infer_format(std::path::Path::new("a.dxf"), None),
+            ExportFormat::Dxf
         ));
     }
 }

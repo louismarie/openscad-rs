@@ -1,0 +1,5 @@
+{
+  "scad": "// Adversarial DoS: unbounded C-style for comprehension must hit MAX_LOOP_ITERS cleanly without OOM/hang\nbomb = [for (i = 0; i >= 0; i = i + 1) i];\ncube(len(bomb));\n",
+  "expected_error": "C-style for comprehension exceeds iteration limit",
+  "skip_live_oracle": true
+}

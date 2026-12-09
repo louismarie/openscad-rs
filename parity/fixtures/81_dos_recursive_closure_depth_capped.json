@@ -1,0 +1,5 @@
+{
+  "scad": "// Adversarial DoS: unbounded recursive anonymous closure must hit MAX_CALL_DEPTH cleanly without stack overflow\ninf = function(n) inf(n + 1);\nx = inf(0);\ncube(x);\n",
+  "expected_error": "maximum call recursion depth exceeded",
+  "skip_live_oracle": true
+}

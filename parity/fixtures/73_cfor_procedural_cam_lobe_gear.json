@@ -1,0 +1,10 @@
+{
+  "scad": "// C-style for comprehension procedurally integrating a 3-lobe harmonic cam disk with shaft bore & hub\nn_pts = 72;\ncam_pts = [\n    for (i = 0, a = 0; i < n_pts; i = i + 1, a = i * 360 / n_pts)\n        let(r = 16 + 3.2 * cos(3 * a) + 0.8 * cos(6 * a))\n        [r * cos(a), r * sin(a)]\n];\n\ndifference() {\n    union() {\n        linear_extrude(height=7) polygon(points=cam_pts);\n        translate([0, 0, 7]) cylinder(h=5, r=7.5, $fn=28);\n    }\n    translate([0, 0, -1]) cylinder(h=14, r=4.0, $fn=24);\n    // Radial set-screw hole in collar\n    translate([0, 0, 9.5])\n        rotate([0, 90, 0])\n            cylinder(h=9, r=1.5, $fn=16);\n}\n",
+  "expected_min": [-13.60, -18.02, 0.0],
+  "expected_max": [20.0, 18.02, 12.0],
+  "expected_volume": 5992.898,
+  "volume_tol": 3.0,
+  "bbox_tol": 0.05,
+  "expected_euler": -2,
+  "expected_watertight": true
+}

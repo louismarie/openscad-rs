@@ -1,0 +1,10 @@
+{
+  "scad": "// Real-world honeycomb perforated ventilation grille plate (deep CSG difference hex grid)\nplate_w = 54;\nplate_h = 38;\nplate_t = 3.5;\nhex_r = 4.2;\ndx = 9.8;\ndy = 8.6;\n\ndifference() {\n    translate([-plate_w / 2, -plate_h / 2, 0])\n        cube([plate_w, plate_h, plate_t]);\n\n    // 4-row staggered honeycomb cells (14 hexagonal perforations)\n    for (row = [-1 : 1])\n        let(cols = (row == 0) ? 4 : 3)\n        for (col = [0 : cols - 1])\n            let(\n                x = (col - (cols - 1) / 2) * dx,\n                y = row * dy\n            )\n            translate([x, y, -1])\n                cylinder(h=plate_t + 2, r=hex_r, $fn=6);\n\n    // 4 corner M3 mounting holes\n    for (sx = [-22, 22], sy = [-14, 14])\n        translate([sx, sy, -1])\n            cylinder(h=plate_t + 2, r=1.8, $fn=16);\n}\n",
+  "expected_min": [-27.0, -19.0, 0.0],
+  "expected_max": [27.0, 19.0, 3.5],
+  "expected_volume": 5439.080,
+  "volume_tol": 3.0,
+  "bbox_tol": 0.05,
+  "expected_euler": -26,
+  "expected_watertight": true
+}

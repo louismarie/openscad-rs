@@ -24,12 +24,13 @@ pub use csg::{
 };
 pub use error::{ScadError, ScadResult};
 pub use eval::{
-    compile_scad, compile_scad_file, compile_scad_full, compile_scad_with_defines, eval_scad_expr,
-    CompileOptions, CompileOutput, Value,
+    compile_scad, compile_scad_file, compile_scad_file_ordered, compile_scad_full,
+    compile_scad_with_defines, eval_scad_expr, parse_define_arg, CompileOptions, CompileOutput,
+    Value,
 };
 pub use export::{
-    export_3mf, export_obj, export_stl_ascii, export_stl_binary, export_svg, import_stl,
-    inspect_3mf_zip,
+    export_3mf, export_dxf, export_obj, export_off, export_stl_ascii, export_stl_binary,
+    export_svg, import_obj, import_off, import_stl, inspect_3mf_zip,
 };
 pub use extrude::{linear_extrude, rotate_extrude, triangulate_polygon_2d};
 pub use geom2d::{offset_2d, project_mesh_to_2d, union_2d_polygons};
@@ -46,7 +47,7 @@ pub use primitives::{
     make_polyhedron, make_sphere, make_square, Geometry2D, Polygon2D,
 };
 pub use surface::make_surface_from_dat;
-pub use text::{make_text_2d, TextParams};
+pub use text::{make_text_2d, measure_text_2d, TextMetricsResult, TextParams};
 
 /// Translate all vertices of a mesh by `(dx, dy, dz)`.
 pub fn translate_mesh(mut mesh: TriangleMesh, dx: f64, dy: f64, dz: f64) -> TriangleMesh {
@@ -1652,5 +1653,286 @@ mod tests {
             let facet_count = ascii.matches("endfacet").count();
             prop_assert_eq!(facet_count, mesh.triangles.len());
         }
+
+        #[test]
+        fn prop_arbitrary_off_never_panics(input in ".*") {
+            let _ = import_off(input.as_bytes());
+        }
+
+        #[test]
+        fn prop_arbitrary_obj_never_panics(input in ".*") {
+            let _ = import_obj(input.as_bytes());
+        }
+
+        #[test]
+        fn prop_arbitrary_define_arg_never_panics(input in ".*") {
+            let _ = parse_define_arg(&input);
+        }
+
+        #[test]
+        fn prop_off_obj_dxf_export_roundtrip(
+            w in 1.0f64..25.0,
+            d in 1.0f64..25.0,
+            h in 1.0f64..25.0,
+        ) {
+            let mesh = make_box(w, d, h, true);
+            let off = export_off(&mesh);
+            let off_m = analyze_mesh(&import_off(off.as_bytes()).unwrap());
+            prop_assert!(off_m.is_watertight);
+            prop_assert!(off_m.all_vertices_finite);
+            prop_assert!(off_m.is_outward_winding);
+            prop_assert!((off_m.volume - w * d * h).abs() < 1e-2);
+
+            let obj = export_obj(&mesh);
+            let obj_m = analyze_mesh(&import_obj(obj.as_bytes()).unwrap());
+            prop_assert!(obj_m.is_watertight);
+            prop_assert!(obj_m.all_vertices_finite);
+            prop_assert!(obj_m.is_outward_winding);
+            prop_assert!((obj_m.volume - w * d * h).abs() < 1e-2);
+
+            let sq = make_square(w, d, true);
+            let dxf = export_dxf(&sq);
+            let rt_2d = import_dxf(dxf.as_bytes(), None, 16.0, 12.0, 2.0).unwrap();
+            prop_assert!((rt_2d.total_area() - w * d).abs() < 1e-2);
+        }
+    }
+
+    #[test]
+    fn test_48_closures_lexical_scope_recursion_and_shadowing() {
+        // Self-recursive closure, mutual recursion, forward var ref, currying, parameter shadowing
+        let prelude = r#"
+            function f(x) = x + 1000;
+            function apply(f, x) = f(x);
+            fact = function(n) n <= 1 ? 1 : n * fact(n - 1);
+            even_sum = function(n) n <= 0 ? 0 : n + odd_sum(n - 1);
+            odd_sum = function(n) n <= 0 ? 0 : n + even_sum(n - 1);
+            add_k = function(x) x + k;
+            k = 10;
+            make_adder = function(a) let(base = a * 2) function(b) base + b;
+            add6 = make_adder(3);
+        "#;
+        assert_eq!(
+            eval_scad_expr(prelude, "fact(6)").unwrap(),
+            Value::Number(720.0)
+        );
+        assert_eq!(
+            eval_scad_expr(prelude, "even_sum(4)").unwrap(),
+            Value::Number(10.0)
+        );
+        assert_eq!(
+            eval_scad_expr(prelude, "add_k(5)").unwrap(),
+            Value::Number(15.0)
+        );
+        assert_eq!(
+            eval_scad_expr(prelude, "add6(4)").unwrap(),
+            Value::Number(10.0)
+        );
+        assert_eq!(
+            eval_scad_expr(prelude, "apply(function(n) n * 7, 6)").unwrap(),
+            Value::Number(42.0)
+        );
+        // Lexical shadowing inside nested let
+        assert_eq!(
+            eval_scad_expr("", "let(x = 10, g = function() x) let(x = 99) g()").unwrap(),
+            Value::Number(10.0)
+        );
+        // Unbounded recursive closure hits MAX_CALL_DEPTH cleanly
+        let err =
+            compile_scad("bomb = function(n) bomb(n + 1); x = bomb(0); cube(x);").unwrap_err();
+        assert!(matches!(err, ScadError::LimitExceeded(_)));
+    }
+
+    #[test]
+    fn test_49_cstyle_for_comprehensions_and_infinite_loop_cap() {
+        let fib = eval_scad_expr(
+            "",
+            "[for (a = 0, b = 1; a < 100; next = a + b, a = b, b = next) a]",
+        )
+        .unwrap();
+        assert_eq!(
+            fib,
+            Value::Vector(
+                [0, 1, 1, 2, 3, 5, 8, 13, 21, 34, 55, 89]
+                    .into_iter()
+                    .map(|n| Value::Number(f64::from(n)))
+                    .collect()
+            )
+        );
+        // Sequential update parity (a = b then b = a + b doubles)
+        let seq = eval_scad_expr("", "[for (a = 0, b = 1; a < 20; a = b, b = a + b) a]").unwrap();
+        assert_eq!(
+            seq,
+            Value::Vector(
+                [0, 1, 2, 4, 8, 16]
+                    .into_iter()
+                    .map(|n| Value::Number(f64::from(n)))
+                    .collect()
+            )
+        );
+        // Infinite C-style loop hits MAX_LOOP_ITERS cleanly
+        let err =
+            compile_scad("v = [for (i = 0; i >= 0; i = i + 1) i]; cube(len(v));").unwrap_err();
+        assert!(matches!(err, ScadError::LimitExceeded(_)));
+    }
+
+    #[test]
+    fn test_50_ordered_typed_cli_defines() {
+        let raw = [
+            "count=8",
+            "size=[10,20,30]",
+            "label=\"V2\"",
+            "hollow=true",
+            "z=3;",
+            "dep=z*4",
+            "count=12",
+        ];
+        let ordered: Vec<(String, String)> =
+            raw.iter().map(|s| parse_define_arg(s).unwrap()).collect();
+        let scad = r#"
+            count = 1;
+            size = [1, 1, 1];
+            label = "V0";
+            hollow = false;
+            dep = 0;
+            echo(count, size, label, hollow, dep);
+            cube(size);
+        "#;
+        let opts = CompileOptions {
+            ordered_defines: ordered,
+            ..Default::default()
+        };
+        let out = compile_scad_full(scad, &opts).unwrap();
+        assert_eq!(
+            out.echoes,
+            vec!["ECHO: 12, [10, 20, 30], \"V2\", true, 12".to_string()]
+        );
+        let m = analyze_mesh(&out.mesh);
+        assert_close(m.volume, 6000.0, 1e-6);
+        assert!(parse_define_arg("bad_no_eq").is_err());
+        assert!(parse_define_arg("123bad=5").is_err());
+        assert!(parse_define_arg("x=1 +").is_err());
+    }
+
+    #[test]
+    fn test_51_textmetrics_and_object_member_access() {
+        let scad = r#"
+            tm = textmetrics("OpenSCAD", size=12, halign="center", valign="center");
+            echo(is_object(tm), tm.size[0] > 0, tm.size[1] > 0, tm["advance"][0] > 0, tm.ascent > tm.descent);
+            linear_extrude(height=2) text("OpenSCAD", size=12, halign="center", valign="center");
+        "#;
+        let out = compile_scad_full(scad, &CompileOptions::default()).unwrap();
+        assert_eq!(
+            out.echoes,
+            vec!["ECHO: true, true, true, true, true".to_string()]
+        );
+
+        // Verify textmetrics bounding box matches actual rendered text_2d geometry bbox!
+        let params = TextParams {
+            text: "OpenSCAD",
+            size: 12.0,
+            halign: "center",
+            valign: "center",
+            ..Default::default()
+        };
+        let g2d = make_text_2d(&params).unwrap();
+        let tm = measure_text_2d(&params).unwrap();
+        let (min_x, min_y, max_x, max_y) = g2d.bbox().unwrap();
+        assert_close(tm.position[0], min_x, 1e-9);
+        assert_close(tm.position[1], min_y, 1e-9);
+        assert_close(tm.size[0], max_x - min_x, 1e-9);
+        assert_close(tm.size[1], max_y - min_y, 1e-9);
+    }
+
+    #[test]
+    fn test_52_parent_module_dollar_preview_and_builtins() {
+        let scad = r#"
+            module outer() { translate([1, 0, 0]) inner() { cube(2); cube(3); } }
+            module inner() {
+                echo($preview, $parent_modules, parent_module(0), parent_module(1), parent_module(2), $children);
+                let(step = 5) {
+                    for (i = [0 : $children - 1])
+                        translate([i * step, 0, 0]) children(i);
+                }
+            }
+            outer();
+        "#;
+        let out = compile_scad_full(scad, &CompileOptions::default()).unwrap();
+        assert_eq!(
+            out.echoes,
+            vec!["ECHO: false, 2, \"inner\", \"outer\", undef, 2".to_string()]
+        );
+        // Verify `-D $preview=true` override
+        let opts_prev = CompileOptions {
+            ordered_defines: vec![parse_define_arg("$preview=true").unwrap()],
+            ..Default::default()
+        };
+        let out_prev = compile_scad_full("echo($preview); cube(1);", &opts_prev).unwrap();
+        assert_eq!(out_prev.echoes, vec!["ECHO: true".to_string()]);
+    }
+
+    #[test]
+    fn test_53_off_obj_dxf_export_and_import_roundtrip() {
+        let mesh = compile_scad(
+            "difference() { cube([16, 12, 10]); translate([8, 6, -1]) cylinder(h=12, r=3, $fn=24); }",
+        )
+        .unwrap();
+        let orig = analyze_mesh(&mesh);
+        assert!(orig.is_watertight);
+        assert!(orig.all_vertices_finite);
+        assert!(orig.is_outward_winding);
+        assert_eq!(orig.euler_characteristic, 0);
+
+        let off_txt = export_off(&mesh);
+        assert!(off_txt.starts_with("OFF\n"));
+        let off_m = analyze_mesh(&import_off(off_txt.as_bytes()).unwrap());
+        assert!(off_m.is_watertight);
+        assert_eq!(off_m.euler_characteristic, 0);
+        assert_close(off_m.volume, orig.volume, 1e-2);
+
+        let obj_txt = export_obj(&mesh);
+        let obj_m = analyze_mesh(&import_obj(obj_txt.as_bytes()).unwrap());
+        assert!(obj_m.is_watertight);
+        assert_eq!(obj_m.euler_characteristic, 0);
+        assert_close(obj_m.volume, orig.volume, 1e-2);
+
+        // 2D DXF round-trip through projection(cut=true)
+        let out2d = compile_scad_full(
+            "projection(cut=true) translate([0,0,-5]) difference() { cube([16, 12, 10]); translate([8, 6, -1]) cylinder(h=12, r=3, $fn=24); }",
+            &CompileOptions::default(),
+        )
+        .unwrap();
+        let dxf_txt = export_dxf(&out2d.geometry_2d);
+        let rt_2d = import_dxf(dxf_txt.as_bytes(), None, 24.0, 12.0, 2.0).unwrap();
+        assert_close(rt_2d.total_area(), out2d.geometry_2d.total_area(), 1e-2);
+    }
+
+    #[test]
+    fn test_54_degenerate_zero_thickness_booleans_and_deep_convex_bsp() {
+        // Zero-thickness cutters must not corrupt watertight solid
+        let m_zero = analyze_mesh(
+            &compile_scad(
+                "difference() { cube([10, 10, 10]); translate([2, 2, 5]) cube([6, 6, 0]); cylinder(h=0, r=4); }",
+            )
+            .unwrap(),
+        );
+        assert!(m_zero.is_watertight);
+        assert!(m_zero.all_vertices_finite);
+        assert!(m_zero.is_outward_winding);
+        assert_eq!(m_zero.euler_characteristic, 2);
+        assert_close(m_zero.volume, 1000.0, 1e-6);
+
+        // Overlapping high-$fn spheres (>500 convex faces) must not truncate in iterative BSP
+        let m_spheres = analyze_mesh(
+            &compile_scad(
+                "union() { sphere(r=6, $fn=20); translate([6, 0, 0]) sphere(r=6, $fn=20); }",
+            )
+            .unwrap(),
+        );
+        assert!(m_spheres.is_watertight);
+        assert!(m_spheres.all_vertices_finite);
+        assert!(m_spheres.is_outward_winding);
+        assert_eq!(m_spheres.euler_characteristic, 2);
+        // Analytic union of two r=6 spheres separated by d=6: 2*V - V_lens = 2*(4/3*pi*216) - (pi/12)*(12+6)*(12-6)^2 = 1809.56 - 282.74 = 1526.81
+        assert!((m_spheres.volume - 1526.8).abs() < 60.0);
     }
 }

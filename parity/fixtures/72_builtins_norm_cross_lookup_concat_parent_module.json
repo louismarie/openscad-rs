@@ -1,0 +1,12 @@
+{
+  "scad": "// Full built-in parity: norm, cross, lookup, concat, $children, $preview, parent_module, let() stmt, string indexing\nv1 = [3, 4, 0];\nv2 = [0, 0, 2];\nc3 = cross(v1, v2);\nc2 = cross([3, 4], [1, 2]);\nlk = lookup(2.5, [[0, 10], [2, 20], [4, 40]]);\ncc = concat([1, 2], 3, [4, 5]);\ns = \"OPENSCAD\";\nslice = [for (i = [0 : 3]) s[i]];\n\necho(\"math\", norm(v1), c3, c2, lk, cc, $preview, slice, len(s));\n\nmodule outer_frame(gap) {\n    inner_rack(gap) {\n        cube([4, 4, 4]);\n        cube([6, 4, 4]);\n        cube([8, 4, 4]);\n    }\n}\n\nmodule inner_rack(gap) {\n    echo(\"pm\", $parent_modules, parent_module(0), parent_module(1), $children);\n    let(stride = gap + 6) {\n        for (i = [0 : $children - 1])\n            translate([i * stride, 0, 0])\n                children(i);\n    }\n}\n\nouter_frame(4);\n",
+  "expected_echoes": [
+    "ECHO: \"math\", 5, [8, -6, 0], 2, 25, [1, 2, 3, 4, 5], false, [\"O\", \"P\", \"E\", \"N\"], 8",
+    "ECHO: \"pm\", 2, \"inner_rack\", \"outer_frame\", 3"
+  ],
+  "expected_min": [0.0, 0.0, 0.0],
+  "expected_max": [28.0, 4.0, 4.0],
+  "expected_volume": 288.0,
+  "expected_euler": 6,
+  "expected_watertight": true
+}

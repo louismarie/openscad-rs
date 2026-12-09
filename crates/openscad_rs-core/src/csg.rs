@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 const EPS: f64 = 1e-6;
 const SNAP_T_EPS: f64 = 1e-7;
-const MAX_BSP_DEPTH: usize = 128;
+const MAX_BSP_DEPTH: usize = 4096;
 
 const COPLANAR: u8 = 0;
 const FRONT: u8 = 1;
@@ -184,6 +184,14 @@ impl Polygon {
         self.vertices.reverse();
         self.plane.flip();
     }
+
+    fn aabb(&self) -> Aabb {
+        let mut aabb = Aabb::empty();
+        for &v in &self.vertices {
+            aabb.expand_point(v);
+        }
+        aabb
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -192,6 +200,27 @@ struct BspNode {
     front: Option<Box<BspNode>>,
     back: Option<Box<BspNode>>,
     polygons: Vec<Polygon>,
+}
+
+impl Drop for BspNode {
+    fn drop(&mut self) {
+        // Iterative drop prevents stack overflow on deep convex-hull BSP chains.
+        let mut stack = Vec::new();
+        if let Some(f) = self.front.take() {
+            stack.push(f);
+        }
+        if let Some(b) = self.back.take() {
+            stack.push(b);
+        }
+        while let Some(mut node) = stack.pop() {
+            if let Some(f) = node.front.take() {
+                stack.push(f);
+            }
+            if let Some(b) = node.back.take() {
+                stack.push(b);
+            }
+        }
+    }
 }
 
 impl BspNode {
@@ -211,118 +240,129 @@ impl BspNode {
     }
 
     fn invert(&mut self) {
-        for p in &mut self.polygons {
-            p.flip();
+        let mut stack: Vec<&mut BspNode> = vec![self];
+        while let Some(node) = stack.pop() {
+            for p in &mut node.polygons {
+                p.flip();
+            }
+            if let Some(ref mut plane) = node.plane {
+                plane.flip();
+            }
+            std::mem::swap(&mut node.front, &mut node.back);
+            if let Some(ref mut f) = node.front {
+                stack.push(f);
+            }
+            if let Some(ref mut b) = node.back {
+                stack.push(b);
+            }
         }
-        if let Some(ref mut plane) = self.plane {
-            plane.flip();
-        }
-        if let Some(ref mut f) = self.front {
-            f.invert();
-        }
-        if let Some(ref mut b) = self.back {
-            b.invert();
-        }
-        std::mem::swap(&mut self.front, &mut self.back);
     }
 
     fn clip_polygons(&self, polygons: Vec<Polygon>) -> Vec<Polygon> {
-        let Some(plane) = self.plane else {
-            return polygons;
-        };
-        let mut front = Vec::new();
-        let mut back = Vec::new();
-        for poly in polygons {
-            match plane.split_polygon(poly) {
-                SplitResult::CoplanarFront(p) | SplitResult::Front(p) => front.push(p),
-                SplitResult::CoplanarBack(p) | SplitResult::Back(p) => back.push(p),
-                SplitResult::Split(f, b) => {
-                    if let Some(fp) = f {
-                        front.push(fp);
-                    }
-                    if let Some(bp) = b {
-                        back.push(bp);
+        let mut kept = Vec::new();
+        let mut stack: Vec<(&BspNode, Vec<Polygon>)> = vec![(self, polygons)];
+        while let Some((node, polys)) = stack.pop() {
+            if polys.is_empty() {
+                continue;
+            }
+            let Some(plane) = node.plane else {
+                kept.extend(polys);
+                continue;
+            };
+            let mut front = Vec::new();
+            let mut back = Vec::new();
+            for poly in polys {
+                match plane.split_polygon(poly) {
+                    SplitResult::CoplanarFront(p) | SplitResult::Front(p) => front.push(p),
+                    SplitResult::CoplanarBack(p) | SplitResult::Back(p) => back.push(p),
+                    SplitResult::Split(f, b) => {
+                        if let Some(fp) = f {
+                            front.push(fp);
+                        }
+                        if let Some(bp) = b {
+                            back.push(bp);
+                        }
                     }
                 }
             }
+            if !back.is_empty() {
+                if let Some(ref b_node) = node.back {
+                    stack.push((b_node, back));
+                }
+            }
+            if !front.is_empty() {
+                if let Some(ref f_node) = node.front {
+                    stack.push((f_node, front));
+                } else {
+                    kept.extend(front);
+                }
+            }
         }
-        let mut out_front = match &self.front {
-            Some(f_node) if !front.is_empty() => f_node.clip_polygons(front),
-            _ => front,
-        };
-        let out_back = match &self.back {
-            Some(b_node) if !back.is_empty() => b_node.clip_polygons(back),
-            _ => Vec::new(),
-        };
-        out_front.extend(out_back);
-        out_front
-    }
-
-    fn clip_to(&mut self, other: &BspNode) {
-        let polys = std::mem::take(&mut self.polygons);
-        self.polygons = other.clip_polygons(polys);
-        if let Some(ref mut f) = self.front {
-            f.clip_to(other);
-        }
-        if let Some(ref mut b) = self.back {
-            b.clip_to(other);
-        }
+        kept
     }
 
     fn all_polygons(&self) -> Vec<Polygon> {
-        let mut out = self.polygons.clone();
-        if let Some(ref f) = self.front {
-            out.extend(f.all_polygons());
-        }
-        if let Some(ref b) = self.back {
-            out.extend(b.all_polygons());
+        let mut out = Vec::new();
+        let mut stack: Vec<&BspNode> = vec![self];
+        while let Some(node) = stack.pop() {
+            out.extend(node.polygons.iter().cloned());
+            if let Some(ref b) = node.back {
+                stack.push(b);
+            }
+            if let Some(ref f) = node.front {
+                stack.push(f);
+            }
         }
         out
     }
 
-    fn build(&mut self, polygons: Vec<Polygon>, depth: usize) {
-        if polygons.is_empty() {
-            return;
-        }
-        if depth >= MAX_BSP_DEPTH {
-            self.polygons.extend(polygons);
-            return;
-        }
-        if self.plane.is_none() {
-            self.plane = choose_splitter_plane(&polygons);
-        }
-        let Some(plane) = self.plane else {
-            self.polygons.extend(polygons);
-            return;
-        };
+    fn build(&mut self, polygons: Vec<Polygon>, start_depth: usize) {
+        let mut stack: Vec<(&mut BspNode, Vec<Polygon>, usize)> =
+            vec![(self, polygons, start_depth)];
+        while let Some((node, polys, depth)) = stack.pop() {
+            if polys.is_empty() {
+                continue;
+            }
+            if depth >= MAX_BSP_DEPTH {
+                node.polygons.extend(polys);
+                continue;
+            }
+            if node.plane.is_none() {
+                node.plane = choose_splitter_plane(&polys);
+            }
+            let Some(plane) = node.plane else {
+                node.polygons.extend(polys);
+                continue;
+            };
 
-        let mut front = Vec::new();
-        let mut back = Vec::new();
-        for poly in polygons {
-            match plane.split_polygon(poly) {
-                SplitResult::CoplanarFront(p) | SplitResult::CoplanarBack(p) => {
-                    self.polygons.push(p);
-                }
-                SplitResult::Front(p) => front.push(p),
-                SplitResult::Back(p) => back.push(p),
-                SplitResult::Split(f, b) => {
-                    if let Some(fp) = f {
-                        front.push(fp);
+            let mut front = Vec::new();
+            let mut back = Vec::new();
+            for poly in polys {
+                match plane.split_polygon(poly) {
+                    SplitResult::CoplanarFront(p) | SplitResult::CoplanarBack(p) => {
+                        node.polygons.push(p);
                     }
-                    if let Some(bp) = b {
-                        back.push(bp);
+                    SplitResult::Front(p) => front.push(p),
+                    SplitResult::Back(p) => back.push(p),
+                    SplitResult::Split(f, b) => {
+                        if let Some(fp) = f {
+                            front.push(fp);
+                        }
+                        if let Some(bp) = b {
+                            back.push(bp);
+                        }
                     }
                 }
             }
-        }
 
-        if !front.is_empty() {
-            let f_node = self.front.get_or_insert_with(|| Box::new(BspNode::new()));
-            f_node.build(front, depth + 1);
-        }
-        if !back.is_empty() {
-            let b_node = self.back.get_or_insert_with(|| Box::new(BspNode::new()));
-            b_node.build(back, depth + 1);
+            if !back.is_empty() {
+                let b_node = node.back.get_or_insert_with(|| Box::new(BspNode::new()));
+                stack.push((b_node, back, depth + 1));
+            }
+            if !front.is_empty() {
+                let f_node = node.front.get_or_insert_with(|| Box::new(BspNode::new()));
+                stack.push((f_node, front, depth + 1));
+            }
         }
     }
 }
@@ -473,19 +513,51 @@ pub fn csg_union(a: TriangleMesh, b: TriangleMesh) -> TriangleMesh {
     if b.is_empty() {
         return a;
     }
-    if !a.aabb().overlaps(&b.aabb(), EPS) {
+    let a_aabb = a.aabb();
+    let b_aabb = b.aabb();
+    if !a_aabb.overlaps(&b_aabb, EPS) {
         return merge_meshes(a, b);
     }
 
-    let mut bsp_a = BspNode::from_polygons(mesh_to_polygons(&a));
-    let mut bsp_b = BspNode::from_polygons(mesh_to_polygons(&b));
-    bsp_a.clip_to(&bsp_b);
-    bsp_b.clip_to(&bsp_a);
-    bsp_b.invert();
-    bsp_b.clip_to(&bsp_a);
-    bsp_b.invert();
-    bsp_a.build(bsp_b.all_polygons(), 0);
-    polygons_to_mesh(&bsp_a.all_polygons())
+    let a_polys = mesh_to_polygons(&a);
+    let b_polys = mesh_to_polygons(&b);
+    let bsp_a = BspNode::from_polygons(a_polys);
+    let bsp_b = BspNode::from_polygons(b_polys);
+
+    // Polygons strictly outside the other solid's AABB cannot intersect it and bypass clipping.
+    let mut a_far = Vec::new();
+    let mut a_near = Vec::new();
+    for p in bsp_a.all_polygons() {
+        if p.aabb().overlaps(&b_aabb, EPS) {
+            a_near.push(p);
+        } else {
+            a_far.push(p);
+        }
+    }
+    let mut b_far = Vec::new();
+    let mut b_near = Vec::new();
+    for p in bsp_b.all_polygons() {
+        if p.aabb().overlaps(&a_aabb, EPS) {
+            b_near.push(p);
+        } else {
+            b_far.push(p);
+        }
+    }
+
+    let mut out = a_far;
+    out.extend(bsp_b.clip_polygons(a_near));
+
+    let mut b_clipped = bsp_a.clip_polygons(b_near);
+    for p in &mut b_clipped {
+        p.flip();
+    }
+    let mut b_clipped = bsp_a.clip_polygons(b_clipped);
+    for p in &mut b_clipped {
+        p.flip();
+    }
+    out.extend(b_far);
+    out.extend(b_clipped);
+    polygons_to_mesh(&out)
 }
 
 /// Boolean difference (`A - B`) with AABB disjoint fast-path and BSP exact splitting.
@@ -496,21 +568,48 @@ pub fn csg_difference(a: TriangleMesh, b: TriangleMesh) -> TriangleMesh {
     if b.is_empty() {
         return a;
     }
-    if !a.aabb().overlaps(&b.aabb(), EPS) {
+    let a_aabb = a.aabb();
+    let b_aabb = b.aabb();
+    if !a_aabb.overlaps(&b_aabb, EPS) {
         return a;
     }
 
     let mut bsp_a = BspNode::from_polygons(mesh_to_polygons(&a));
-    let mut bsp_b = BspNode::from_polygons(mesh_to_polygons(&b));
+    let bsp_b = BspNode::from_polygons(mesh_to_polygons(&b));
+
+    // Invert A so `clip_polygons` keeps faces of A outside B (which become inverted back at end).
     bsp_a.invert();
-    bsp_a.clip_to(&bsp_b);
-    bsp_b.clip_to(&bsp_a);
-    bsp_b.invert();
-    bsp_b.clip_to(&bsp_a);
-    bsp_b.invert();
-    bsp_a.build(bsp_b.all_polygons(), 0);
-    bsp_a.invert();
-    polygons_to_mesh(&bsp_a.all_polygons())
+    let mut a_far = Vec::new();
+    let mut a_near = Vec::new();
+    for p in bsp_a.all_polygons() {
+        if p.aabb().overlaps(&b_aabb, EPS) {
+            a_near.push(p);
+        } else {
+            a_far.push(p);
+        }
+    }
+    let mut kept_a = a_far;
+    kept_a.extend(bsp_b.clip_polygons(a_near));
+
+    let b_near: Vec<Polygon> = bsp_b
+        .all_polygons()
+        .into_iter()
+        .filter(|p| p.aabb().overlaps(&a_aabb, EPS))
+        .collect();
+    let mut b_clipped = bsp_a.clip_polygons(b_near);
+    for p in &mut b_clipped {
+        p.flip();
+    }
+    let mut b_clipped = bsp_a.clip_polygons(b_clipped);
+    for p in &mut b_clipped {
+        p.flip();
+    }
+
+    kept_a.extend(b_clipped);
+    for p in &mut kept_a {
+        p.flip();
+    }
+    polygons_to_mesh(&kept_a)
 }
 
 /// Boolean intersection (`A ∩ B`) with AABB disjoint fast-path and BSP exact splitting.
@@ -518,20 +617,39 @@ pub fn csg_intersection(a: TriangleMesh, b: TriangleMesh) -> TriangleMesh {
     if a.is_empty() || b.is_empty() {
         return TriangleMesh::empty();
     }
-    if !a.aabb().overlaps(&b.aabb(), EPS) {
+    let a_aabb = a.aabb();
+    let b_aabb = b.aabb();
+    if !a_aabb.overlaps(&b_aabb, EPS) {
         return TriangleMesh::empty();
     }
 
     let mut bsp_a = BspNode::from_polygons(mesh_to_polygons(&a));
     let mut bsp_b = BspNode::from_polygons(mesh_to_polygons(&b));
+
     bsp_a.invert();
-    bsp_b.clip_to(&bsp_a);
+    let b_near: Vec<Polygon> = bsp_b
+        .all_polygons()
+        .into_iter()
+        .filter(|p| p.aabb().overlaps(&a_aabb, EPS))
+        .collect();
+    let mut kept_b = bsp_a.clip_polygons(b_near);
     bsp_b.invert();
-    bsp_a.clip_to(&bsp_b);
-    bsp_b.clip_to(&bsp_a);
-    bsp_a.build(bsp_b.all_polygons(), 0);
-    bsp_a.invert();
-    polygons_to_mesh(&bsp_a.all_polygons())
+    let a_near: Vec<Polygon> = bsp_a
+        .all_polygons()
+        .into_iter()
+        .filter(|p| p.aabb().overlaps(&b_aabb, EPS))
+        .collect();
+    let mut kept_a = bsp_b.clip_polygons(a_near);
+    for p in &mut kept_b {
+        p.flip();
+    }
+    kept_b = bsp_a.clip_polygons(kept_b);
+
+    kept_a.extend(kept_b);
+    for p in &mut kept_a {
+        p.flip();
+    }
+    polygons_to_mesh(&kept_a)
 }
 
 /// Multi-mesh boolean union using sweep-and-prune connected components.

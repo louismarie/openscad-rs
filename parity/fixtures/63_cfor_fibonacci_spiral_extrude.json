@@ -1,0 +1,14 @@
+{
+  "scad": "fib = [for (a = 0, b = 1; a < 100; next = a + b, a = b, b = next) a];\necho(\"fib\", fib);\n\n// C-style for comprehension generating an Archimedean spiral ribbon extruded to 3D\nsteps = 28;\nouter = [for (i = 0, r = 6, ang = 0; i <= steps; i = i + 1, r = 6 + i * 0.45, ang = i * 18) [r * cos(ang), r * sin(ang)]];\ninner = [for (i = steps, r = 6 + steps * 0.45 - 2.2, ang = steps * 18; i >= 0; i = i - 1, r = 6 + i * 0.45 - 2.2, ang = i * 18) [r * cos(ang), r * sin(ang)]];\nribbon = concat(outer, inner);\n\nunion() {\n    linear_extrude(height=4) polygon(points=ribbon);\n    for (k = [1 : 5])\n        translate([fib[k] * 2.5, -24, 0])\n            cube([3, 3, 2 + k]);\n}\n",
+  "expected_echoes": [
+    "ECHO: \"fib\", [0, 1, 1, 2, 3, 5, 8, 13, 21, 34, 55, 89]"
+  ],
+  "expected_min": [-15.05, -24.0, 0.0],
+  "expected_max": [15.5, 17.25, 7.0],
+  "expected_volume": 1037.288,
+  "volume_tol": 1.0,
+  "bbox_tol": 0.05,
+  "expected_euler": 6,
+  "expected_watertight": true,
+  "verify_formats": true
+}

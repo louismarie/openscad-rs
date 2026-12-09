@@ -1,0 +1,11 @@
+{
+  "scad": "// Higher-order functional programming: curried closures, map, filter, foldl, parameter shadowing outer function\nfunction f(x) = x + 999;\nfunction map(f, xs) = [for (x = xs) f(x)];\nfunction filter(pred, xs) = [for (x = xs) if (pred(x)) x];\nfunction foldl(fn, acc, xs, i = 0) =\n    (i >= len(xs)) ? acc : foldl(fn, fn(acc, xs[i]), xs, i + 1);\n\nmake_scaler = function(k) function(x) x * k;\ndouble = make_scaler(2);\nis_even = function(n) (n % 2) == 0;\n\nraw = [1, 2, 3, 4, 5, 6, 7, 8];\nevens = filter(is_even, raw);\nheights = map(double, evens);\ntotal_h = foldl(function(a, b) a + b, 0, heights);\n\necho(\"fp\", evens, heights, total_h);\n\n// Stepped parametric heat-sink fin array driven by functional pipeline\nunion() {\n    cube([len(heights) * 6 + 4, 14, 3]);\n    for (i = [0 : len(heights) - 1])\n        translate([3 + i * 6, 0, 3])\n            cube([3, 14, heights[i]]);\n}\n",
+  "expected_echoes": [
+    "ECHO: \"fp\", [2, 4, 6, 8], [4, 8, 12, 16], 40"
+  ],
+  "expected_min": [0.0, 0.0, 0.0],
+  "expected_max": [28.0, 14.0, 19.0],
+  "expected_volume": 2856.0,
+  "expected_euler": 2,
+  "expected_watertight": true
+}

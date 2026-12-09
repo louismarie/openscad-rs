@@ -1,0 +1,7 @@
+{
+  "scad": "// 2D projection(cut=true) cross-section of a 2-hole mounting plate verified for BOTH SVG and DXF export\nprojection(cut=true)\ntranslate([0, 0, -2])\ndifference() {\n    translate([-20, -10, 0]) cube([40, 20, 4]);\n    translate([-10, 0, -1]) cylinder(h=6, r=3, $fn=24);\n    translate([ 10, 0, -1]) cylinder(h=6, r=3, $fn=24);\n}\n",
+  "mode": "2d",
+  "expected_area_2d": 744.095,
+  "expected_bbox_2d": [-20.0, -10.0, 20.0, 10.0],
+  "bbox_tol": 0.05
+}

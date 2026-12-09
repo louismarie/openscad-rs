@@ -1,0 +1,10 @@
+{
+  "scad": "// Adversarial geometry: degenerate zero-thickness cutters & coplanar empty booleans must stay watertight\ndifference() {\n    cube([20, 14, 10]);\n    translate([4, 4, 5]) cube([8, 6, 0]);\n    translate([2, 2, 0]) cylinder(h=0, r=3, $fn=16);\n    translate([10, 7, -1]) cylinder(h=12, r=3, $fn=24);\n}\n",
+  "expected_min": [0.0, 0.0, 0.0],
+  "expected_max": [20.0, 14.0, 10.0],
+  "expected_volume": 2520.475,
+  "volume_tol": 1.0,
+  "expected_euler": 0,
+  "expected_watertight": true,
+  "verify_formats": true
+}

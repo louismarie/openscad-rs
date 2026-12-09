@@ -40,10 +40,44 @@ impl<'a> Default for TextParams<'a> {
 
 static FONT_CACHE: OnceLock<Mutex<BTreeMap<String, Arc<Vec<u8>>>>> = OnceLock::new();
 
+/// Text layout metrics matching OpenSCAD's `textmetrics(...)` built-in object.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TextMetricsResult {
+    pub position: [f64; 2],
+    pub size: [f64; 2],
+    pub ascent: f64,
+    pub descent: f64,
+    pub offset: [f64; 2],
+    pub advance: [f64; 2],
+}
+
+/// Measure 2D text layout metrics (bounding box, ascent/descent, alignment offset, advance)
+/// using the exact same font loading and glyph layout logic as [`make_text_2d`].
+pub fn measure_text_2d(params: &TextParams<'_>) -> ScadResult<TextMetricsResult> {
+    let (geom, metrics) = build_text_layout(params)?;
+    let _ = geom;
+    Ok(metrics)
+}
+
 /// Render text into 2D vector polygons by parsing TrueType/OpenType glyph Bézier outlines.
 pub fn make_text_2d(params: &TextParams<'_>) -> ScadResult<Geometry2D> {
+    let (geom, _) = build_text_layout(params)?;
+    Ok(geom)
+}
+
+fn build_text_layout(params: &TextParams<'_>) -> ScadResult<(Geometry2D, TextMetricsResult)> {
     if params.text.is_empty() || !params.size.is_finite() || params.size <= 0.0 {
-        return Ok(Geometry2D::empty());
+        return Ok((
+            Geometry2D::empty(),
+            TextMetricsResult {
+                position: [0.0, 0.0],
+                size: [0.0, 0.0],
+                ascent: 0.0,
+                descent: 0.0,
+                offset: [0.0, 0.0],
+                advance: [0.0, 0.0],
+            },
+        ));
     }
     let spacing = if params.spacing.is_finite() && params.spacing > 0.0 {
         params.spacing
@@ -75,6 +109,8 @@ pub fn make_text_2d(params: &TextParams<'_>) -> ScadResult<Geometry2D> {
         params.text.chars().collect()
     };
 
+    let font_ascent = f64::from(face.ascender()) * adv_scale;
+    let font_descent = f64::from(face.descender()) * adv_scale;
     let line_height = {
         let asc = f64::from(face.ascender());
         let desc = f64::from(face.descender());
@@ -135,6 +171,15 @@ pub fn make_text_2d(params: &TextParams<'_>) -> ScadResult<Geometry2D> {
         polygons: all_polygons,
     };
 
+    let mut metrics = TextMetricsResult {
+        position: [0.0, 0.0],
+        size: [0.0, 0.0],
+        ascent: font_ascent,
+        descent: font_descent,
+        offset: [0.0, 0.0],
+        advance: [pen_x, pen_y],
+    };
+
     if let Some((min_x, min_y, max_x, max_y)) = geom.bbox() {
         let total_advance_x = pen_x;
         let dx = match params.halign.to_ascii_lowercase().as_str() {
@@ -176,9 +221,18 @@ pub fn make_text_2d(params: &TextParams<'_>) -> ScadResult<Geometry2D> {
                 }
             }
         }
+
+        metrics = TextMetricsResult {
+            position: [min_x + dx, min_y + dy],
+            size: [(max_x - min_x).max(0.0), (max_y - min_y).max(0.0)],
+            ascent: max_y,
+            descent: min_y,
+            offset: [dx, dy],
+            advance: [pen_x, pen_y],
+        };
     }
 
-    Ok(geom)
+    Ok((geom, metrics))
 }
 
 fn compute_curve_steps(size: f64, fn_val: f64, fa: f64, fs: f64) -> usize {

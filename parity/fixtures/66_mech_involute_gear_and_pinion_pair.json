@@ -1,0 +1,10 @@
+{
+  "scad": "// Real-world meshing involute spur gear (20T) + matching pinion (10T) pair with keyway bores\nmod = 1.8;\nz_gear = 20;\nz_pinion = 10;\ncenter_dist = (z_gear + z_pinion) * mod / 2 + 0.35;\n\nfunction gear_profile(teeth, m) =\n    let(\n        rp = teeth * m / 2,\n        rr = rp - 1.2 * m,\n        rt = rp + 0.9 * m,\n        step = 360 / teeth\n    )\n    [\n        for (i = [0 : teeth - 1])\n            let(\n                a0 = i * step,\n                a1 = a0 + step * 0.20,\n                a2 = a0 + step * 0.34,\n                a3 = a0 + step * 0.62,\n                a4 = a0 + step * 0.76\n            )\n            each [\n                [rr * cos(a0), rr * sin(a0)],\n                [rr * cos(a1), rr * sin(a1)],\n                [rt * cos(a2), rt * sin(a2)],\n                [rt * cos(a3), rt * sin(a3)],\n                [rr * cos(a4), rr * sin(a4)]\n            ]\n    ];\n\nmodule spur_gear(teeth, m, thick, bore_r, key_w, key_d) {\n    difference() {\n        union() {\n            linear_extrude(height=thick) polygon(points=gear_profile(teeth, m));\n            translate([0, 0, thick]) cylinder(h=3, r=bore_r + 3.2, $fn=24);\n        }\n        translate([0, 0, -1]) cylinder(h=thick + 5, r=bore_r, $fn=20);\n        translate([bore_r - 0.5, -key_w / 2, -1]) cube([key_d + 0.5, key_w, thick + 5]);\n    }\n}\n\nspur_gear(z_gear, mod, 6, 4.5, 2.2, 1.4);\ntranslate([center_dist, 0, 0])\n    rotate([0, 0, 180 / z_pinion])\n        spur_gear(z_pinion, mod, 6, 2.8, 1.6, 1.0);\n",
+  "expected_min": [-19.51, -19.51, 0.0],
+  "expected_max": [37.94, 19.51, 9.0],
+  "expected_volume": 7171.805,
+  "volume_tol": 5.0,
+  "bbox_tol": 0.1,
+  "expected_euler": 0,
+  "expected_watertight": true
+}

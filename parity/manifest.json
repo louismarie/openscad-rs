@@ -312,6 +312,106 @@
       "id": "62_dos_extreme_fn_capped_safely",
       "description": "adversarial $fn=10000000 DoS safety cap preventing OOM while preserving watertight geometry",
       "fixture": "fixtures/62_dos_extreme_fn_capped_safely.json"
+    },
+    {
+      "id": "63_cfor_fibonacci_spiral_extrude",
+      "description": "C-style for comprehension Fibonacci sequence + Archimedean spiral ribbon extruded to 3D",
+      "fixture": "fixtures/63_cfor_fibonacci_spiral_extrude.json"
+    },
+    {
+      "id": "64_closure_higher_order_bezier_loft",
+      "description": "anonymous function closures (quadratic Bezier + recursive fact) generating lofted polyhedron",
+      "fixture": "fixtures/64_closure_higher_order_bezier_loft.json"
+    },
+    {
+      "id": "65_closure_helical_blade_polyhedron",
+      "description": "lexical closure ring generator producing a twisted elliptical helical polyhedron loft",
+      "fixture": "fixtures/65_closure_helical_blade_polyhedron.json"
+    },
+    {
+      "id": "66_mech_involute_gear_and_pinion_pair",
+      "description": "real-world meshing 20T involute spur gear + matching 10T pinion pair with hubs & keyways",
+      "fixture": "fixtures/66_mech_involute_gear_and_pinion_pair.json"
+    },
+    {
+      "id": "67_mech_dovetail_sliding_joint",
+      "description": "real-world parametric dovetail sliding joint (female mortise rail + matching male tenon)",
+      "fixture": "fixtures/67_mech_dovetail_sliding_joint.json"
+    },
+    {
+      "id": "68_mech_snap_fit_cantilever_clip",
+      "description": "real-world parametric snap-fit cantilever latch clip with tapered beam & mounting holes",
+      "fixture": "fixtures/68_mech_snap_fit_cantilever_clip.json"
+    },
+    {
+      "id": "69_mech_honeycomb_vent_grille",
+      "description": "real-world honeycomb perforated ventilation grille plate (14-cell deep CSG difference grid)",
+      "fixture": "fixtures/69_mech_honeycomb_vent_grille.json"
+    },
+    {
+      "id": "70_mech_pipe_elbow_chained_hull",
+      "description": "real-world 90-degree smooth pipe elbow manifold via chained hull() spheres + bolt flanges",
+      "fixture": "fixtures/70_mech_pipe_elbow_chained_hull.json"
+    },
+    {
+      "id": "71_mech_electronics_case_customizer_overrides",
+      "description": "multi-part parametric electronics case (base + lid) customized via ordered typed -D overrides",
+      "fixture": "fixtures/71_mech_electronics_case_customizer_overrides.json"
+    },
+    {
+      "id": "72_builtins_norm_cross_lookup_concat_parent_module",
+      "description": "norm(), cross(), lookup(), concat(), $children, $preview, parent_module(), let() stmt, string indexing",
+      "fixture": "fixtures/72_builtins_norm_cross_lookup_concat_parent_module.json"
+    },
+    {
+      "id": "73_cfor_procedural_cam_lobe_gear",
+      "description": "C-style for comprehension procedural 3-lobe harmonic cam disk with shaft bore & set-screw collar",
+      "fixture": "fixtures/73_cfor_procedural_cam_lobe_gear.json"
+    },
+    {
+      "id": "74_mech_nema17_stepper_motor_bracket",
+      "description": "real-world NEMA-17 stepper motor L-mount bracket with pilot bore, 4x M3 holes & gusset ribs",
+      "fixture": "fixtures/74_mech_nema17_stepper_motor_bracket.json"
+    },
+    {
+      "id": "75_mech_timing_pulley_gt2_flanged",
+      "description": "real-world parametric GT2 20-tooth flanged timing belt pulley with shaft bore & hub",
+      "fixture": "fixtures/75_mech_timing_pulley_gt2_flanged.json"
+    },
+    {
+      "id": "76_mech_cable_grommet_rotate_extrude_cutout",
+      "description": "real-world flanged cable grommet via concave rotate_extrude + radial cable relief slot",
+      "fixture": "fixtures/76_mech_cable_grommet_rotate_extrude_cutout.json"
+    },
+    {
+      "id": "77_multi_format_off_import_csg",
+      "description": "Geomview OFF import() + CSG bore verifying ASCII/Binary STL, OBJ, OFF, and 3MF round-trip",
+      "fixture": "fixtures/77_multi_format_off_import_csg.json"
+    },
+    {
+      "id": "78_2d_projection_svg_dxf_export_plate",
+      "description": "2D projection(cut=true) 2-hole plate verified for both SVG & DXF export + live oracle SVG",
+      "fixture": "fixtures/78_2d_projection_svg_dxf_export_plate.json"
+    },
+    {
+      "id": "79_closure_curried_map_filter_fold_heatsink",
+      "description": "curried closures, map/filter/foldl, lexical parameter shadowing generating stepped heatsink fins",
+      "fixture": "fixtures/79_closure_curried_map_filter_fold_heatsink.json"
+    },
+    {
+      "id": "80_dos_infinite_cfor_loop_capped",
+      "description": "adversarial DoS infinite C-style for comprehension safely capped by MAX_LOOP_ITERS",
+      "fixture": "fixtures/80_dos_infinite_cfor_loop_capped.json"
+    },
+    {
+      "id": "81_dos_recursive_closure_depth_capped",
+      "description": "adversarial DoS unbounded recursive anonymous closure safely capped by MAX_CALL_DEPTH",
+      "fixture": "fixtures/81_dos_recursive_closure_depth_capped.json"
+    },
+    {
+      "id": "82_adversarial_degenerate_zero_thickness_boolean",
+      "description": "adversarial degenerate zero-thickness cube/cylinder cutters in CSG difference() staying watertight",
+      "fixture": "fixtures/82_adversarial_degenerate_zero_thickness_boolean.json"
     }
   ]
 }

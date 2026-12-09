@@ -1,7 +1,7 @@
 use crate::ast::{Arg, BinOp, Expr, ListElem, Modifier, Param, Stmt, UnaryOp};
 use crate::csg::{csg_difference_many, csg_intersection_many, csg_union_many};
 use crate::error::{ScadError, ScadResult};
-use crate::export::import_stl;
+use crate::export::{import_obj, import_off, import_stl};
 use crate::extrude::{linear_extrude, rotate_extrude};
 use crate::geom2d::{offset_2d, project_mesh_to_2d, union_2d_polygons};
 use crate::hull::{convex_hull_2d, convex_hull_3d};
@@ -15,7 +15,7 @@ use crate::primitives::{
     make_sphere, make_square, Geometry2D,
 };
 use crate::surface::make_surface_from_dat;
-use crate::text::{make_text_2d, TextParams};
+use crate::text::{make_text_2d, measure_text_2d, TextParams};
 use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::PI;
 use std::path::{Path, PathBuf};
@@ -32,8 +32,48 @@ const PARALLEL_FOR_THRESHOLD: usize = 16;
 #[derive(Debug, Clone, Default)]
 pub struct CompileOptions {
     pub defines: BTreeMap<String, String>,
+    /// Ordered CLI `-D var=expr` overrides evaluated in exact insertion order after `defines`.
+    pub ordered_defines: Vec<(String, String)>,
     pub base_dir: Option<PathBuf>,
     pub virtual_files: BTreeMap<String, Vec<u8>>,
+}
+
+/// Parse a single OpenSCAD CLI `-D` argument (`VAR=EXPR`, optional trailing `;`) into `(name, expr)`.
+pub fn parse_define_arg(entry: &str) -> ScadResult<(String, String)> {
+    let trimmed = entry.trim().trim_end_matches(';').trim();
+    let Some((raw_k, raw_v)) = trimmed.split_once('=') else {
+        return Err(ScadError::ParseError {
+            line: 1,
+            col: 1,
+            message: format!("invalid -D definition '{entry}': expected VAR=EXPR"),
+        });
+    };
+    let key = raw_k.trim();
+    let val = raw_v.trim().trim_end_matches(';').trim();
+    if key.is_empty() || val.is_empty() {
+        return Err(ScadError::ParseError {
+            line: 1,
+            col: 1,
+            message: format!(
+                "invalid -D definition '{entry}': variable name and value must be non-empty"
+            ),
+        });
+    }
+    let mut chars = key.chars();
+    let first_ok = chars
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_' || c == '$');
+    let rest_ok = chars.all(|c| c.is_ascii_alphanumeric() || c == '_');
+    if !first_ok || !rest_ok || key == "$" {
+        return Err(ScadError::ParseError {
+            line: 1,
+            col: 1,
+            message: format!("invalid -D variable identifier '{key}'"),
+        });
+    }
+    // Validate expression syntax upfront so malformed -D flags fail deterministically.
+    let _ = parse_expression(val)?;
+    Ok((key.to_string(), val.to_string()))
 }
 
 /// Complete compilation output containing 3D mesh, 2D geometry, and captured `echo()` messages.
@@ -67,6 +107,7 @@ pub enum Value {
     Vector(Vec<Value>),
     Range { start: f64, step: f64, end: f64 },
     Function(Arc<FunctionLiteralVal>),
+    Object(BTreeMap<String, Value>),
     Undef,
 }
 
@@ -78,6 +119,7 @@ impl Value {
             Self::String(s) => !s.is_empty(),
             Self::Vector(v) => !v.is_empty(),
             Self::Range { .. } | Self::Function(_) => true,
+            Self::Object(map) => !map.is_empty(),
             Self::Undef => false,
         }
     }
@@ -132,6 +174,13 @@ impl Value {
                 let pnames: Vec<&str> = f.params.iter().map(|p| p.name.as_str()).collect();
                 format!("function({})", pnames.join(", "))
             }
+            Self::Object(map) => {
+                let parts: Vec<String> = map
+                    .iter()
+                    .map(|(k, v)| format!("{k} = {};", v.to_echo_string()))
+                    .collect();
+                format!("{{ {} }}", parts.join(" "))
+            }
         }
     }
 
@@ -181,14 +230,16 @@ struct UserModule {
 
 #[derive(Debug, Clone)]
 struct ScopeFrame {
+    id: u64,
     vars: BTreeMap<String, Value>,
     funcs: BTreeMap<String, UserFunction>,
     modules: BTreeMap<String, UserModule>,
 }
 
 impl ScopeFrame {
-    fn new() -> Self {
+    fn new(id: u64) -> Self {
         Self {
+            id,
             vars: BTreeMap::new(),
             funcs: BTreeMap::new(),
             modules: BTreeMap::new(),
@@ -198,6 +249,7 @@ impl ScopeFrame {
     /// Clone frame without dynamically scoped `$`-prefixed special variables.
     fn without_special_vars(&self) -> Self {
         Self {
+            id: self.id,
             vars: self
                 .vars
                 .iter()
@@ -234,6 +286,8 @@ struct ChildrenContext {
 #[derive(Debug, Clone)]
 struct Evaluator {
     scopes: Vec<ScopeFrame>,
+    next_scope_id: u64,
+    module_stack: Vec<String>,
     children_stack: Vec<ChildrenContext>,
     root_overrides: BTreeSet<String>,
     base_dir: Option<PathBuf>,
@@ -248,17 +302,20 @@ struct Evaluator {
 
 impl Evaluator {
     fn new(opts: &CompileOptions) -> ScadResult<Self> {
-        let mut root = ScopeFrame::new();
+        let mut root = ScopeFrame::new(1);
         root.vars.insert("PI".to_string(), Value::Number(PI));
         root.vars.insert("$fn".to_string(), Value::Number(0.0));
         root.vars.insert("$fa".to_string(), Value::Number(12.0));
         root.vars.insert("$fs".to_string(), Value::Number(2.0));
         root.vars.insert("$t".to_string(), Value::Number(0.0));
+        root.vars.insert("$preview".to_string(), Value::Bool(false));
         root.vars
             .insert("$children".to_string(), Value::Number(0.0));
 
         let mut eval = Self {
             scopes: vec![root],
+            next_scope_id: 2,
+            module_stack: Vec::new(),
             children_stack: Vec::new(),
             root_overrides: BTreeSet::new(),
             base_dir: opts.base_dir.clone(),
@@ -280,7 +337,27 @@ impl Evaluator {
             eval.root_overrides.insert(k.clone());
         }
 
+        for (k, v_src) in &opts.ordered_defines {
+            let expr = parse_expression(v_src)?;
+            let val = eval.eval_expr(&expr)?;
+            if let Some(frame) = eval.scopes.first_mut() {
+                frame.vars.insert(k.clone(), val);
+            }
+            eval.root_overrides.insert(k.clone());
+        }
+
         Ok(eval)
+    }
+
+    fn alloc_scope(&mut self) -> ScopeFrame {
+        let id = self.next_scope_id;
+        self.next_scope_id = self.next_scope_id.saturating_add(1);
+        ScopeFrame::new(id)
+    }
+
+    fn push_scope(&mut self) {
+        let frame = self.alloc_scope();
+        self.scopes.push(frame);
     }
 
     fn current_dir(&self) -> Option<PathBuf> {
@@ -440,15 +517,6 @@ impl Evaluator {
         }
     }
 
-    fn get_func(&self, name: &str) -> Option<UserFunction> {
-        for frame in self.scopes.iter().rev() {
-            if let Some(f) = frame.funcs.get(name) {
-                return Some(f.clone());
-            }
-        }
-        None
-    }
-
     fn get_module(&self, name: &str) -> Option<UserModule> {
         for frame in self.scopes.iter().rev() {
             if let Some(m) = frame.modules.get(name) {
@@ -513,7 +581,7 @@ impl Evaluator {
                 .scopes
                 .first()
                 .cloned()
-                .unwrap_or_else(ScopeFrame::new);
+                .unwrap_or_else(|| ScopeFrame::new(0));
             let captured = Arc::new(lib_frame.without_special_vars());
 
             if let Some(cur) = self.scopes.last_mut() {
@@ -885,7 +953,7 @@ impl Evaluator {
                 res
             }
             Stmt::Block(stmts) => {
-                self.scopes.push(ScopeFrame::new());
+                self.push_scope();
                 let res = self.eval_stmt_list(stmts, false);
                 self.scopes.pop();
                 res
@@ -905,7 +973,7 @@ impl Evaluator {
                 }
             }
             Stmt::Let { bindings, body } => {
-                self.scopes.push(ScopeFrame::new());
+                self.push_scope();
                 for (name, expr) in bindings {
                     let val = self.eval_expr(expr)?;
                     self.set_var(name.clone(), val, false);
@@ -984,7 +1052,7 @@ impl Evaluator {
                         let start_steps = worker.steps;
                         for item in chunk {
                             worker.tick()?;
-                            worker.scopes.push(ScopeFrame::new());
+                            worker.push_scope();
                             worker.set_var(var.clone(), item.clone(), false);
                             let r =
                                 worker.eval_for_bindings(bindings, idx + 1, body, &mut local_out);
@@ -1021,7 +1089,7 @@ impl Evaluator {
 
         for item in items {
             self.tick()?;
-            self.scopes.push(ScopeFrame::new());
+            self.push_scope();
             self.set_var(var_name.clone(), item, false);
             let res = self.eval_for_bindings(bindings, idx + 1, body, out);
             self.scopes.pop();
@@ -1053,7 +1121,7 @@ impl Evaluator {
         let items = expand_iterable(&iter_val)?;
         for item in items {
             self.tick()?;
-            self.scopes.push(ScopeFrame::new());
+            self.push_scope();
             self.set_var(var_name.clone(), item, false);
             let res = self.eval_intersection_for_bindings(bindings, idx + 1, body, out);
             self.scopes.pop();
@@ -1110,7 +1178,7 @@ impl Evaluator {
 
     /// Evaluate a module's children list as separate grouped child items.
     fn eval_children_grouped(&mut self, children: &[Stmt]) -> ScadResult<Vec<GeomNode>> {
-        self.scopes.push(ScopeFrame::new());
+        self.push_scope();
         for stmt in children {
             match stmt {
                 Stmt::FunctionDef { name, params, body } => {
@@ -1228,7 +1296,7 @@ impl Evaluator {
 
         // Check user-defined modules first (OpenSCAD allows shadowing builtins).
         if let Some(user_mod) = self.get_module(name) {
-            return self.call_user_module(&user_mod, &pos, &named, children);
+            return self.call_user_module(name, &user_mod, &pos, &named, children);
         }
 
         match name {
@@ -1386,6 +1454,14 @@ impl Evaluator {
                         } else {
                             Ok(vec![GeomNode::Shape2D(g2d)])
                         }
+                    }
+                    Some("off") => {
+                        let mesh = import_off(&bytes)?;
+                        Ok(vec![GeomNode::Solid(mesh)])
+                    }
+                    Some("obj") => {
+                        let mesh = import_obj(&bytes)?;
+                        Ok(vec![GeomNode::Solid(mesh)])
                     }
                     _ => {
                         let mesh = import_stl(&bytes)?;
@@ -1937,7 +2013,7 @@ impl Evaluator {
         &mut self,
         children: &[Stmt],
     ) -> ScadResult<(Vec<Vec<TriangleMesh>>, Vec<Geometry2D>)> {
-        self.scopes.push(ScopeFrame::new());
+        self.push_scope();
         let res = (|| -> ScadResult<(Vec<Vec<TriangleMesh>>, Vec<Geometry2D>)> {
             for stmt in children {
                 match stmt {
@@ -2034,6 +2110,7 @@ impl Evaluator {
 
     fn call_user_module(
         &mut self,
+        mod_name: &str,
         user_mod: &UserModule,
         pos: &[Value],
         named: &BTreeMap<String, Value>,
@@ -2048,7 +2125,7 @@ impl Evaluator {
             )
         });
         if has_local_defs {
-            self.scopes.push(ScopeFrame::new());
+            self.push_scope();
             let prep_res = (|| -> ScadResult<()> {
                 for s in children {
                     match s {
@@ -2123,10 +2200,15 @@ impl Evaluator {
             false
         };
 
-        let mut frame = ScopeFrame::new();
+        self.module_stack.push(mod_name.to_string());
+        let mut frame = self.alloc_scope();
         frame.vars.insert(
             "$children".to_string(),
             Value::Number(child_stmts.len() as f64),
+        );
+        frame.vars.insert(
+            "$parent_modules".to_string(),
+            Value::Number(self.module_stack.len() as f64),
         );
 
         for (k, v) in named {
@@ -2169,6 +2251,7 @@ impl Evaluator {
         };
 
         self.scopes.pop();
+        self.module_stack.pop();
         if pushed_dir {
             self.dir_stack.pop();
         }
@@ -2227,18 +2310,18 @@ impl Evaluator {
             _ => Vec::new(),
         };
 
-        // Propagate dynamically scoped `$`-variables (except `$children`, which belongs to caller).
+        // Propagate dynamically scoped `$`-variables (except `$children` / `$parent_modules`, which belong to caller).
         let mut dyn_specials: BTreeMap<String, Value> = BTreeMap::new();
         for frame in &self.scopes {
             for (k, v) in &frame.vars {
-                if k.starts_with('$') && k != "$children" {
+                if k.starts_with('$') && k != "$children" && k != "$parent_modules" {
                     dyn_specials.insert(k.clone(), v.clone());
                 }
             }
         }
         let mut eval_scopes = ctx.caller_scopes;
         if !dyn_specials.is_empty() {
-            let mut overlay = ScopeFrame::new();
+            let mut overlay = ScopeFrame::new(0);
             overlay.vars = dyn_specials;
             eval_scopes.push(overlay);
         }
@@ -2347,6 +2430,9 @@ impl Evaluator {
             Expr::Index { target, index } => {
                 let tv = self.eval_expr(target)?;
                 let iv = self.eval_expr(index)?;
+                if let (Value::Object(map), Value::String(key)) = (&tv, &iv) {
+                    return Ok(map.get(key).cloned().unwrap_or(Value::Undef));
+                }
                 let Some(idx_f) = iv.as_num() else {
                     return Ok(Value::Undef);
                 };
@@ -2370,6 +2456,9 @@ impl Evaluator {
             }
             Expr::Member { target, field } => {
                 let tv = self.eval_expr(target)?;
+                if let Value::Object(map) = tv {
+                    return Ok(map.get(field).cloned().unwrap_or(Value::Undef));
+                }
                 let idx = match field.as_str() {
                     "x" => Some(0usize),
                     "y" => Some(1usize),
@@ -2382,7 +2471,7 @@ impl Evaluator {
                 }
             }
             Expr::Let { bindings, body } => {
-                self.scopes.push(ScopeFrame::new());
+                self.push_scope();
                 for (name, val_expr) in bindings {
                     let val = self.eval_expr(val_expr)?;
                     self.set_var(name.clone(), val, false);
@@ -2449,7 +2538,7 @@ impl Evaluator {
                 update,
                 body,
             } => {
-                self.scopes.push(ScopeFrame::new());
+                self.push_scope();
                 let res = (|| -> ScadResult<()> {
                     for (name, expr) in init {
                         let val = self.eval_expr(expr)?;
@@ -2467,6 +2556,17 @@ impl Evaluator {
                         self.eval_list_elem(body, out)?;
 
                         // OpenSCAD evaluates C-style for update clauses sequentially left-to-right.
+                        // Copy loop variables into a fresh scope frame ID so closures captured in
+                        // earlier iterations retain their iteration-local values.
+                        let next_vars = self
+                            .scopes
+                            .last()
+                            .map(|f| f.vars.clone())
+                            .unwrap_or_default();
+                        let mut next_frame = self.alloc_scope();
+                        next_frame.vars = next_vars;
+                        self.scopes.pop();
+                        self.scopes.push(next_frame);
                         for (name, expr) in update {
                             let val = self.eval_expr(expr)?;
                             self.set_var(name.clone(), val, false);
@@ -2491,7 +2591,7 @@ impl Evaluator {
                 }
             }
             ListElem::Let { bindings, body } => {
-                self.scopes.push(ScopeFrame::new());
+                self.push_scope();
                 let res = (|| -> ScadResult<()> {
                     for (name, expr) in bindings {
                         let val = self.eval_expr(expr)?;
@@ -2519,7 +2619,7 @@ impl Evaluator {
         let items = expand_iterable(&iter_val)?;
         for item in items {
             self.tick()?;
-            self.scopes.push(ScopeFrame::new());
+            self.push_scope();
             self.set_var(var_name.clone(), item, false);
             let res = self.eval_list_for_bindings(bindings, idx + 1, body, out);
             self.scopes.pop();
@@ -2535,8 +2635,39 @@ impl Evaluator {
         named: &BTreeMap<String, Value>,
     ) -> ScadResult<Value> {
         self.enter_call()?;
-        let saved_scopes = std::mem::replace(&mut self.scopes, lit.captured_scopes.clone());
-        self.scopes.push(ScopeFrame::new());
+        // Refresh any captured lexical scope frame still live on `self.scopes` (enables
+        // self-recursive, mutually-recursive, and forward-referenced closures in OpenSCAD).
+        let live_by_id: BTreeMap<u64, &ScopeFrame> = self
+            .scopes
+            .iter()
+            .filter(|f| f.id != 0)
+            .map(|f| (f.id, f))
+            .collect();
+        let mut call_scopes: Vec<ScopeFrame> = Vec::with_capacity(lit.captured_scopes.len() + 2);
+        for cap in &lit.captured_scopes {
+            if let Some(live) = live_by_id.get(&cap.id) {
+                call_scopes.push((*live).clone());
+            } else {
+                call_scopes.push(cap.clone());
+            }
+        }
+        // Propagate dynamically scoped `$`-variables from caller context.
+        let mut dyn_specials: BTreeMap<String, Value> = BTreeMap::new();
+        for frame in &self.scopes {
+            for (k, v) in &frame.vars {
+                if k.starts_with('$') {
+                    dyn_specials.insert(k.clone(), v.clone());
+                }
+            }
+        }
+        if !dyn_specials.is_empty() {
+            let mut overlay = ScopeFrame::new(0);
+            overlay.vars = dyn_specials;
+            call_scopes.push(overlay);
+        }
+
+        let saved_scopes = std::mem::replace(&mut self.scopes, call_scopes);
+        self.push_scope();
         let mut param_err = None;
         for (i, param) in lit.params.iter().enumerate() {
             let val = if let Some(v) = named.get(&param.name) {
@@ -2576,15 +2707,33 @@ impl Evaluator {
     fn eval_func_call_inner(&mut self, name: &str, args: &[Arg]) -> ScadResult<Value> {
         let (pos, named) = self.eval_args(args)?;
 
-        // Check user-defined functions first
-        if let Some(func) = self.get_func(name) {
+        // Resolve innermost lexical binding first so local parameters/variables holding closures
+        // properly shadow outer `function` definitions of the same name.
+        let mut resolved_func: Option<UserFunction> = None;
+        let mut resolved_lit: Option<Arc<FunctionLiteralVal>> = None;
+        for frame in self.scopes.iter().rev() {
+            if let Some(Value::Function(lit)) = frame.vars.get(name) {
+                resolved_lit = Some(Arc::clone(lit));
+                break;
+            }
+            if let Some(func) = frame.funcs.get(name) {
+                resolved_func = Some(func.clone());
+                break;
+            }
+        }
+
+        if let Some(lit) = resolved_lit {
+            return self.call_function_literal(&lit, &pos, &named);
+        }
+
+        if let Some(func) = resolved_func {
             let pushed_lib = if let Some(ref lib_env) = func.lib_env {
                 self.scopes.push((**lib_env).clone());
                 true
             } else {
                 false
             };
-            self.scopes.push(ScopeFrame::new());
+            self.push_scope();
             let mut param_err = None;
             for (i, param) in func.params.iter().enumerate() {
                 let val = if let Some(v) = named.get(&param.name) {
@@ -2614,11 +2763,6 @@ impl Evaluator {
                 self.scopes.pop();
             }
             return res;
-        }
-
-        // Check variable holding a function literal (`f = function(x) x * 2; f(3)`)
-        if let Value::Function(lit) = self.get_var(name) {
-            return self.call_function_literal(&lit, &pos, &named);
         }
 
         // OpenSCAD built-in functions (angles in DEGREES!)
@@ -2787,6 +2931,103 @@ impl Evaluator {
             "is_string" => Value::Bool(matches!(arg0, Some(Value::String(_)))),
             "is_list" => Value::Bool(matches!(arg0, Some(Value::Vector(_)))),
             "is_function" => Value::Bool(matches!(arg0, Some(Value::Function(_)))),
+            "is_object" => Value::Bool(matches!(arg0, Some(Value::Object(_)))),
+            "parent_module" => match arg0.and_then(Value::as_num) {
+                Some(n) if n >= 0.0 => {
+                    let idx = n.trunc() as usize;
+                    let len = self.module_stack.len();
+                    if idx < len {
+                        self.module_stack
+                            .get(len - 1 - idx)
+                            .cloned()
+                            .map_or(Value::Undef, Value::String)
+                    } else {
+                        Value::Undef
+                    }
+                }
+                _ => Value::Undef,
+            },
+            "textmetrics" => {
+                let (fn_val, fa, fs) = self.special_fn_fa_fs(&named);
+                let text_str = named
+                    .get("text")
+                    .or(arg0)
+                    .map(Value::to_display_string)
+                    .unwrap_or_default();
+                let size = named
+                    .get("size")
+                    .or(arg1)
+                    .and_then(Value::as_num)
+                    .unwrap_or(10.0);
+                let font = named
+                    .get("font")
+                    .or(arg2)
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                let halign = named
+                    .get("halign")
+                    .or(arg3)
+                    .and_then(Value::as_str)
+                    .unwrap_or("left");
+                let valign = named
+                    .get("valign")
+                    .or_else(|| pos.get(4))
+                    .and_then(Value::as_str)
+                    .unwrap_or("baseline");
+                let spacing = named
+                    .get("spacing")
+                    .or_else(|| pos.get(5))
+                    .and_then(Value::as_num)
+                    .unwrap_or(1.0);
+                let direction = named
+                    .get("direction")
+                    .or_else(|| pos.get(6))
+                    .and_then(Value::as_str)
+                    .unwrap_or("ltr");
+
+                let params = TextParams {
+                    text: &text_str,
+                    size,
+                    font,
+                    halign,
+                    valign,
+                    spacing,
+                    direction,
+                    fn_val,
+                    fa,
+                    fs,
+                };
+                let tm = measure_text_2d(&params)?;
+                let mut obj = BTreeMap::new();
+                obj.insert(
+                    "position".to_string(),
+                    Value::Vector(vec![
+                        Value::Number(tm.position[0]),
+                        Value::Number(tm.position[1]),
+                    ]),
+                );
+                obj.insert(
+                    "size".to_string(),
+                    Value::Vector(vec![Value::Number(tm.size[0]), Value::Number(tm.size[1])]),
+                );
+                obj.insert("ascent".to_string(), Value::Number(tm.ascent));
+                obj.insert("descent".to_string(), Value::Number(tm.descent));
+                obj.insert(
+                    "offset".to_string(),
+                    Value::Vector(vec![
+                        Value::Number(tm.offset[0]),
+                        Value::Number(tm.offset[1]),
+                    ]),
+                );
+                obj.insert(
+                    "advance".to_string(),
+                    Value::Vector(vec![
+                        Value::Number(tm.advance[0]),
+                        Value::Number(tm.advance[1]),
+                    ]),
+                );
+                Value::Object(obj)
+            }
             "version" => Value::Vector(vec![
                 Value::Number(2021.0),
                 Value::Number(1.0),
@@ -3395,6 +3636,12 @@ fn values_equal(a: &Value, b: &Value) -> bool {
         (Value::Vector(x), Value::Vector(y)) => {
             x.len() == y.len() && x.iter().zip(y.iter()).all(|(u, v)| values_equal(u, v))
         }
+        (Value::Object(x), Value::Object(y)) => {
+            x.len() == y.len()
+                && x.iter()
+                    .zip(y.iter())
+                    .all(|((kx, vx), (ky, vy))| kx == ky && values_equal(vx, vy))
+        }
         _ => false,
     }
 }
@@ -3476,6 +3723,27 @@ pub fn compile_scad_file(
     };
     let opts = CompileOptions {
         defines: defines.clone(),
+        ordered_defines: Vec::new(),
+        base_dir,
+        virtual_files: BTreeMap::new(),
+    };
+    compile_scad_full(&src, &opts)
+}
+
+/// Compile an OpenSCAD `.scad` file from disk with ordered `-D` variable overrides.
+pub fn compile_scad_file_ordered(
+    path: &Path,
+    ordered_defines: &[(String, String)],
+) -> ScadResult<CompileOutput> {
+    let src = std::fs::read_to_string(path)
+        .map_err(|e| ScadError::ExportError(format!("failed to read '{}': {e}", path.display())))?;
+    let base_dir = match path.parent() {
+        Some(p) if !p.as_os_str().is_empty() => Some(p.to_path_buf()),
+        _ => Some(PathBuf::from(".")),
+    };
+    let opts = CompileOptions {
+        defines: BTreeMap::new(),
+        ordered_defines: ordered_defines.to_vec(),
         base_dir,
         virtual_files: BTreeMap::new(),
     };
@@ -3494,6 +3762,7 @@ pub fn compile_scad_with_defines(
 ) -> ScadResult<TriangleMesh> {
     let opts = CompileOptions {
         defines: defines.clone(),
+        ordered_defines: Vec::new(),
         base_dir: None,
         virtual_files: BTreeMap::new(),
     };

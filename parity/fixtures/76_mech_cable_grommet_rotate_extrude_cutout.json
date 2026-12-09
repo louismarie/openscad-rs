@@ -1,0 +1,11 @@
+{
+  "scad": "// Real-world flanged cable grommet / panel bushing via rotate_extrude concave profile + radial cable slot\nprofile = [\n    [6, 0],\n    [15, 0],\n    [15, 2.5],\n    [11, 2.5],\n    [11, 6.5],\n    [14, 6.5],\n    [14, 9.0],\n    [8.5, 9.0],\n    [6, 7.0]\n];\n\ndifference() {\n    rotate_extrude($fn=36)\n        polygon(points=profile);\n    // Radial cable insertion slot\n    translate([0, -2.2, -1])\n        cube([18, 4.4, 12]);\n}\n",
+  "expected_min": [-15.0, -15.0, 0.0],
+  "expected_max": [14.81, 15.0, 9.0],
+  "expected_volume": 3417.088,
+  "volume_tol": 3.0,
+  "bbox_tol": 0.05,
+  "expected_euler": 2,
+  "expected_watertight": true,
+  "verify_formats": true
+}

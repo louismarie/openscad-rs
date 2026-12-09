@@ -305,17 +305,13 @@ fn slice_mesh_at_z(mesh: &TriangleMesh, z_plane: f64) -> Geometry2D {
             continue;
         }
 
+        let vert_ids = [i0, i1, i2];
         let verts = [a, b, c];
         let dists = [da, db, dc];
 
         // Find the crossing segment on the triangle boundary.
-        // Consistent orientation: edge crossing from below -> above gives start point,
-        // edge crossing from above -> below gives end point!
-        // Wait: check direction for a vertical wall facing +X:
-        // Triangle CCW from outside (+X): (0,0,0) -> (0,1,0) -> (0,1,1).
-        // Edge (0,0,0)->(0,1,0) below; (0,1,0)->(0,1,1) below->above at (0,1); (0,1,1)->(0,0,0) above->below at (0,0.5).
-        // From (0,0.5) to (0,1) goes +Y (CCW around solid interior in -X!).
-        // So directed segment is: (above->below intersection) -> (below->above intersection)!
+        // Canonicalize edge endpoint order by vertex index before interpolating so twin
+        // half-edges on adjacent triangles compute bit-for-bit identical intersection points.
         let mut pt_ab_to_bl: Option<Vec2> = None;
         let mut pt_bl_to_ab: Option<Vec2> = None;
 
@@ -326,14 +322,17 @@ fn slice_mesh_at_z(mesh: &TriangleMesh, z_plane: f64) -> Geometry2D {
             if u_up == v_up {
                 continue;
             }
-            let du = dists[e];
-            let dv = dists[next];
-            let denom = du - dv;
+            let (p_start, d_start, p_end, d_end) = if vert_ids[e] <= vert_ids[next] {
+                (verts[e], dists[e], verts[next], dists[next])
+            } else {
+                (verts[next], dists[next], verts[e], dists[e])
+            };
+            let denom = d_start - d_end;
             if denom.abs() < 1e-15 {
                 continue;
             }
-            let t = (du / denom).clamp(0.0, 1.0);
-            let p = verts[e].lerp(verts[next], t);
+            let t = (d_start / denom).clamp(0.0, 1.0);
+            let p = p_start.lerp(p_end, t);
             let p2 = Vec2(p.0, p.1);
             if u_up && !v_up {
                 pt_ab_to_bl = Some(p2);

@@ -1,0 +1,23 @@
+{
+  "scad": "// Multi-part parametric electronics case (base + lid, standoffs, fillets, cutouts) with typed -D overrides\ncount = 2;\nsize = [30, 20, 10];\nlabel = \"V1\";\nhollow = false;\nwall = 1.5;\n\necho(\"cfg\", count, size, label, hollow, wall);\n\nW = size[0];\nD = size[1];\nH = size[2];\n\n// Base enclosure with rounded corners, cavity, USB cutout, and `count` PCB standoffs\ncolor(\"steelblue\")\ndifference() {\n    union() {\n        difference() {\n            linear_extrude(height=H)\n                offset(r=3, $fn=16)\n                    square([W - 6, D - 6], center=true);\n            if (hollow) {\n                translate([0, 0, wall])\n                    linear_extrude(height=H)\n                        offset(r=1.5, $fn=16)\n                            square([W - 6 - wall * 2, D - 6 - wall * 2], center=true);\n            }\n        }\n        // Parametric standoffs controlled by `-D count=...`\n        for (i = [0 : count - 1])\n            let(\n                sx = (i % 2 == 0) ? -(W / 2 - 7) : (W / 2 - 7),\n                sy = (i < 2) ? -(D / 2 - 6) : (D / 2 - 6)\n            )\n            translate([sx, sy, wall])\n                cylinder(h=5, r=2.6, $fn=16);\n    }\n    // Side USB cutout\n    translate([W / 2 - wall - 2, -4.5, wall + 2.5])\n        cube([wall + 4, 9, 5]);\n}\n\n// Matching snap-on lid positioned beside the base\ncolor(\"coral\")\ntranslate([W + 8, 0, 0]) {\n    union() {\n        linear_extrude(height=wall)\n            offset(r=3, $fn=16)\n                square([W - 6, D - 6], center=true);\n        translate([0, 0, wall])\n            difference() {\n                linear_extrude(height=2.2)\n                    offset(r=1.2, $fn=16)\n                        square([W - 6 - wall * 2 - 0.6, D - 6 - wall * 2 - 0.6], center=true);\n                translate([0, 0, -0.5])\n                    linear_extrude(height=3.5)\n                        offset(r=0.8, $fn=16)\n                            square([W - 6 - wall * 2 - 3.4, D - 6 - wall * 2 - 3.4], center=true);\n            }\n    }\n}\n",
+  "define_args": [
+    "count=4",
+    "size=[46,32,14]",
+    "label=\"V2\"",
+    "hollow=true",
+    "wall=2.0",
+    "wall=2.5"
+  ],
+  "expected_echoes": [
+    "ECHO: \"cfg\", 4, [46, 32, 14], \"V2\", true, 2.5"
+  ],
+  "expected_min": [-23.0, -16.0, 0.0],
+  "expected_max": [77.0, 16.0, 14.0],
+  "expected_volume": 14335.884,
+  "volume_tol": 5.0,
+  "bbox_tol": 0.05,
+  "expected_euler": 2,
+  "verify_3mf": true,
+  "verify_formats": true,
+  "expected_watertight": true
+}

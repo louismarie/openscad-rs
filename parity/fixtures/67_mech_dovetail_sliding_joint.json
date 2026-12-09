@@ -1,0 +1,10 @@
+{
+  "scad": "// Real-world parametric dovetail sliding joint (female mortise rail + matching male tenon slide)\nrail_len = 36;\nrail_w = 24;\nrail_h = 12;\ndt_top = 8;\ndt_bot = 13;\ndt_h = 6;\nclear = 0.25;\n\nfunction dovetail_2d(w_top, w_bot, h, extra_top) = [\n    [-w_bot / 2, 0],\n    [ w_bot / 2, 0],\n    [ w_top / 2, h],\n    [ w_top / 2, h + extra_top],\n    [-w_top / 2, h + extra_top],\n    [-w_top / 2, h]\n];\n\n// Female mortise rail\ndifference() {\n    translate([-rail_w / 2, 0, 0]) cube([rail_w, rail_len, rail_h]);\n    translate([0, -1, rail_h - dt_h])\n        rotate([90, 0, 0])\n            linear_extrude(height=rail_len + 2)\n                polygon(points=dovetail_2d(dt_top + clear, dt_bot + clear, dt_h, 2));\n}\n\n// Matching male tenon slider positioned next to rail\ntranslate([rail_w + 6, 0, 0]) {\n    union() {\n        translate([-rail_w / 2, 0, 0]) cube([rail_w, rail_len, 5]);\n        translate([0, rail_len, 5])\n            rotate([90, 0, 0])\n                linear_extrude(height=rail_len)\n                    polygon(points=[\n                        [-dt_top / 2 + clear, 0],\n                        [ dt_top / 2 - clear, 0],\n                        [ dt_bot / 2 - clear, dt_h - clear],\n                        [-dt_bot / 2 + clear, dt_h - clear]\n                    ]);\n    }\n}\n",
+  "expected_min": [-12.0, 0.0, 0.0],
+  "expected_max": [42.0, 36.0, 12.0],
+  "expected_volume": 16758.0,
+  "volume_tol": 1.0,
+  "bbox_tol": 0.05,
+  "expected_euler": 4,
+  "expected_watertight": true
+}

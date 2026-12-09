@@ -1,0 +1,10 @@
+{
+  "scad": "// Real-world parametric snap-fit cantilever latch clip with tapered beam & mounting holes\nbase_w = 26;\nbase_d = 14;\nbase_t = 4;\nclip_w = 8;\n\nbeam_profile = [\n    [0, 0],\n    [28, 0],\n    [28, 1.6],\n    [32, 4.2],\n    [32, 5.4],\n    [26, 5.4],\n    [26, 2.6],\n    [0, 4.4]\n];\n\nunion() {\n    difference() {\n        translate([-base_w / 2, -base_d / 2, 0]) cube([base_w, base_d, base_t]);\n        for (sx = [-8.5, 8.5])\n            translate([sx, 0, -1]) cylinder(h=base_t + 2, r=2.0, $fn=20);\n    }\n    translate([-clip_w / 2, -2, base_t])\n        rotate([90, 0, 90])\n            linear_extrude(height=clip_w)\n                polygon(points=beam_profile);\n}\n",
+  "expected_min": [-13.0, -7.0, 0.0],
+  "expected_max": [13.0, 30.0, 9.4],
+  "expected_volume": 2251.515,
+  "volume_tol": 2.0,
+  "bbox_tol": 0.05,
+  "expected_euler": -2,
+  "expected_watertight": true
+}

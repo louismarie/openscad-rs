@@ -25,6 +25,8 @@ pub struct MeshMetrics {
     pub surface_area: f64,
     pub is_watertight: bool,
     pub euler_characteristic: i64,
+    pub all_vertices_finite: bool,
+    pub is_outward_winding: bool,
 }
 
 impl TriangleMesh {
@@ -404,6 +406,7 @@ pub fn fix_t_junctions(mesh: TriangleMesh) -> TriangleMesh {
 
 /// Analyze geometric and topological metrics of a triangle mesh.
 pub fn analyze_mesh(mesh: &TriangleMesh) -> MeshMetrics {
+    let all_vertices_finite = mesh.vertices.iter().all(|v| v.is_finite());
     if mesh.triangles.is_empty() {
         return MeshMetrics {
             vertex_count: 0,
@@ -416,6 +419,8 @@ pub fn analyze_mesh(mesh: &TriangleMesh) -> MeshMetrics {
             surface_area: 0.0,
             is_watertight: false,
             euler_characteristic: 0,
+            all_vertices_finite,
+            is_outward_winding: false,
         };
     }
 
@@ -480,5 +485,7 @@ pub fn analyze_mesh(mesh: &TriangleMesh) -> MeshMetrics {
         surface_area: area,
         is_watertight,
         euler_characteristic: (v_count as i64) - (e_count as i64) + (f_count as i64),
+        all_vertices_finite,
+        is_outward_winding: valid_tris > 0 && signed_volume > 0.0 && signed_volume.is_finite(),
     }
 }

@@ -1,0 +1,10 @@
+{
+  "scad": "// Real-world 90-degree smooth pipe elbow manifold via chained hull() spheres along 3D arc + end flanges\nbend_r = 20;\npipe_r = 5.5;\nsteps = 6;\n\ndifference() {\n    union() {\n        for (i = [0 : steps - 1]) {\n            let(\n                a0 = i * 90 / steps,\n                a1 = (i + 1) * 90 / steps\n            )\n            hull() {\n                translate([bend_r * cos(a0), 0, bend_r * sin(a0)])\n                    sphere(r=pipe_r, $fn=12);\n                translate([bend_r * cos(a1), 0, bend_r * sin(a1)])\n                    sphere(r=pipe_r, $fn=12);\n            }\n        }\n        // Bottom mounting flange flush at z = 0\n        translate([bend_r, 0, -3]) cylinder(h=3.5, r=10, $fn=24);\n        // Top mounting flange flush at x = 0\n        translate([0, 0, bend_r])\n            rotate([0, -90, 0])\n                cylinder(h=3.5, r=10, $fn=24);\n    }\n    // Trim protruding end-cap half-spheres cleanly behind both flange faces\n    translate([-20, -20, -20]) cube([60, 40, 17]);\n    translate([-20, -20, -20]) cube([16.5, 40, 60]);\n    // 4x flange bolt holes on bottom flange\n    for (k = [0 : 3])\n        let(a = k * 90 + 45)\n        translate([bend_r + 7.5 * cos(a), 7.5 * sin(a), -4])\n            cylinder(h=6, r=1.4, $fn=12);\n}\n",
+  "expected_min": [-3.5, -10.0, -3.0],
+  "expected_max": [30.0, 10.0, 30.0],
+  "expected_volume": 4853.762,
+  "volume_tol": 10.0,
+  "bbox_tol": 0.1,
+  "expected_euler": -6,
+  "expected_watertight": true
+}

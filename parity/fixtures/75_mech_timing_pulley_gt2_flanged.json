@@ -1,0 +1,10 @@
+{
+  "scad": "// Real-world parametric GT2-style 20-tooth flanged timing belt pulley with shaft bore & hub\nteeth = 20;\npitch = 2.0;\nr_outer = teeth * pitch / (2 * PI);\nr_groove = r_outer - 0.75;\nstep = 360 / teeth;\n\npulley_pts = [\n    for (i = [0 : teeth - 1])\n        let(\n            a0 = i * step,\n            a1 = a0 + step * 0.25,\n            a2 = a0 + step * 0.50,\n            a3 = a0 + step * 0.75\n        )\n        each [\n            [r_outer  * cos(a0), r_outer  * sin(a0)],\n            [r_outer  * cos(a1), r_outer  * sin(a1)],\n            [r_groove * cos(a2), r_groove * sin(a2)],\n            [r_groove * cos(a3), r_groove * sin(a3)]\n        ]\n];\n\ndifference() {\n    union() {\n        // Bottom hub\n        cylinder(h=5, r=r_outer + 1.8, $fn=32);\n        // Bottom belt flange\n        translate([0, 0, 5]) cylinder(h=1.2, r=r_outer + 2.2, $fn=32);\n        // Toothed belt section\n        translate([0, 0, 6.2]) linear_extrude(height=7) polygon(points=pulley_pts);\n        // Top belt flange\n        translate([0, 0, 13.2]) cylinder(h=1.2, r=r_outer + 2.2, $fn=32);\n    }\n    // 5mm motor shaft bore\n    translate([0, 0, -1]) cylinder(h=17, r=2.5, $fn=24);\n}\n",
+  "expected_min": [-8.57, -8.57, 0.0],
+  "expected_max": [8.57, 8.57, 14.4],
+  "expected_volume": 2099.542,
+  "volume_tol": 2.0,
+  "bbox_tol": 0.05,
+  "expected_euler": 0,
+  "expected_watertight": true
+}

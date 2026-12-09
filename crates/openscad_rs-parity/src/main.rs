@@ -2,8 +2,9 @@
 
 use clap::{Parser, Subcommand};
 use openscad_rs_core::{
-    analyze_mesh, compile_scad_full, export_3mf, export_stl_binary, export_svg, import_stl,
-    inspect_3mf_zip, CompileOptions, MeshMetrics,
+    analyze_mesh, compile_scad_full, export_3mf, export_dxf, export_obj, export_off,
+    export_stl_ascii, export_stl_binary, export_svg, import_obj, import_off, import_stl,
+    inspect_3mf_zip, parse_define_arg, CompileOptions, MeshMetrics,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -52,6 +53,8 @@ struct Fixture {
     #[serde(default)]
     defines: BTreeMap<String, String>,
     #[serde(default)]
+    define_args: Vec<String>,
+    #[serde(default)]
     files: BTreeMap<String, String>,
     #[serde(default)]
     mode: Option<String>,
@@ -79,6 +82,8 @@ struct Fixture {
     expected_min_triangles: Option<usize>,
     #[serde(default)]
     verify_3mf: Option<bool>,
+    #[serde(default)]
+    verify_formats: Option<bool>,
     #[serde(default)]
     expected_error: Option<String>,
     #[serde(default)]
@@ -256,6 +261,9 @@ fn run_live_oracle_batch(
                 for (k, v) in &fixture.defines {
                     cmd.arg("-D").arg(format!("{k}={v}"));
                 }
+                for raw_d in &fixture.define_args {
+                    cmd.arg("-D").arg(raw_d);
+                }
                 cmd.arg(&scad_path);
 
                 let t0 = Instant::now();
@@ -320,6 +328,10 @@ fn run_live_oracle_batch(
                 for (k, v) in &fixture.defines {
                     let escaped = v.replace('\'', "'\"'\"'");
                     define_flags.push_str(&format!(" -D '{k}={escaped}'"));
+                }
+                for raw_d in &fixture.define_args {
+                    let escaped = raw_d.replace('\'', "'\"'\"'");
+                    define_flags.push_str(&format!(" -D '{escaped}'"));
                 }
                 script.push_str(&format!(
                     "t0=$(date +%s%N)\n\
@@ -455,8 +467,13 @@ fn eval_fixture(
     for (k, v) in &fixture.files {
         vfiles.insert(k.clone(), v.as_bytes().to_vec());
     }
+    let mut ordered_defines = Vec::with_capacity(fixture.define_args.len());
+    for raw_d in &fixture.define_args {
+        ordered_defines.push(parse_define_arg(raw_d)?);
+    }
     let opts = CompileOptions {
         defines: fixture.defines.clone(),
+        ordered_defines,
         base_dir: None,
         virtual_files: vfiles,
     };
@@ -540,6 +557,14 @@ fn eval_fixture(
         let svg_ok = svg.contains("<svg") && svg.contains("<path") && svg.contains("</svg>");
         if !svg_ok {
             reasons.push("svg");
+        }
+        let dxf = export_dxf(&compiled.geometry_2d);
+        let dxf_ok = dxf.contains("SECTION")
+            && dxf.contains("ENTITIES")
+            && dxf.contains("LINE")
+            && dxf.contains("EOF");
+        if !dxf_ok {
+            reasons.push("dxf");
         }
         let area_tol = fixture
             .volume_tol
@@ -642,12 +667,39 @@ fn eval_fixture(
 
     let m = analyze_mesh(&mesh);
 
+    if !m.all_vertices_finite {
+        reasons.push("non_finite");
+    }
+
+    if fixture.verify_formats.unwrap_or(false) && !mesh.is_empty() {
+        let ascii = export_stl_ascii(&mesh, "part");
+        let ascii_mesh = import_stl(ascii.as_bytes())?;
+        let obj = export_obj(&mesh);
+        let obj_mesh = import_obj(obj.as_bytes())?;
+        let off = export_off(&mesh);
+        let off_mesh = import_off(off.as_bytes())?;
+        let am = analyze_mesh(&ascii_mesh);
+        let om = analyze_mesh(&obj_mesh);
+        let fm = analyze_mesh(&off_mesh);
+        let tol = (m.volume * 1e-3).max(1e-2);
+        if (am.volume - m.volume).abs() > tol
+            || (om.volume - m.volume).abs() > tol
+            || (fm.volume - m.volume).abs() > tol
+        {
+            reasons.push("multi_format_roundtrip");
+        }
+    }
+
     let bbox_tol = fixture.bbox_tol.unwrap_or(1e-3);
     let exp_vol = fixture.expected_volume.unwrap_or(m.signed_volume);
     let vol_tol = fixture
         .volume_tol
         .unwrap_or_else(|| (exp_vol.abs() * 1e-4).max(1e-2));
     let want_watertight = fixture.expected_watertight.unwrap_or(true);
+
+    if want_watertight && !mesh.is_empty() && !m.is_outward_winding {
+        reasons.push("winding");
+    }
 
     if let Some(emin) = fixture.expected_min {
         if !check_vec3_close(m.bbox_min, emin, bbox_tol) {

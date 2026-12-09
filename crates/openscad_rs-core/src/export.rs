@@ -110,6 +110,263 @@ pub fn export_obj(mesh: &TriangleMesh) -> String {
     out
 }
 
+/// Export a [`TriangleMesh`] to deterministic Geomview OFF text matching OpenSCAD's `.off` exporter.
+pub fn export_off(mesh: &TriangleMesh) -> String {
+    let valid_tris: Vec<[usize; 3]> = mesh
+        .triangles
+        .iter()
+        .copied()
+        .filter(|&[i0, i1, i2]| {
+            i0 < mesh.vertices.len() && i1 < mesh.vertices.len() && i2 < mesh.vertices.len()
+        })
+        .collect();
+    let mut out = String::with_capacity(
+        32 + mesh.vertices.len().saturating_mul(36) + valid_tris.len().saturating_mul(24),
+    );
+    let _ = writeln!(out, "OFF");
+    let _ = writeln!(out, "{} {} 0", mesh.vertices.len(), valid_tris.len());
+    for v in &mesh.vertices {
+        let _ = writeln!(out, "{:.6} {:.6} {:.6}", v.0, v.1, v.2);
+    }
+    for [i0, i1, i2] in valid_tris {
+        let _ = writeln!(out, "3 {i0} {i1} {i2}");
+    }
+    out
+}
+
+/// Parse a Geomview OFF mesh byte buffer back into a welded [`TriangleMesh`].
+pub fn import_off(bytes: &[u8]) -> ScadResult<TriangleMesh> {
+    const MAX_OFF_ITEMS: usize = 1_000_000;
+    let text = std::str::from_utf8(bytes)
+        .map_err(|_| ScadError::ExportError("OFF file is not valid UTF-8".to_string()))?;
+
+    let mut tokens: Vec<&str> = Vec::new();
+    for line in text.lines() {
+        let no_comment = match line.find('#') {
+            Some(pos) => line.get(..pos).unwrap_or(""),
+            None => line,
+        };
+        for tok in no_comment.split_whitespace() {
+            tokens.push(tok);
+        }
+    }
+
+    let mut pos = 0usize;
+    let header = tokens
+        .get(pos)
+        .copied()
+        .ok_or_else(|| ScadError::ExportError("empty OFF file".to_string()))?;
+    if !header.eq_ignore_ascii_case("OFF") {
+        return Err(ScadError::ExportError(format!(
+            "invalid OFF header '{header}'"
+        )));
+    }
+    pos += 1;
+
+    let v_count: usize = tokens
+        .get(pos)
+        .ok_or_else(|| ScadError::ExportError("missing OFF vertex count".to_string()))?
+        .parse()
+        .map_err(|_| ScadError::ExportError("invalid OFF vertex count".to_string()))?;
+    pos += 1;
+    let f_count: usize = tokens
+        .get(pos)
+        .ok_or_else(|| ScadError::ExportError("missing OFF face count".to_string()))?
+        .parse()
+        .map_err(|_| ScadError::ExportError("invalid OFF face count".to_string()))?;
+    pos += 1;
+    // Edge count (ignored, may be 0)
+    if tokens.get(pos).is_none() {
+        return Err(ScadError::ExportError("missing OFF edge count".to_string()));
+    }
+    pos += 1;
+
+    if v_count > MAX_OFF_ITEMS || f_count > MAX_OFF_ITEMS {
+        return Err(ScadError::LimitExceeded(
+            "OFF mesh vertex/face count exceeds safety limit".to_string(),
+        ));
+    }
+
+    let mut vertices = Vec::with_capacity(v_count);
+    for _ in 0..v_count {
+        let (Some(xs), Some(ys), Some(zs)) = (
+            tokens.get(pos).copied(),
+            tokens.get(pos + 1).copied(),
+            tokens.get(pos + 2).copied(),
+        ) else {
+            return Err(ScadError::ExportError(
+                "unexpected EOF reading OFF vertices".to_string(),
+            ));
+        };
+        pos += 3;
+        let x: f64 = xs
+            .parse()
+            .map_err(|_| ScadError::ExportError(format!("invalid OFF coordinate '{xs}'")))?;
+        let y: f64 = ys
+            .parse()
+            .map_err(|_| ScadError::ExportError(format!("invalid OFF coordinate '{ys}'")))?;
+        let z: f64 = zs
+            .parse()
+            .map_err(|_| ScadError::ExportError(format!("invalid OFF coordinate '{zs}'")))?;
+        if !x.is_finite() || !y.is_finite() || !z.is_finite() {
+            return Err(ScadError::ExportError(
+                "OFF contains non-finite vertex coordinate".to_string(),
+            ));
+        }
+        vertices.push(Vec3(x, y, z));
+    }
+
+    let mut triangles = Vec::with_capacity(f_count);
+    for _ in 0..f_count {
+        let n_verts: usize = tokens
+            .get(pos)
+            .ok_or_else(|| ScadError::ExportError("unexpected EOF reading OFF face".to_string()))?
+            .parse()
+            .map_err(|_| ScadError::ExportError("invalid OFF face arity".to_string()))?;
+        pos += 1;
+        if n_verts > 65_536 {
+            return Err(ScadError::LimitExceeded(
+                "OFF face vertex count exceeds safety limit".to_string(),
+            ));
+        }
+        let mut face = Vec::with_capacity(n_verts);
+        for _ in 0..n_verts {
+            let idx: usize = tokens
+                .get(pos)
+                .ok_or_else(|| {
+                    ScadError::ExportError("unexpected EOF reading OFF face index".to_string())
+                })?
+                .parse()
+                .map_err(|_| ScadError::ExportError("invalid OFF face index".to_string()))?;
+            pos += 1;
+            if idx >= vertices.len() {
+                return Err(ScadError::ExportError(format!(
+                    "OFF face vertex index {idx} out of bounds"
+                )));
+            }
+            face.push(idx);
+        }
+        if face.len() >= 3 {
+            if let Some(&v0) = face.first() {
+                for k in 1..(face.len() - 1) {
+                    if let (Some(&v1), Some(&v2)) = (face.get(k), face.get(k + 1)) {
+                        if triangles.len() >= MAX_OFF_ITEMS {
+                            return Err(ScadError::LimitExceeded(
+                                "OFF triangle count exceeds safety limit".to_string(),
+                            ));
+                        }
+                        triangles.push([v0, v1, v2]);
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(weld_mesh(&TriangleMesh {
+        vertices,
+        triangles,
+        triangle_colors: Vec::new(),
+    }))
+}
+
+/// Parse a Wavefront OBJ mesh byte buffer back into a welded [`TriangleMesh`].
+pub fn import_obj(bytes: &[u8]) -> ScadResult<TriangleMesh> {
+    const MAX_OBJ_ITEMS: usize = 1_000_000;
+    let text = std::str::from_utf8(bytes)
+        .map_err(|_| ScadError::ExportError("OBJ file is not valid UTF-8".to_string()))?;
+
+    let mut vertices = Vec::new();
+    let mut triangles = Vec::new();
+
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let mut parts = trimmed.split_whitespace();
+        match parts.next() {
+            Some("v") => {
+                if vertices.len() >= MAX_OBJ_ITEMS {
+                    return Err(ScadError::LimitExceeded(
+                        "OBJ vertex count exceeds safety limit".to_string(),
+                    ));
+                }
+                let (Some(xs), Some(ys), Some(zs)) = (parts.next(), parts.next(), parts.next())
+                else {
+                    return Err(ScadError::ExportError(format!(
+                        "malformed OBJ vertex line: {trimmed}"
+                    )));
+                };
+                let x: f64 = xs
+                    .parse()
+                    .map_err(|_| ScadError::ExportError(format!("invalid OBJ float '{xs}'")))?;
+                let y: f64 = ys
+                    .parse()
+                    .map_err(|_| ScadError::ExportError(format!("invalid OBJ float '{ys}'")))?;
+                let z: f64 = zs
+                    .parse()
+                    .map_err(|_| ScadError::ExportError(format!("invalid OBJ float '{zs}'")))?;
+                if !x.is_finite() || !y.is_finite() || !z.is_finite() {
+                    return Err(ScadError::ExportError(
+                        "OBJ contains non-finite vertex coordinate".to_string(),
+                    ));
+                }
+                vertices.push(Vec3(x, y, z));
+            }
+            Some("f") => {
+                let mut face = Vec::new();
+                for spec in parts {
+                    let idx_str = spec.split('/').next().unwrap_or("");
+                    let raw: isize = idx_str.parse().map_err(|_| {
+                        ScadError::ExportError(format!("invalid OBJ face index '{spec}'"))
+                    })?;
+                    let resolved = if raw > 0 {
+                        (raw - 1) as usize
+                    } else if raw < 0 {
+                        let back = raw.unsigned_abs();
+                        vertices.len().checked_sub(back).ok_or_else(|| {
+                            ScadError::ExportError(format!(
+                                "OBJ negative face index {raw} out of bounds"
+                            ))
+                        })?
+                    } else {
+                        return Err(ScadError::ExportError(
+                            "OBJ face index 0 is invalid (1-based)".to_string(),
+                        ));
+                    };
+                    if resolved >= vertices.len() {
+                        return Err(ScadError::ExportError(format!(
+                            "OBJ face index {raw} out of bounds"
+                        )));
+                    }
+                    face.push(resolved);
+                }
+                if face.len() >= 3 {
+                    if let Some(&v0) = face.first() {
+                        for k in 1..(face.len() - 1) {
+                            if let (Some(&v1), Some(&v2)) = (face.get(k), face.get(k + 1)) {
+                                if triangles.len() >= MAX_OBJ_ITEMS {
+                                    return Err(ScadError::LimitExceeded(
+                                        "OBJ triangle count exceeds safety limit".to_string(),
+                                    ));
+                                }
+                                triangles.push([v0, v1, v2]);
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    Ok(weld_mesh(&TriangleMesh {
+        vertices,
+        triangles,
+        triangle_colors: Vec::new(),
+    }))
+}
+
 /// Parse an ASCII or Binary STL byte buffer back into a welded [`TriangleMesh`].
 pub fn import_stl(bytes: &[u8]) -> ScadResult<TriangleMesh> {
     if bytes.len() >= 84 {
@@ -292,6 +549,52 @@ fn append_svg_ring(out: &mut String, ring: &[crate::math::Vec2]) {
         let _ = write!(out, "{cmd} {x_svg:.6},{y_svg:.6} ");
     }
     out.push_str("Z ");
+}
+
+/// Export a 2D [`Geometry2D`] to deterministic ASCII DXF (`SECTION / ENTITIES / LINE / EOF`)
+/// matching OpenSCAD's 2D DXF exporter and round-tripping cleanly through `import_dxf()`.
+pub fn export_dxf(geom: &Geometry2D) -> String {
+    let mut out = String::with_capacity(512);
+    let _ = writeln!(out, "  0\nSECTION\n  2\nBLOCKS\n  0\nENDSEC");
+    let _ = writeln!(out, "  0\nSECTION\n  2\nENTITIES");
+
+    for poly in &geom.polygons {
+        append_dxf_ring_lines(&mut out, &poly.outer);
+        for hole in &poly.holes {
+            append_dxf_ring_lines(&mut out, hole);
+        }
+    }
+
+    let _ = writeln!(out, "  0\nENDSEC");
+    let _ = writeln!(
+        out,
+        "  0\nSECTION\n  2\nOBJECTS\n  0\nDICTIONARY\n  0\nENDSEC"
+    );
+    let _ = writeln!(out, "  0\nEOF");
+    out
+}
+
+fn append_dxf_ring_lines(out: &mut String, ring: &[crate::math::Vec2]) {
+    let n = ring.len();
+    if n < 3 {
+        return;
+    }
+    for i in 0..n {
+        let (Some(&a), Some(&b)) = (ring.get(i), ring.get((i + 1) % n)) else {
+            continue;
+        };
+        if (b.0 - a.0).hypot(b.1 - a.1) < 1e-12 {
+            continue;
+        }
+        let ax = if a.0.abs() < 1e-12 { 0.0 } else { a.0 };
+        let ay = if a.1.abs() < 1e-12 { 0.0 } else { a.1 };
+        let bx = if b.0.abs() < 1e-12 { 0.0 } else { b.0 };
+        let by = if b.1.abs() < 1e-12 { 0.0 } else { b.1 };
+        let _ = writeln!(
+            out,
+            "  0\nLINE\n  8\n0\n 10\n{ax:.6}\n 20\n{ay:.6}\n 11\n{bx:.6}\n 21\n{by:.6}"
+        );
+    }
 }
 
 /// Export a 3D [`TriangleMesh`] to a deterministic, spec-compliant 3MF (ZIP + XML) archive.
