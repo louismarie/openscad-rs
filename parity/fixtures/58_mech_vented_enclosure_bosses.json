@@ -1,0 +1,10 @@
+{
+  "scad": "w = 50; d = 34; h = 16; wall = 2.5;\nboss_positions = [[7, 7], [w - 7, 7], [w - 7, d - 7], [7, d - 7]];\n\ndifference() {\n    union() {\n        difference() {\n            cube([w, d, h]);\n            translate([wall, wall, wall]) cube([w - 2*wall, d - 2*wall, h]);\n        }\n        for (p = boss_positions) {\n            translate([p.x, p.y, wall]) cylinder(h=7, r=3.5, $fn=16);\n        }\n    }\n    for (p = boss_positions) {\n        translate([p.x, p.y, wall + 1]) cylinder(h=8, r=1.5, $fn=12);\n    }\n    // 4 cooling vent slots along the front wall\n    for (i = [0 : 3]) {\n        translate([12 + i * 7, -1, 6]) cube([3.5, wall + 2, 7]);\n    }\n}\n",
+  "expected_min": [0.0, 0.0, 0.0],
+  "expected_max": [50.0, 34.0, 16.0],
+  "expected_volume": 10225.583,
+  "volume_tol": 5.0,
+  "bbox_tol": 0.1,
+  "expected_euler": -6,
+  "expected_watertight": true
+}

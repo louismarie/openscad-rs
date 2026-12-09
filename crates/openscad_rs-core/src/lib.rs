@@ -8,6 +8,7 @@ pub mod export;
 pub mod extrude;
 pub mod geom2d;
 pub mod hull;
+pub mod import2d;
 pub mod lexer;
 pub mod math;
 pub mod mesh;
@@ -33,6 +34,7 @@ pub use export::{
 pub use extrude::{linear_extrude, rotate_extrude, triangulate_polygon_2d};
 pub use geom2d::{offset_2d, project_mesh_to_2d, union_2d_polygons};
 pub use hull::{convex_hull_2d, convex_hull_3d};
+pub use import2d::{center_geometry_2d, import_dxf, import_svg};
 pub use math::{Aabb, Mat4, Vec2, Vec3};
 pub use mesh::{
     analyze_mesh, compact_mesh, fix_t_junctions, merge_many_meshes, merge_meshes, weld_mesh,
@@ -1158,6 +1160,324 @@ mod tests {
         assert!(xml.contains("pid=\"1\" pindex=\"0\""));
         assert!(xml.contains("pid=\"1\" pindex=\"1\""));
         assert_eq!(xml.matches("<triangle ").count(), 24);
+    }
+
+    #[test]
+    fn test_42_function_literals_is_function_version_and_echo_edge_cases() {
+        assert_eq!(
+            eval_scad_expr("", "version()").unwrap(),
+            Value::Vector(vec![
+                Value::Number(2021.0),
+                Value::Number(1.0),
+                Value::Number(0.0),
+            ])
+        );
+        assert_eq!(
+            eval_scad_expr("", "version_num()").unwrap(),
+            Value::Number(20210100.0)
+        );
+        assert_eq!(
+            eval_scad_expr(
+                "f = function(x, y = 2) x * y; fs = [function(a) a + 10];",
+                "[is_function(f), is_function(42), is_function(\"f\"), f(5), f(5, 3), fs[0](7), (function(z) z * z)(4)]"
+            )
+            .unwrap(),
+            Value::Vector(vec![
+                Value::Bool(true),
+                Value::Bool(false),
+                Value::Bool(false),
+                Value::Number(10.0),
+                Value::Number(15.0),
+                Value::Number(17.0),
+                Value::Number(16.0),
+            ])
+        );
+
+        let out = compile_scad_full(
+            "echo(); echo(a=1, b=\"hi\", c=1/0, d=0/0); cube(2);",
+            &CompileOptions::default(),
+        )
+        .unwrap();
+        assert_eq!(
+            out.echoes,
+            vec![
+                "ECHO: ".to_string(),
+                "ECHO: a = 1, b = \"hi\", c = inf, d = nan".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_43_resize_auto_uses_min_scale_matching_upstream() {
+        // sx = 30/10 = 3, sy = 20/5 = 4 => auto z scale = min(3, 4) = 3 => z: 2 -> 6
+        let m1 = analyze_mesh(
+            &compile_scad("resize([30, 20, 0], auto=true) cube([10, 5, 2]);").unwrap(),
+        );
+        assert_close(m1.bbox_max[0], 30.0, 1e-6);
+        assert_close(m1.bbox_max[1], 20.0, 1e-6);
+        assert_close(m1.bbox_max[2], 6.0, 1e-6);
+        assert_close(m1.signed_volume, 3600.0, 1e-4);
+
+        // sx = 20/5 = 4, sy = 30/10 = 3 => auto z scale = min(4, 3) = 3 => z: 2 -> 6
+        let m2 = analyze_mesh(
+            &compile_scad("resize([20, 30, 0], auto=true) cube([5, 10, 2]);").unwrap(),
+        );
+        assert_close(m2.bbox_max[2], 6.0, 1e-6);
+        assert_close(m2.signed_volume, 3600.0, 1e-4);
+    }
+
+    #[test]
+    fn test_44_concave_ngon_polyhedron_and_mixed_winding_repair() {
+        // Concave L-shaped 6-gon prism of height 10: outer 10x10 minus 6x6 notch = area 64 => vol 640
+        // Intentionally flip the top face winding to test per-component BFS orientation repair!
+        let scad = r#"
+            polyhedron(
+                points = [
+                    // bottom ring (z = 0)
+                    [0,0,0], [10,0,0], [10,4,0], [4,4,0], [4,10,0], [0,10,0],
+                    // top ring (z = 10)
+                    [0,0,10], [10,0,10], [10,4,10], [4,4,10], [4,10,10], [0,10,10]
+                ],
+                faces = [
+                    [0,1,2,3,4,5],
+                    [6,7,8,9,10,11], // intentionally same winding as bottom -> repaired by BFS!
+                    [0,6,7,1],
+                    [1,7,8,2],
+                    [2,8,9,3],
+                    [3,9,10,4],
+                    [4,10,11,5],
+                    [5,11,6,0]
+                ]
+            );
+        "#;
+        let m = analyze_mesh(&compile_scad(scad).unwrap());
+        assert!(m.is_watertight);
+        assert_eq!(m.euler_characteristic, 2);
+        assert_close(m.signed_volume, 640.0, 1e-4);
+    }
+
+    #[test]
+    fn test_45_dxf_import_lwpolyline_circle_and_line_arc_chaining() {
+        // Closed LWPOLYLINE 20x10 rectangle with a r=2 CIRCLE hole
+        let dxf = "\
+0\nSECTION\n2\nENTITIES\n\
+0\nLWPOLYLINE\n8\n0\n90\n4\n70\n1\n\
+10\n0.0\n20\n0.0\n10\n20.0\n20\n0.0\n10\n20.0\n20\n10.0\n10\n0.0\n20\n10.0\n\
+0\nCIRCLE\n8\n0\n10\n10.0\n20\n5.0\n40\n2.0\n\
+0\nENDSEC\n0\nEOF\n";
+
+        let mut vfiles = BTreeMap::new();
+        vfiles.insert("plate.dxf".to_string(), dxf.as_bytes().to_vec());
+        let opts = CompileOptions {
+            virtual_files: vfiles,
+            ..Default::default()
+        };
+        let out = compile_scad_full(
+            "linear_extrude(height=5) import(\"plate.dxf\", $fn=32);",
+            &opts,
+        )
+        .unwrap();
+        let m = analyze_mesh(&out.mesh);
+        assert!(m.is_watertight);
+        assert_eq!(m.euler_characteristic, 0); // genus 1 hole
+        let hole_area = 32.0 * 0.5 * 4.0 * (2.0 * PI / 32.0).sin();
+        assert_close(m.signed_volume, (200.0 - hole_area) * 5.0, 0.5);
+
+        // Chained LINE + ARC stadium slot (length 10 between centers + semicircles of r=3)
+        let dxf_slot = "\
+0\nSECTION\n2\nENTITIES\n\
+0\nLINE\n8\n0\n10\n0.0\n20\n-3.0\n11\n10.0\n21\n-3.0\n\
+0\nARC\n8\n0\n10\n10.0\n20\n0.0\n40\n3.0\n50\n270.0\n51\n90.0\n\
+0\nLINE\n8\n0\n10\n10.0\n20\n3.0\n11\n0.0\n21\n3.0\n\
+0\nARC\n8\n0\n10\n0.0\n20\n0.0\n40\n3.0\n50\n90.0\n51\n270.0\n\
+0\nENDSEC\n0\nEOF\n";
+        let mut vf2 = BTreeMap::new();
+        vf2.insert("slot.dxf".to_string(), dxf_slot.as_bytes().to_vec());
+        let opts2 = CompileOptions {
+            virtual_files: vf2,
+            ..Default::default()
+        };
+        let out2 = compile_scad_full(
+            "linear_extrude(height=4) import(\"slot.dxf\", $fn=32);",
+            &opts2,
+        )
+        .unwrap();
+        let m2 = analyze_mesh(&out2.mesh);
+        assert!(m2.is_watertight);
+        assert_eq!(m2.euler_characteristic, 2);
+        let expected_area = 10.0 * 6.0 + PI * 9.0;
+        assert_close(m2.signed_volume, expected_area * 4.0, 2.0);
+
+        // Legacy POLYLINE/VERTEX/SEQEND + RECT + layer filtering
+        let dxf_poly_rect = "\
+0\nSECTION\n2\nENTITIES\n\
+0\nPOLYLINE\n8\nkeep\n70\n1\n\
+0\nVERTEX\n8\nkeep\n10\n0.0\n20\n0.0\n\
+0\nVERTEX\n8\nkeep\n10\n10.0\n20\n0.0\n\
+0\nVERTEX\n8\nkeep\n10\n10.0\n20\n6.0\n\
+0\nVERTEX\n8\nkeep\n10\n0.0\n20\n6.0\n\
+0\nSEQEND\n\
+0\nRECT\n8\nkeep\n10\n20.0\n20\n0.0\n11\n25.0\n21\n4.0\n\
+0\nRECT\n8\nskip\n10\n50.0\n20\n0.0\n11\n60.0\n21\n10.0\n\
+0\nENDSEC\n0\nEOF\n";
+        let g_keep = import_dxf(dxf_poly_rect.as_bytes(), Some("keep"), 16.0, 12.0, 2.0).unwrap();
+        assert_close(g_keep.total_area(), 60.0 + 20.0, 1e-4);
+    }
+
+    #[test]
+    fn test_46_svg_import_shapes_and_bezier_path_extrude() {
+        // Distinct SVG elements union (matching upstream OpenSCAD); viewBox scales 2x to mm
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="20mm" viewBox="0 0 20 10">
+            <rect x="2" y="1" width="10" height="4"/>
+            <circle cx="16" cy="5" r="2"/>
+        </svg>"#;
+        let mut vfiles = BTreeMap::new();
+        vfiles.insert("part.svg".to_string(), svg.as_bytes().to_vec());
+        let opts = CompileOptions {
+            virtual_files: vfiles,
+            ..Default::default()
+        };
+        let out = compile_scad_full(
+            "linear_extrude(height=5) import(\"part.svg\", $fn=32);",
+            &opts,
+        )
+        .unwrap();
+        let m = analyze_mesh(&out.mesh);
+        assert!(m.is_watertight);
+        assert_eq!(m.euler_characteristic, 4); // two disjoint solids
+                                               // Scaled 2x from viewBox -> rect 20x8 = 160, circle r=4 => pi*16 ≈ 50.265
+        assert_close(m.bbox_min[0], 4.0, 1e-4);
+        assert_close(m.bbox_max[0], 36.0, 1e-4);
+        assert_close(m.signed_volume, (160.0 + PI * 16.0) * 5.0, 3.0);
+
+        // SVG <path> with M L H V C Q Z + inner cutout
+        let svg_path = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="20mm" viewBox="0 0 20 20">
+            <path d="M 0,0 H 20 V 20 L 0,20 Z M 6,6 L 14,6 L 14,14 L 6,14 Z"/>
+        </svg>"#;
+        let mut vf2 = BTreeMap::new();
+        vf2.insert("frame.svg".to_string(), svg_path.as_bytes().to_vec());
+        let opts2 = CompileOptions {
+            virtual_files: vf2,
+            ..Default::default()
+        };
+        let out2 = compile_scad_full(
+            "linear_extrude(height=3) import(\"frame.svg\", center=true);",
+            &opts2,
+        )
+        .unwrap();
+        let m2 = analyze_mesh(&out2.mesh);
+        assert!(m2.is_watertight);
+        assert_eq!(m2.euler_characteristic, 0);
+        assert_close(m2.bbox_min[0], -10.0, 1e-5);
+        assert_close(m2.bbox_max[0], 10.0, 1e-5);
+        // 20*20 - 8*8 = 336, height 3 => 1008
+        assert_close(m2.signed_volume, 1008.0, 1e-3);
+    }
+
+    #[test]
+    fn test_47_security_path_confinement_and_dos_caps() {
+        // 1. Absolute path rejected on include, use, import, surface
+        for bad in [
+            "include </etc/passwd>",
+            "use </etc/passwd>",
+            "import(\"/etc/passwd\");",
+            "surface(\"/etc/passwd\");",
+            "include <../../etc/passwd>",
+            "use <../secret.scad>",
+            "import(\"../../secret.stl\");",
+            "surface(\"../secret.dat\");",
+            "import(\"C:\\\\Windows\\\\win.ini\");",
+        ] {
+            let err = compile_scad_full(bad, &CompileOptions::default()).unwrap_err();
+            assert!(
+                matches!(err, ScadError::PathViolation(_)),
+                "expected PathViolation for `{bad}`, got {err:?}"
+            );
+        }
+
+        // 2. Subdirectory ../ back to project root IS allowed, but escaping past root is blocked
+        let mut vfiles = BTreeMap::new();
+        vfiles.insert("common.scad".to_string(), b"W = 7;\n".to_vec());
+        vfiles.insert(
+            "sub/part.scad".to_string(),
+            b"include <../common.scad>\ncube([W, 2, 2]);\n".to_vec(),
+        );
+        vfiles.insert(
+            "sub/evil.scad".to_string(),
+            b"include <../../secret.scad>\n".to_vec(),
+        );
+        let opts = CompileOptions {
+            virtual_files: vfiles,
+            ..Default::default()
+        };
+        let ok = compile_scad_full("include <sub/part.scad>", &opts).unwrap();
+        assert_close(analyze_mesh(&ok.mesh).signed_volume, 28.0, 1e-5);
+        let bad_sub = compile_scad_full("include <sub/evil.scad>", &opts).unwrap_err();
+        assert!(matches!(bad_sub, ScadError::PathViolation(_)));
+
+        // 3. Extreme $fn DoS cap prevents OOM and still produces watertight geometry quickly
+        let dos_cyl = compile_scad("cylinder(h=10, r=5, $fn=10000000);").unwrap();
+        let mc = analyze_mesh(&dos_cyl);
+        assert!(mc.is_watertight);
+        assert!(mc.triangle_count <= 4 * primitives::MAX_FRAGMENTS);
+        assert_close(mc.signed_volume, PI * 25.0 * 10.0, 0.2);
+
+        let dos_sph = compile_scad("sphere(r=5, $fn=10000000);").unwrap();
+        let ms = analyze_mesh(&dos_sph);
+        assert!(ms.is_watertight);
+        assert!(
+            ms.triangle_count
+                <= 2 * primitives::MAX_SPHERE_FRAGMENTS * primitives::MAX_SPHERE_FRAGMENTS
+        );
+    }
+
+    proptest! {
+        #[test]
+        fn prop_arbitrary_stl_bytes_never_panics(bytes in prop::collection::vec(any::<u8>(), 0..512)) {
+            let _ = import_stl(&bytes);
+        }
+
+        #[test]
+        fn prop_arbitrary_dxf_never_panics(input in ".*") {
+            let _ = import_dxf(input.as_bytes(), None, 16.0, 12.0, 2.0);
+        }
+
+        #[test]
+        fn prop_arbitrary_svg_never_panics(input in ".*") {
+            let _ = import_svg(input.as_bytes(), false, 72.0, 16.0, 12.0, 2.0);
+        }
+
+        #[test]
+        fn prop_path_traversal_always_blocked(
+            depth in 1usize..6,
+            leaf in "[a-z]{1,8}\\.(scad|stl|dxf|svg|dat)",
+        ) {
+            let prefix = "../".repeat(depth);
+            let scad = format!("import(\"{prefix}{leaf}\");");
+            let err = compile_scad_full(&scad, &CompileOptions::default()).unwrap_err();
+            prop_assert!(matches!(err, ScadError::PathViolation(_)));
+        }
+
+        #[test]
+        fn prop_concave_l_polyhedron_watertight_and_outward(
+            w in 6.0f64..30.0,
+            d in 6.0f64..30.0,
+            arm in 1.5f64..4.5,
+            h in 1.0f64..20.0,
+        ) {
+            let scad = format!(
+                "polyhedron(\
+                    points=[[0,0,0],[{w},0,0],[{w},{arm},0],[{arm},{arm},0],[{arm},{d},0],[0,{d},0],\
+                            [0,0,{h}],[{w},0,{h}],[{w},{arm},{h}],[{arm},{arm},{h}],[{arm},{d},{h}],[0,{d},{h}]],\
+                    faces=[[0,1,2,3,4,5],[11,10,9,8,7,6],[0,6,7,1],[1,7,8,2],[2,8,9,3],[3,9,10,4],[4,10,11,5],[5,11,6,0]]);"
+            );
+            let mesh = compile_scad(&scad).unwrap();
+            let m = analyze_mesh(&mesh);
+            let expected_vol = (w * d - (w - arm) * (d - arm)) * h;
+            prop_assert!(m.is_watertight);
+            prop_assert_eq!(m.euler_characteristic, 2);
+            prop_assert!((m.signed_volume - expected_vol).abs() < 1e-3 * expected_vol.max(1.0));
+        }
     }
 
     proptest! {

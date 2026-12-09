@@ -232,6 +232,86 @@
       "id": "46_text_2d_svg_signage",
       "description": "2D TrueType text(\"CAD\") centered signage exported to SVG",
       "fixture": "fixtures/46_text_2d_svg_signage.json"
+    },
+    {
+      "id": "47_assert_echo_version_builtins",
+      "description": "assert(), echo(), version(), version_num(), is_function() literals, chr/ord/search",
+      "fixture": "fixtures/47_assert_echo_version_builtins.json"
+    },
+    {
+      "id": "48_list_comp_let_each_if_nested",
+      "description": "nested list comprehensions with let(), each, if/else generating an extruded 8-point star",
+      "fixture": "fixtures/48_list_comp_let_each_if_nested.json"
+    },
+    {
+      "id": "49_multmatrix_mirror_resize_render",
+      "description": "multmatrix() shear, mirror(), resize(auto=true) min-scale parity, color(), render() + CSG",
+      "fixture": "fixtures/49_multmatrix_mirror_resize_render.json"
+    },
+    {
+      "id": "50_concave_ngon_polyhedron_l_prism",
+      "description": "concave 8-gon U-channel polyhedron with ear-clipping triangulation and outward winding",
+      "fixture": "fixtures/50_concave_ngon_polyhedron_l_prism.json"
+    },
+    {
+      "id": "51_concave_star_polyhedron_with_csg",
+      "description": "concave 10-gon 5-point star polyhedron composed with CSG difference() central bore",
+      "fixture": "fixtures/51_concave_star_polyhedron_with_csg.json"
+    },
+    {
+      "id": "52_import_dxf_lwpolyline_and_circle_holes",
+      "description": "ASCII DXF import (LWPOLYLINE flange + 5 CIRCLE bolt holes) linearly extruded to 3D",
+      "fixture": "fixtures/52_import_dxf_lwpolyline_and_circle_holes.json"
+    },
+    {
+      "id": "53_import_dxf_lines_arcs_chained_extrude",
+      "description": "ASCII DXF open LINE+ARC chaining + POLYLINE/VERTEX profile for linear & rotate extrude",
+      "fixture": "fixtures/53_import_dxf_lines_arcs_chained_extrude.json"
+    },
+    {
+      "id": "54_import_svg_shapes_rect_circle_polygon",
+      "description": "SVG 2D shape import (<rect>, <circle>, <ellipse>, <polygon>) linearly extruded to 3D",
+      "fixture": "fixtures/54_import_svg_shapes_rect_circle_polygon.json"
+    },
+    {
+      "id": "55_import_svg_bezier_path_extrude",
+      "description": "SVG <path d=\"M L H V C Q Z\"> with quadratic/cubic Beziers and inner cutout hole extruded",
+      "fixture": "fixtures/55_import_svg_bezier_path_extrude.json"
+    },
+    {
+      "id": "56_mech_involute_spur_gear_keyway",
+      "description": "real-world parametric 16-tooth spur gear with raised hub, bore, and rectangular keyway",
+      "fixture": "fixtures/56_mech_involute_spur_gear_keyway.json"
+    },
+    {
+      "id": "57_mech_threaded_hex_standoff",
+      "description": "real-world parametric M6 hex mechanical standoff with chamfered base, collar, and bore",
+      "fixture": "fixtures/57_mech_threaded_hex_standoff.json"
+    },
+    {
+      "id": "58_mech_vented_enclosure_bosses",
+      "description": "real-world parametric electronics enclosure with 4 PCB mounting bosses and 4 cooling vents",
+      "fixture": "fixtures/58_mech_vented_enclosure_bosses.json"
+    },
+    {
+      "id": "59_security_path_traversal_include_blocked",
+      "description": "adversarial security rejection of include </etc/passwd> via strict path confinement",
+      "fixture": "fixtures/59_security_path_traversal_include_blocked.json"
+    },
+    {
+      "id": "60_security_cyclic_include_rejected",
+      "description": "adversarial cycle guard rejecting mutually recursive include <a.scad> <-> <b.scad>",
+      "fixture": "fixtures/60_security_cyclic_include_rejected.json"
+    },
+    {
+      "id": "61_security_assert_failure_rejected",
+      "description": "assert(false, msg) hard failure parity verified live against upstream OpenSCAD",
+      "fixture": "fixtures/61_security_assert_failure_rejected.json"
+    },
+    {
+      "id": "62_dos_extreme_fn_capped_safely",
+      "description": "adversarial $fn=10000000 DoS safety cap preventing OOM while preserving watertight geometry",
+      "fixture": "fixtures/62_dos_extreme_fn_capped_safely.json"
     }
   ]
 }

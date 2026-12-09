@@ -1,0 +1,9 @@
+{
+  "scad": "include <a.scad>\ncube(1);\n",
+  "files": {
+    "a.scad": "include <b.scad>\n",
+    "b.scad": "include <a.scad>\n"
+  },
+  "expected_error": "circular include/use",
+  "skip_live_oracle": true
+}

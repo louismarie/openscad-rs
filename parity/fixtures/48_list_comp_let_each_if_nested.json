@@ -1,0 +1,10 @@
+{
+  "scad": "n_pts = 8;\nr_out = 10;\nr_in = 5;\nstar_pts = [\n    for (i = [0 : n_pts - 1])\n        let(a0 = i * 360 / n_pts, a1 = (i + 0.5) * 360 / n_pts)\n        each [\n            [r_out * cos(a0), r_out * sin(a0)],\n            [r_in * cos(a1), r_in * sin(a1)]\n        ]\n];\nfiltered = [for (i = [0 : 10]) if (i % 2 == 0) i else -i];\nassert(len(star_pts) == 16 && filtered[3] == -3 && filtered[4] == 4, \"list comp check\");\nlinear_extrude(height=5) polygon(points=star_pts);\n",
+  "expected_min": [-10.0, -10.0, 0.0],
+  "expected_max": [10.0, 10.0, 5.0],
+  "expected_volume": 765.3669,
+  "volume_tol": 0.1,
+  "bbox_tol": 0.05,
+  "expected_euler": 2,
+  "expected_watertight": true
+}

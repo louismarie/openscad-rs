@@ -1,0 +1,10 @@
+{
+  "scad": "n = 5;\nr1 = 12;\nr2 = 5.5;\nh = 8;\nring2d = [for (i = [0 : 2*n - 1]) let(r = (i % 2 == 0) ? r1 : r2, a = i * 180 / n) [r * cos(a), r * sin(a)]];\npts = concat([for (p = ring2d) [p.x, p.y, 0]], [for (p = ring2d) [p.x, p.y, h]]);\nm = 2 * n;\nbottom = [for (i = [0 : m - 1]) i];\ntop = [for (i = [m - 1 : -1 : 0]) m + i];\nsides = [for (i = [0 : m - 1]) let(nxt = (i + 1) % m) [i, m + i, m + nxt, nxt]];\ndifference() {\n    polyhedron(points=pts, faces=concat([bottom, top], sides));\n    translate([0, 0, -1]) cylinder(h=h + 2, r=3, $fn=24);\n}\n",
+  "expected_min": [-9.7082, -11.4127, 0.0],
+  "expected_max": [12.0, 11.4127, 8.0],
+  "expected_volume": 1328.133,
+  "volume_tol": 1.0,
+  "bbox_tol": 0.05,
+  "expected_euler": 0,
+  "expected_watertight": true
+}

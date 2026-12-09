@@ -612,6 +612,13 @@ impl Parser {
                     target: Box::new(expr),
                     field,
                 };
+            } else if self.eat(&TokenKind::LParen) {
+                let args = self.parse_args()?;
+                self.expect(&TokenKind::RParen)?;
+                expr = Expr::CallExpr {
+                    callee: Box::new(expr),
+                    args,
+                };
             } else {
                 break;
             }
@@ -651,6 +658,17 @@ impl Parser {
                 } else {
                     Ok(Expr::Var(name))
                 }
+            }
+            TokenKind::Function => {
+                self.advance();
+                self.expect(&TokenKind::LParen)?;
+                let params = self.parse_params()?;
+                self.expect(&TokenKind::RParen)?;
+                let body = self.parse_expr()?;
+                Ok(Expr::FunctionLiteral {
+                    params,
+                    body: Box::new(body),
+                })
             }
             TokenKind::LParen => {
                 self.advance();

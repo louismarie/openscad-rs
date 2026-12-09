@@ -157,6 +157,14 @@ pub enum Expr {
         name: String,
         args: Vec<Arg>,
     },
+    CallExpr {
+        callee: Box<Expr>,
+        args: Vec<Arg>,
+    },
+    FunctionLiteral {
+        params: Vec<Param>,
+        body: Box<Expr>,
+    },
     Let {
         bindings: Vec<(String, Expr)>,
         body: Box<Expr>,

@@ -5,6 +5,7 @@ use crate::export::import_stl;
 use crate::extrude::{linear_extrude, rotate_extrude};
 use crate::geom2d::{offset_2d, project_mesh_to_2d, union_2d_polygons};
 use crate::hull::{convex_hull_2d, convex_hull_3d};
+use crate::import2d::{center_geometry_2d, import_dxf, import_svg};
 use crate::math::{deg_to_rad, rad_to_deg, Aabb, Mat4, Vec2, Vec3};
 use crate::mesh::TriangleMesh;
 use crate::minkowski::{minkowski_2d, minkowski_3d};
@@ -17,10 +18,11 @@ use crate::surface::make_surface_from_dat;
 use crate::text::{make_text_2d, TextParams};
 use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::PI;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 const MAX_CALL_DEPTH: usize = 96;
+const MAX_INCLUDE_DEPTH: usize = 32;
 const MAX_LOOP_ITERS: usize = 50_000;
 const MAX_STEPS: usize = 2_000_000;
 const PARALLEL_FOR_THRESHOLD: usize = 16;
@@ -42,6 +44,20 @@ pub struct CompileOutput {
     pub echoes: Vec<String>,
 }
 
+/// Captured OpenSCAD function literal (`function(x) x * 2`).
+#[derive(Debug, Clone)]
+pub struct FunctionLiteralVal {
+    params: Vec<Param>,
+    body: Expr,
+    captured_scopes: Vec<ScopeFrame>,
+}
+
+impl PartialEq for FunctionLiteralVal {
+    fn eq(&self, other: &Self) -> bool {
+        self.params == other.params && self.body == other.body
+    }
+}
+
 /// Runtime value produced by OpenSCAD expression evaluation.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
@@ -50,6 +66,7 @@ pub enum Value {
     String(String),
     Vector(Vec<Value>),
     Range { start: f64, step: f64, end: f64 },
+    Function(Arc<FunctionLiteralVal>),
     Undef,
 }
 
@@ -60,7 +77,7 @@ impl Value {
             Self::Number(n) => *n != 0.0 && !n.is_nan(),
             Self::String(s) => !s.is_empty(),
             Self::Vector(v) => !v.is_empty(),
-            Self::Range { .. } => true,
+            Self::Range { .. } | Self::Function(_) => true,
             Self::Undef => false,
         }
     }
@@ -111,6 +128,10 @@ impl Value {
                 let parts: Vec<String> = v.iter().map(Self::to_echo_string).collect();
                 format!("[{}]", parts.join(", "))
             }
+            Self::Function(f) => {
+                let pnames: Vec<&str> = f.params.iter().map(|p| p.name.as_str()).collect();
+                format!("function({})", pnames.join(", "))
+            }
         }
     }
 
@@ -123,7 +144,15 @@ impl Value {
 }
 
 fn format_scad_number(n: f64) -> String {
-    if n == 0.0 {
+    if n.is_nan() {
+        "nan".to_string()
+    } else if n.is_infinite() {
+        if n.is_sign_positive() {
+            "inf".to_string()
+        } else {
+            "-inf".to_string()
+        }
+    } else if n == 0.0 {
         "0".to_string()
     } else if n.fract().abs() < 1e-12 && n.abs() < 1e15 {
         format!("{}", n.round() as i64)
@@ -228,17 +257,12 @@ impl Evaluator {
         root.vars
             .insert("$children".to_string(), Value::Number(0.0));
 
-        let mut dir_stack = Vec::new();
-        if let Some(ref base) = opts.base_dir {
-            dir_stack.push(base.clone());
-        }
-
         let mut eval = Self {
             scopes: vec![root],
             children_stack: Vec::new(),
             root_overrides: BTreeSet::new(),
             base_dir: opts.base_dir.clone(),
-            dir_stack,
+            dir_stack: Vec::new(),
             virtual_files: Arc::new(opts.virtual_files.clone()),
             active_files: BTreeSet::new(),
             echoes: Vec::new(),
@@ -260,58 +284,105 @@ impl Evaluator {
     }
 
     fn current_dir(&self) -> Option<PathBuf> {
-        self.dir_stack
-            .last()
-            .cloned()
-            .or_else(|| self.base_dir.clone())
+        self.dir_stack.last().cloned()
     }
 
+    /// Resolve a file path for `include`, `use`, `import`, or `surface` with strict path confinement.
+    ///
+    /// Rejects absolute paths, NUL bytes, Windows drive prefixes, `../` escapes above the project
+    /// root, and filesystem symlinks resolving outside `base_dir` with [`ScadError::PathViolation`].
     fn resolve_file_bytes(&self, raw_rel: &str) -> ScadResult<(String, Option<PathBuf>, Vec<u8>)> {
         let rel = raw_rel.trim();
-        let rel_path = Path::new(rel);
-
-        // 1. Check virtual files relative to current virtual dir and directly.
-        if let Some(cur_dir) = self.current_dir() {
-            let joined = normalize_lexical_path(&cur_dir.join(rel_path));
-            let key = joined.to_string_lossy().replace('\\', "/");
-            if let Some(bytes) = self.virtual_files.get(&key) {
-                let parent = joined.parent().map(Path::to_path_buf);
-                return Ok((key, parent, bytes.clone()));
-            }
+        if rel.is_empty() || rel.contains('\0') {
+            return Err(ScadError::PathViolation(format!(
+                "invalid empty or NUL file path '{raw_rel}'"
+            )));
         }
-        let norm_rel = normalize_lexical_path(rel_path);
-        let rel_key = norm_rel.to_string_lossy().replace('\\', "/");
-        if let Some(bytes) = self.virtual_files.get(&rel_key) {
-            let parent = norm_rel.parent().map(Path::to_path_buf);
-            return Ok((rel_key, parent, bytes.clone()));
-        }
-        if let Some(bytes) = self.virtual_files.get(rel) {
-            let parent = rel_path.parent().map(Path::to_path_buf);
-            return Ok((rel.to_string(), parent, bytes.clone()));
+        let rel_bytes = rel.as_bytes();
+        let has_win_drive = rel_bytes.len() >= 2
+            && rel_bytes.first().is_some_and(u8::is_ascii_alphabetic)
+            && rel_bytes.get(1) == Some(&b':');
+        if rel.starts_with('/')
+            || rel.starts_with('\\')
+            || has_win_drive
+            || Path::new(rel).is_absolute()
+        {
+            return Err(ScadError::PathViolation(format!(
+                "absolute path '{raw_rel}' is not permitted outside project root"
+            )));
         }
 
-        // 2. Check filesystem relative to current directory, then base_dir.
-        let mut candidates: Vec<PathBuf> = Vec::new();
-        if rel_path.is_absolute() {
-            candidates.push(rel_path.to_path_buf());
-        } else {
-            if let Some(cur) = self.current_dir() {
-                candidates.push(cur.join(rel_path));
+        let cur_sub = self.current_dir().unwrap_or_default();
+        let confined_from_cur = confine_relative_path(&cur_sub, rel).ok_or_else(|| {
+            ScadError::PathViolation(format!("path '{raw_rel}' escapes project root"))
+        })?;
+        let confined_from_root = confine_relative_path(Path::new(""), rel);
+
+        // 1. Check virtual files relative to current virtual subdir, then project virtual root.
+        let cur_key = confined_from_cur.to_string_lossy().replace('\\', "/");
+        if let Some(bytes) = self.virtual_files.get(&cur_key) {
+            let parent = confined_from_cur
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .map(Path::to_path_buf);
+            return Ok((cur_key, parent, bytes.clone()));
+        }
+        if let Some(ref root_rel) = confined_from_root {
+            let root_key = root_rel.to_string_lossy().replace('\\', "/");
+            if let Some(bytes) = self.virtual_files.get(&root_key) {
+                let parent = root_rel
+                    .parent()
+                    .filter(|p| !p.as_os_str().is_empty())
+                    .map(Path::to_path_buf);
+                return Ok((root_key, parent, bytes.clone()));
             }
-            if let Some(ref base) = self.base_dir {
-                candidates.push(base.join(rel_path));
-            }
-            candidates.push(rel_path.to_path_buf());
         }
 
-        for cand in candidates {
-            if cand.is_file() {
-                let canonical = std::fs::canonicalize(&cand).unwrap_or_else(|_| cand.clone());
-                let bytes = std::fs::read(&canonical).map_err(|e| {
-                    ScadError::ExportError(format!("failed to read '{}': {e}", canonical.display()))
-                })?;
-                let parent = canonical.parent().map(Path::to_path_buf);
-                return Ok((canonical.to_string_lossy().into_owned(), parent, bytes));
+        // 2. Check filesystem ONLY within `base_dir` (never read host CWD when `base_dir` is None).
+        if let Some(ref base) = self.base_dir {
+            let canon_root = std::fs::canonicalize(base).map_err(|e| {
+                ScadError::PathViolation(format!(
+                    "cannot canonicalize project root '{}': {e}",
+                    base.display()
+                ))
+            })?;
+
+            let mut rel_candidates = vec![confined_from_cur.clone()];
+            if let Some(root_rel) = confined_from_root {
+                if root_rel != confined_from_cur {
+                    rel_candidates.push(root_rel);
+                }
+            }
+
+            for rel_cand in rel_candidates {
+                let full_cand = canon_root.join(&rel_cand);
+                if full_cand.exists() {
+                    let canonical = std::fs::canonicalize(&full_cand).map_err(|e| {
+                        ScadError::ExportError(format!(
+                            "failed to resolve '{}': {e}",
+                            full_cand.display()
+                        ))
+                    })?;
+                    if !canonical.starts_with(&canon_root) {
+                        return Err(ScadError::PathViolation(format!(
+                            "resolved path for '{raw_rel}' escapes project root"
+                        )));
+                    }
+                    if canonical.is_file() {
+                        let bytes = std::fs::read(&canonical).map_err(|e| {
+                            ScadError::ExportError(format!(
+                                "failed to read '{}': {e}",
+                                canonical.display()
+                            ))
+                        })?;
+                        let parent_sub = canonical
+                            .parent()
+                            .and_then(|p| p.strip_prefix(&canon_root).ok())
+                            .filter(|p| !p.as_os_str().is_empty())
+                            .map(Path::to_path_buf);
+                        return Ok((canonical.to_string_lossy().into_owned(), parent_sub, bytes));
+                    }
+                }
             }
         }
 
@@ -409,6 +480,11 @@ impl Evaluator {
     /// Process `use <file.scad>`: import ONLY functions and modules (with their library env),
     /// without executing top-level geometry or leaking library variables into caller scope.
     fn eval_use_directive(&mut self, raw_path: &str) -> ScadResult<()> {
+        if self.active_files.len() >= MAX_INCLUDE_DEPTH {
+            return Err(ScadError::LimitExceeded(
+                "maximum include/use nesting depth exceeded".to_string(),
+            ));
+        }
         let (key, parent_dir, text) = self.resolve_file_text(raw_path)?;
         if !self.active_files.insert(key.clone()) {
             return Err(ScadError::EvalError(format!(
@@ -421,7 +497,7 @@ impl Evaluator {
             // Evaluate the used file's definitions & assignments in an isolated child evaluator
             // so its top-level geometry is discarded and its variables stay private to its functions/modules.
             let lib_opts = CompileOptions {
-                base_dir: parent_dir.clone().or_else(|| self.base_dir.clone()),
+                base_dir: self.base_dir.clone(),
                 ..Default::default()
             };
             let mut lib_eval = Evaluator::new(&lib_opts)?;
@@ -545,6 +621,11 @@ impl Evaluator {
                     self.eval_use_directive(path)?;
                 }
                 Stmt::Include(path) => {
+                    if self.active_files.len() >= MAX_INCLUDE_DEPTH {
+                        return Err(ScadError::LimitExceeded(
+                            "maximum include/use nesting depth exceeded".to_string(),
+                        ));
+                    }
                     let (key, parent_dir, text) = self.resolve_file_text(path)?;
                     if self.active_files.contains(&key) {
                         return Err(ScadError::EvalError(format!(
@@ -1267,6 +1348,7 @@ impl Evaluator {
             }
 
             "import" => {
+                let (fn_val, fa, fs) = self.special_fn_fa_fs(&named);
                 let file_path = named
                     .get("file")
                     .or_else(|| pos.first())
@@ -1274,9 +1356,42 @@ impl Evaluator {
                     .ok_or_else(|| {
                         ScadError::EvalError("import() requires a string file path".to_string())
                     })?;
+                let layer = named.get("layer").and_then(Value::as_str);
+                let center = named
+                    .get("center")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let dpi = named.get("dpi").and_then(Value::as_num).unwrap_or(72.0);
                 let (_, _, bytes) = self.resolve_file_bytes(file_path)?;
-                let mesh = import_stl(&bytes)?;
-                Ok(vec![GeomNode::Solid(mesh)])
+                let ext = Path::new(file_path)
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .map(str::to_ascii_lowercase);
+                match ext.as_deref() {
+                    Some("dxf") => {
+                        let mut g2d = import_dxf(&bytes, layer, fn_val, fa, fs)?;
+                        if center {
+                            center_geometry_2d(&mut g2d);
+                        }
+                        if g2d.is_empty() {
+                            Ok(Vec::new())
+                        } else {
+                            Ok(vec![GeomNode::Shape2D(g2d)])
+                        }
+                    }
+                    Some("svg") => {
+                        let g2d = import_svg(&bytes, center, dpi, fn_val, fa, fs)?;
+                        if g2d.is_empty() {
+                            Ok(Vec::new())
+                        } else {
+                            Ok(vec![GeomNode::Shape2D(g2d)])
+                        }
+                    }
+                    _ => {
+                        let mesh = import_stl(&bytes)?;
+                        Ok(vec![GeomNode::Solid(mesh)])
+                    }
+                }
             }
 
             "surface" => {
@@ -1640,9 +1755,10 @@ impl Evaluator {
                     if target[i] > 0.0 && extents[i] > 1e-12 {
                         let s = target[i] / extents[i];
                         scales[i] = s;
-                        if auto_scale.is_none() {
-                            auto_scale = Some(s);
-                        }
+                        auto_scale = Some(match auto_scale {
+                            Some(prev) => prev.min(s),
+                            None => s,
+                        });
                     }
                 }
                 let fallback_auto = auto_scale.unwrap_or(1.0);
@@ -2284,6 +2400,21 @@ impl Evaluator {
                 self.eval_expr(body)
             }
             Expr::Call { name, args } => self.eval_func_call(name, args),
+            Expr::CallExpr { callee, args } => {
+                let fn_val = self.eval_expr(callee)?;
+                let (pos, named) = self.eval_args(args)?;
+                match fn_val {
+                    Value::Function(lit) => self.call_function_literal(&lit, &pos, &named),
+                    _ => Ok(Value::Undef),
+                }
+            }
+            Expr::FunctionLiteral { params, body } => {
+                Ok(Value::Function(Arc::new(FunctionLiteralVal {
+                    params: params.clone(),
+                    body: (**body).clone(),
+                    captured_scopes: self.scopes.clone(),
+                })))
+            }
         }
     }
 
@@ -2397,6 +2528,44 @@ impl Evaluator {
         Ok(())
     }
 
+    fn call_function_literal(
+        &mut self,
+        lit: &FunctionLiteralVal,
+        pos: &[Value],
+        named: &BTreeMap<String, Value>,
+    ) -> ScadResult<Value> {
+        self.enter_call()?;
+        let saved_scopes = std::mem::replace(&mut self.scopes, lit.captured_scopes.clone());
+        self.scopes.push(ScopeFrame::new());
+        let mut param_err = None;
+        for (i, param) in lit.params.iter().enumerate() {
+            let val = if let Some(v) = named.get(&param.name) {
+                v.clone()
+            } else if let Some(v) = pos.get(i) {
+                v.clone()
+            } else if let Some(ref def_expr) = param.default {
+                match self.eval_expr(def_expr) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        param_err = Some(e);
+                        break;
+                    }
+                }
+            } else {
+                Value::Undef
+            };
+            self.set_var(param.name.clone(), val, false);
+        }
+        let res = if let Some(e) = param_err {
+            Err(e)
+        } else {
+            self.eval_expr(&lit.body)
+        };
+        self.scopes = saved_scopes;
+        self.leave_call();
+        res
+    }
+
     fn eval_func_call(&mut self, name: &str, args: &[Arg]) -> ScadResult<Value> {
         self.enter_call()?;
         let res = self.eval_func_call_inner(name, args);
@@ -2445,6 +2614,11 @@ impl Evaluator {
                 self.scopes.pop();
             }
             return res;
+        }
+
+        // Check variable holding a function literal (`f = function(x) x * 2; f(3)`)
+        if let Value::Function(lit) = self.get_var(name) {
+            return self.call_function_literal(&lit, &pos, &named);
         }
 
         // OpenSCAD built-in functions (angles in DEGREES!)
@@ -2612,6 +2786,13 @@ impl Evaluator {
             "is_num" => Value::Bool(matches!(arg0, Some(Value::Number(n)) if !n.is_nan())),
             "is_string" => Value::Bool(matches!(arg0, Some(Value::String(_)))),
             "is_list" => Value::Bool(matches!(arg0, Some(Value::Vector(_)))),
+            "is_function" => Value::Bool(matches!(arg0, Some(Value::Function(_)))),
+            "version" => Value::Vector(vec![
+                Value::Number(2021.0),
+                Value::Number(1.0),
+                Value::Number(0.0),
+            ]),
+            "version_num" => Value::Number(20210100.0),
             "rands" => {
                 let min_v = named
                     .get("min_value")
@@ -3001,18 +3182,38 @@ fn eval_search(
     }
 }
 
-fn normalize_lexical_path(path: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for comp in path.components() {
-        match comp {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                out.pop();
-            }
-            other => out.push(other.as_os_str()),
+/// Resolve `raw_rel` relative to `cur_sub` inside a virtual/project root without allowing
+/// any `..` traversal above root. Returns `None` if the path escapes the project root.
+fn confine_relative_path(cur_sub: &Path, raw_rel: &str) -> Option<PathBuf> {
+    let mut stack: Vec<String> = Vec::new();
+    for seg in cur_sub.to_string_lossy().split(['/', '\\']) {
+        if seg.is_empty() || seg == "." {
+            continue;
+        }
+        if seg == ".." {
+            stack.pop()?;
+        } else {
+            stack.push(seg.to_string());
         }
     }
-    out
+    for seg in raw_rel.split(['/', '\\']) {
+        if seg.is_empty() || seg == "." {
+            continue;
+        }
+        if seg == ".." {
+            stack.pop()?;
+        } else {
+            stack.push(seg.to_string());
+        }
+    }
+    if stack.is_empty() {
+        return None;
+    }
+    let mut out = PathBuf::new();
+    for seg in stack {
+        out.push(seg);
+    }
+    Some(out)
 }
 
 fn collect_minmax_numbers(pos: &[Value]) -> Vec<f64> {
@@ -3269,9 +3470,13 @@ pub fn compile_scad_file(
 ) -> ScadResult<CompileOutput> {
     let src = std::fs::read_to_string(path)
         .map_err(|e| ScadError::ExportError(format!("failed to read '{}': {e}", path.display())))?;
+    let base_dir = match path.parent() {
+        Some(p) if !p.as_os_str().is_empty() => Some(p.to_path_buf()),
+        _ => Some(PathBuf::from(".")),
+    };
     let opts = CompileOptions {
         defines: defines.clone(),
-        base_dir: path.parent().map(Path::to_path_buf),
+        base_dir,
         virtual_files: BTreeMap::new(),
     };
     compile_scad_full(&src, &opts)

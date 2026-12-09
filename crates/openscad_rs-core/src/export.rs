@@ -138,6 +138,12 @@ fn read_f32_le(bytes: &[u8], offset: usize) -> ScadResult<f64> {
 }
 
 fn parse_stl_binary(bytes: &[u8], count: usize) -> ScadResult<TriangleMesh> {
+    const MAX_STL_TRIANGLES: usize = 1_000_000;
+    if count > MAX_STL_TRIANGLES {
+        return Err(ScadError::LimitExceeded(
+            "binary STL triangle count exceeds safety limit".to_string(),
+        ));
+    }
     let mut vertices = Vec::with_capacity(count.saturating_mul(3));
     let mut triangles = Vec::with_capacity(count);
     for i in 0..count {
@@ -157,6 +163,11 @@ fn parse_stl_binary(bytes: &[u8], count: usize) -> ScadResult<TriangleMesh> {
             read_f32_le(bytes, base + 28)?,
             read_f32_le(bytes, base + 32)?,
         );
+        if !v0.is_finite() || !v1.is_finite() || !v2.is_finite() {
+            return Err(ScadError::ExportError(
+                "binary STL contains non-finite vertex coordinate".to_string(),
+            ));
+        }
         let idx = vertices.len();
         vertices.push(v0);
         vertices.push(v1);
@@ -193,8 +204,19 @@ fn parse_stl_ascii(text: &str) -> ScadResult<TriangleMesh> {
             let z: f64 = zs
                 .parse()
                 .map_err(|_| ScadError::ExportError(format!("invalid float '{zs}'")))?;
+            if !x.is_finite() || !y.is_finite() || !z.is_finite() {
+                return Err(ScadError::ExportError(
+                    "ASCII STL contains non-finite vertex coordinate".to_string(),
+                ));
+            }
             tri_verts.push(Vec3(x, y, z));
             if tri_verts.len() == 3 {
+                const MAX_STL_TRIANGLES: usize = 1_000_000;
+                if triangles.len() >= MAX_STL_TRIANGLES {
+                    return Err(ScadError::LimitExceeded(
+                        "ASCII STL triangle count exceeds safety limit".to_string(),
+                    ));
+                }
                 if let (Some(&v0), Some(&v1), Some(&v2)) =
                     (tri_verts.first(), tri_verts.get(1), tri_verts.get(2))
                 {

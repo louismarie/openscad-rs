@@ -56,6 +56,12 @@ pub fn make_surface_from_dat(
     if n_rows < 2 || n_cols < 2 {
         return Ok(TriangleMesh::empty());
     }
+    const MAX_SURFACE_CELLS: usize = 262_144;
+    if n_rows.saturating_mul(n_cols) > MAX_SURFACE_CELLS {
+        return Err(ScadError::LimitExceeded(
+            "surface() heightmap grid exceeds safety limit".to_string(),
+        ));
+    }
 
     // Zero-pad any ragged rows to `n_cols` (matches OpenSCAD `.dat` parser).
     for row in &mut rows {

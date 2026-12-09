@@ -1,0 +1,14 @@
+{
+  "scad": "linear_extrude(height=5) import(\"slot.dxf\", $fn=24);\ntranslate([36, 0, 0]) rotate_extrude(angle=360, $fn=24) import(\"ring_profile.dxf\");\n",
+  "files": {
+    "slot.dxf": "0\nSECTION\n2\nENTITIES\n0\nLINE\n8\n0\n10\n0.0\n20\n-4.0\n11\n16.0\n21\n-4.0\n0\nARC\n8\n0\n10\n16.0\n20\n0.0\n40\n4.0\n50\n270.0\n51\n90.0\n0\nLINE\n8\n0\n10\n16.0\n20\n4.0\n11\n0.0\n21\n4.0\n0\nARC\n8\n0\n10\n0.0\n20\n0.0\n40\n4.0\n50\n90.0\n51\n270.0\n0\nENDSEC\n0\nEOF\n",
+    "ring_profile.dxf": "0\nSECTION\n2\nENTITIES\n0\nLWPOLYLINE\n8\n0\n90\n4\n70\n1\n10\n6.0\n20\n0.0\n10\n10.0\n20\n0.0\n10\n10.0\n20\n5.0\n10\n6.0\n20\n5.0\n0\nENDSEC\n0\nEOF\n"
+  },
+  "expected_min": [-4.0, -10.0, 0.0],
+  "expected_max": [46.0, 10.0, 5.0],
+  "expected_volume": 1882.4,
+  "volume_tol": 20.0,
+  "bbox_tol": 0.05,
+  "expected_euler": 2,
+  "expected_watertight": true
+}

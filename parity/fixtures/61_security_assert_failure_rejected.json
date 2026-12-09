@@ -1,0 +1,5 @@
+{
+  "scad": "assert(1 == 2, \"invalid dimension\");\ncube(5);\n",
+  "expected_error": "Assertion failed: invalid dimension",
+  "oracle_expect_error": true
+}

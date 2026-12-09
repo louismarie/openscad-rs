@@ -1,0 +1,11 @@
+{
+  "scad": "cylinder(h=10, r=5, $fn=10000000);\n",
+  "expected_min": [-5.0, -5.0, 0.0],
+  "expected_max": [5.0, 5.0, 10.0],
+  "expected_volume": 785.398,
+  "volume_tol": 0.5,
+  "bbox_tol": 0.01,
+  "expected_euler": 2,
+  "expected_watertight": true,
+  "skip_live_oracle": true
+}

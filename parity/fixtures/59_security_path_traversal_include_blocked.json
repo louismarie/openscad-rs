@@ -1,0 +1,5 @@
+{
+  "scad": "include </etc/passwd>\ncube(1);\n",
+  "expected_error": "path confinement violation",
+  "skip_live_oracle": true
+}

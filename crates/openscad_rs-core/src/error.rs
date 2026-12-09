@@ -28,6 +28,9 @@ pub enum ScadError {
 
     #[error("export/import error: {0}")]
     ExportError(String),
+
+    #[error("path confinement violation: {0}")]
+    PathViolation(String),
 }
 
 pub type ScadResult<T> = Result<T, ScadError>;

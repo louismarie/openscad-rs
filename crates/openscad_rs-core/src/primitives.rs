@@ -2,7 +2,13 @@ use crate::error::{ScadError, ScadResult};
 use crate::extrude::triangulate_polygon_2d;
 use crate::math::{Mat4, Vec2, Vec3};
 use crate::mesh::TriangleMesh;
+use std::collections::{BTreeMap, VecDeque};
 use std::f64::consts::PI;
+
+/// Safety upper bound on `$fn` / `$fa` / `$fs` fragment counts to prevent OOM DoS.
+pub const MAX_FRAGMENTS: usize = 512;
+/// Safety upper bound on UV sphere longitudinal segments (`O(n^2)` triangles).
+pub const MAX_SPHERE_FRAGMENTS: usize = 256;
 
 /// A 2D polygon consisting of one outer CCW ring and zero or more CW hole rings.
 #[derive(Debug, Clone, PartialEq)]
@@ -109,7 +115,6 @@ pub fn ring_signed_area(ring: &[Vec2]) -> f64 {
 
 /// Compute OpenSCAD-compatible fragment count from radius and `$fn`, `$fa`, `$fs`.
 pub fn fragments_for_radius(r: f64, fn_val: f64, fa: f64, fs: f64) -> usize {
-    const MAX_FRAGMENTS: usize = 2048;
     if !r.is_finite() || r <= 1e-9 {
         return 3;
     }
@@ -172,7 +177,7 @@ pub fn make_sphere(r: f64, segments: usize) -> TriangleMesh {
     if !r.is_finite() || r <= 0.0 {
         return TriangleMesh::empty();
     }
-    let seg = segments.clamp(3, 2048);
+    let seg = segments.clamp(3, MAX_SPHERE_FRAGMENTS);
     let rings = (seg / 2).max(2);
 
     let mut vertices = Vec::with_capacity(2 + (rings - 1) * seg);
@@ -241,7 +246,7 @@ pub fn make_cylinder_full(h: f64, r1: f64, r2: f64, center: bool, segments: usiz
         return TriangleMesh::empty();
     }
 
-    let seg = segments.clamp(3, 2048);
+    let seg = segments.clamp(3, MAX_FRAGMENTS);
     let z0 = if center { -h / 2.0 } else { 0.0 };
     let z1 = z0 + h;
 
@@ -328,18 +333,17 @@ pub fn make_cylinder(r: f64, h: f64, segments: usize) -> TriangleMesh {
 
 /// Construct a polyhedron from vertices and polygonal faces (`polyhedron`).
 ///
-/// Automatically triangulates n-gon faces and orients closed shells to outward CCW normals.
+/// Automatically triangulates arbitrary N-gon & concave faces via robust 2D ear-clipping
+/// on each face's Newell projection plane, repairs inconsistent face winding across shared
+/// manifold edges per connected component, and orients closed shells outward (`signed_volume > 0`).
 pub fn make_polyhedron(points: Vec<Vec3>, faces: &[Vec<usize>]) -> ScadResult<TriangleMesh> {
     if points.is_empty() || faces.is_empty() {
         return Ok(TriangleMesh::empty());
     }
 
     let mut triangles = Vec::new();
-    for face in faces {
-        if face.len() < 3 {
-            continue;
-        }
-        for &idx in face {
+    for raw_face in faces {
+        for &idx in raw_face {
             if idx >= points.len() {
                 return Err(ScadError::GeometryError(format!(
                     "polyhedron face index {idx} out of bounds (points len {})",
@@ -347,6 +351,20 @@ pub fn make_polyhedron(points: Vec<Vec3>, faces: &[Vec<usize>]) -> ScadResult<Tr
                 )));
             }
         }
+        // Clean consecutive duplicate indices and wrap-around closing duplicates.
+        let mut face: Vec<usize> = Vec::with_capacity(raw_face.len());
+        for &idx in raw_face {
+            if face.last().copied() != Some(idx) {
+                face.push(idx);
+            }
+        }
+        while face.len() > 1 && face.first() == face.last() {
+            face.pop();
+        }
+        if face.len() < 3 {
+            continue;
+        }
+
         if face.len() == 3 {
             if let (Some(&i0), Some(&i1), Some(&i2)) = (face.first(), face.get(1), face.get(2)) {
                 if i0 != i1 && i1 != i2 && i2 != i0 {
@@ -354,7 +372,7 @@ pub fn make_polyhedron(points: Vec<Vec3>, faces: &[Vec<usize>]) -> ScadResult<Tr
                 }
             }
         } else {
-            // Compute Newell normal of the face to project to 2D for ear-clipping
+            // Compute Newell normal of the face to project to 2D for robust ear-clipping.
             let mut normal = Vec3::ZERO;
             let n = face.len();
             for i in 0..n {
@@ -366,7 +384,19 @@ pub fn make_polyhedron(points: Vec<Vec3>, faces: &[Vec<usize>]) -> ScadResult<Tr
                     }
                 }
             }
-            if let Some(unit_n) = normal.normalize() {
+            // Fallback normal from first non-collinear triple if Newell cancels out.
+            let unit_n_opt = normal.normalize().or_else(|| {
+                let p0 = *points.get(*face.first()?)?;
+                for i in 1..(n.saturating_sub(1)) {
+                    let p1 = *points.get(*face.get(i)?)?;
+                    let p2 = *points.get(*face.get(i + 1)?)?;
+                    if let Some(un) = (p1 - p0).cross(p2 - p0).normalize() {
+                        return Some(un);
+                    }
+                }
+                None
+            });
+            if let Some(unit_n) = unit_n_opt {
                 let ref_axis = if unit_n.0.abs() < 0.9 {
                     Vec3(1.0, 0.0, 0.0)
                 } else {
@@ -376,7 +406,7 @@ pub fn make_polyhedron(points: Vec<Vec3>, faces: &[Vec<usize>]) -> ScadResult<Tr
                     let v_axis = unit_n.cross(u_axis);
                     let mut pts_2d = Vec::with_capacity(n);
                     let mut valid = true;
-                    for &idx in face {
+                    for &idx in &face {
                         if let Some(&p) = points.get(idx) {
                             pts_2d.push(Vec2(p.dot(u_axis), p.dot(v_axis)));
                         } else {
@@ -390,7 +420,9 @@ pub fn make_polyhedron(points: Vec<Vec3>, faces: &[Vec<usize>]) -> ScadResult<Tr
                             if let (Some(&ia), Some(&ib), Some(&ic)) =
                                 (face.get(a), face.get(b), face.get(c))
                             {
-                                triangles.push([ia, ib, ic]);
+                                if ia != ib && ib != ic && ic != ia {
+                                    triangles.push([ia, ib, ic]);
+                                }
                             }
                         }
                     }
@@ -399,16 +431,114 @@ pub fn make_polyhedron(points: Vec<Vec3>, faces: &[Vec<usize>]) -> ScadResult<Tr
         }
     }
 
-    let mut mesh = TriangleMesh {
+    orient_polyhedron_components(&points, &mut triangles);
+
+    Ok(TriangleMesh {
         vertices: points,
         triangles,
         triangle_colors: Vec::new(),
-    };
-    // OpenSCAD polyhedron faces are specified CW viewed from outside; orient closed mesh outward.
-    if mesh.signed_volume() < 0.0 {
-        mesh.invert();
+    })
+}
+
+/// Propagate consistent face winding across shared manifold edges within each connected
+/// component and orient every closed shell outward (`signed_volume >= 0`).
+fn orient_polyhedron_components(points: &[Vec3], triangles: &mut [[usize; 3]]) {
+    let tri_count = triangles.len();
+    if tri_count == 0 {
+        return;
     }
-    Ok(mesh)
+
+    // Map each undirected edge `(min, max)` to incident `(tri_idx, forward_dir)` pairs.
+    // `forward_dir == true` means triangle traverses `(min -> max)`, `false` means `(max -> min)`.
+    let mut edge_map: BTreeMap<(usize, usize), Vec<(usize, bool)>> = BTreeMap::new();
+    for (ti, &[i0, i1, i2]) in triangles.iter().enumerate() {
+        for (u, v) in [(i0, i1), (i1, i2), (i2, i0)] {
+            if u < v {
+                edge_map.entry((u, v)).or_default().push((ti, true));
+            } else {
+                edge_map.entry((v, u)).or_default().push((ti, false));
+            }
+        }
+    }
+
+    // Build manifold adjacency: two triangles sharing an edge with exactly 2 incident faces.
+    // `same_dir == true` means one must flip relative to the other to become consistently wound.
+    let mut adj: Vec<Vec<(usize, bool)>> = vec![Vec::new(); tri_count];
+    for inc in edge_map.values() {
+        if inc.len() == 2 {
+            if let (Some(&(t0, d0)), Some(&(t1, d1))) = (inc.first(), inc.get(1)) {
+                if t0 != t1 {
+                    let must_flip = d0 == d1;
+                    if let Some(list) = adj.get_mut(t0) {
+                        list.push((t1, must_flip));
+                    }
+                    if let Some(list) = adj.get_mut(t1) {
+                        list.push((t0, must_flip));
+                    }
+                }
+            }
+        }
+    }
+
+    let mut visited = vec![false; tri_count];
+    let mut flipped = vec![false; tri_count];
+
+    for seed in 0..tri_count {
+        if visited.get(seed).copied().unwrap_or(true) {
+            continue;
+        }
+        let mut comp = Vec::new();
+        let mut queue = VecDeque::new();
+        if let Some(v) = visited.get_mut(seed) {
+            *v = true;
+        }
+        queue.push_back(seed);
+
+        while let Some(cur) = queue.pop_front() {
+            comp.push(cur);
+            let cur_flip = flipped.get(cur).copied().unwrap_or(false);
+            if let Some(neighbors) = adj.get(cur) {
+                for &(nb, must_flip) in neighbors {
+                    if !visited.get(nb).copied().unwrap_or(true) {
+                        if let Some(v) = visited.get_mut(nb) {
+                            *v = true;
+                        }
+                        if let Some(f) = flipped.get_mut(nb) {
+                            *f = cur_flip ^ must_flip;
+                        }
+                        queue.push_back(nb);
+                    }
+                }
+            }
+        }
+
+        for &ti in &comp {
+            if flipped.get(ti).copied().unwrap_or(false) {
+                if let Some(tri) = triangles.get_mut(ti) {
+                    tri.swap(1, 2);
+                }
+            }
+        }
+
+        // Compute component signed volume and invert if negative (OpenSCAD faces are CW from outside).
+        let mut vol6 = 0.0;
+        for &ti in &comp {
+            if let Some(&[i0, i1, i2]) = triangles.get(ti) {
+                if let (Some(&a), Some(&b), Some(&c)) =
+                    (points.get(i0), points.get(i1), points.get(i2))
+                {
+                    vol6 += a.dot(b.cross(c));
+                }
+            }
+        }
+        if vol6 < 0.0 {
+            for &ti in &comp {
+                if let Some(tri) = triangles.get_mut(ti) {
+                    tri.swap(1, 2);
+                }
+            }
+        }
+    }
 }
 
 /// Construct a 2D rectangle (`square`).
@@ -439,7 +569,7 @@ pub fn make_circle(r: f64, segments: usize) -> Geometry2D {
     if !r.is_finite() || r <= 0.0 {
         return Geometry2D::empty();
     }
-    let seg = segments.clamp(3, 2048);
+    let seg = segments.clamp(3, MAX_FRAGMENTS);
     let mut outer = Vec::with_capacity(seg);
     for i in 0..seg {
         let a = 2.0 * PI * (i as f64) / (seg as f64);

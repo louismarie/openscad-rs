@@ -1,0 +1,13 @@
+{
+  "scad": "linear_extrude(height=4) import(\"shapes.svg\", $fn=24);\n",
+  "files": {
+    "shapes.svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"40mm\" height=\"20mm\" viewBox=\"0 0 40 20\">\n  <rect x=\"2\" y=\"2\" width=\"16\" height=\"16\"/>\n  <circle cx=\"10\" cy=\"10\" r=\"3\"/>\n  <ellipse cx=\"29\" cy=\"6\" rx=\"6\" ry=\"4\"/>\n  <polygon points=\"22,12 36,12 29,19\"/>\n</svg>\n"
+  },
+  "expected_min": [2.0, 1.0, 0.0],
+  "expected_max": [36.0, 18.0, 4.0],
+  "expected_volume": 1520.35,
+  "volume_tol": 10.0,
+  "bbox_tol": 0.1,
+  "expected_euler": 6,
+  "expected_watertight": true
+}

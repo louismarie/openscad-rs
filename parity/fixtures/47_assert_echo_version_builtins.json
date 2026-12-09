@@ -1,0 +1,11 @@
+{
+  "scad": "ver = version();\nvnum = version_num();\nassert(is_list(ver) && len(ver) == 3 && ver[0] >= 2021, \"version list\");\nassert(is_num(vnum) && vnum >= 20210100, \"version_num\");\nfn_double = function(x) x * 2;\nassert(is_function(fn_double) && !is_function(42), \"is_function\");\nassert(is_undef(undef) && is_bool(true) && is_string(\"cad\") && is_list([1]), \"type preds\");\nassert(chr(ord(\"C\"), ord(\"A\"), ord(\"D\")) == \"CAD\", \"chr/ord\");\nfound = search(\"a\", \"abracadabra\", 0)[0];\nassert(len(found) == 5 && found[4] == 10, \"search\");\nw = fn_double(6);\necho(\"ver\", v=ver[0], w=w, hits=len(found));\ncube([w, 8, 6]);\n",
+  "expected_echoes": [
+    "ECHO: \"ver\", v = 2021, w = 12, hits = 5"
+  ],
+  "expected_min": [0.0, 0.0, 0.0],
+  "expected_max": [12.0, 8.0, 6.0],
+  "expected_volume": 576.0,
+  "expected_euler": 2,
+  "expected_watertight": true
+}

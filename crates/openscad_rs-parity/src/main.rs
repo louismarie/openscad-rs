@@ -79,6 +79,12 @@ struct Fixture {
     expected_min_triangles: Option<usize>,
     #[serde(default)]
     verify_3mf: Option<bool>,
+    #[serde(default)]
+    expected_error: Option<String>,
+    #[serde(default)]
+    skip_live_oracle: Option<bool>,
+    #[serde(default)]
+    oracle_expect_error: Option<bool>,
 }
 
 #[derive(Debug, Clone)]
@@ -104,6 +110,7 @@ struct OracleCaseOutput {
     svg_text: Option<String>,
     elapsed_us: u128,
     timed_out: bool,
+    failed: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -235,7 +242,11 @@ fn run_live_oracle_batch(
     match backend {
         OracleBackend::HostCli(_) => {
             for (id, fixture) in loaded {
+                if fixture.skip_live_oracle.unwrap_or(false) {
+                    continue;
+                }
                 let is_2d = fixture.mode.as_deref() == Some("2d");
+                let expect_err = fixture.oracle_expect_error.unwrap_or(false);
                 let ext = if is_2d { "svg" } else { "stl" };
                 let scad_path = tmp_dir.join(id).join("main.scad");
                 let out_path = tmp_dir.join(format!("{id}.{ext}"));
@@ -250,6 +261,19 @@ fn run_live_oracle_batch(
                 let t0 = Instant::now();
                 let out = cmd.output()?;
                 let elapsed_us = t0.elapsed().as_micros();
+                if expect_err {
+                    results.insert(
+                        id.clone(),
+                        OracleCaseOutput {
+                            metrics: None,
+                            svg_text: None,
+                            elapsed_us,
+                            timed_out: false,
+                            failed: !out.status.success(),
+                        },
+                    );
+                    continue;
+                }
                 if !out.status.success() {
                     let _ = fs::remove_dir_all(&tmp_dir);
                     return Err(format!(
@@ -264,6 +288,7 @@ fn run_live_oracle_batch(
                         svg_text: Some(fs::read_to_string(&out_path)?),
                         elapsed_us,
                         timed_out: false,
+                        failed: false,
                     }
                 } else {
                     let stl = fs::read(&out_path)?;
@@ -273,6 +298,7 @@ fn run_live_oracle_batch(
                         svg_text: None,
                         elapsed_us,
                         timed_out: false,
+                        failed: false,
                     }
                 };
                 results.insert(id.clone(), entry);
@@ -285,6 +311,9 @@ fn run_live_oracle_batch(
             // are cleanly recorded as timeouts rather than hanging the suite.
             let mut script = String::from("set +e\n");
             for (id, fixture) in loaded {
+                if fixture.skip_live_oracle.unwrap_or(false) {
+                    continue;
+                }
                 let is_2d = fixture.mode.as_deref() == Some("2d");
                 let ext = if is_2d { "svg" } else { "stl" };
                 let mut define_flags = String::new();
@@ -327,7 +356,11 @@ fn run_live_oracle_batch(
             }
 
             for (id, fixture) in loaded {
+                if fixture.skip_live_oracle.unwrap_or(false) {
+                    continue;
+                }
                 let is_2d = fixture.mode.as_deref() == Some("2d");
+                let expect_err = fixture.oracle_expect_error.unwrap_or(false);
                 let ext = if is_2d { "svg" } else { "stl" };
                 let out_path = tmp_dir.join(format!("{id}.{ext}"));
                 let time_path = tmp_dir.join(format!("{id}.time_us"));
@@ -335,6 +368,19 @@ fn run_live_oracle_batch(
                 let elapsed_us: u128 = fs::read_to_string(&time_path)?.trim().parse().unwrap_or(0);
                 let rc: i32 = fs::read_to_string(&rc_path)?.trim().parse().unwrap_or(1);
 
+                if expect_err {
+                    results.insert(
+                        id.clone(),
+                        OracleCaseOutput {
+                            metrics: None,
+                            svg_text: None,
+                            elapsed_us,
+                            timed_out: false,
+                            failed: rc != 0,
+                        },
+                    );
+                    continue;
+                }
                 if rc == 124 {
                     results.insert(
                         id.clone(),
@@ -343,6 +389,7 @@ fn run_live_oracle_batch(
                             svg_text: None,
                             elapsed_us,
                             timed_out: true,
+                            failed: false,
                         },
                     );
                     continue;
@@ -362,6 +409,7 @@ fn run_live_oracle_batch(
                         svg_text: Some(fs::read_to_string(&out_path)?),
                         elapsed_us,
                         timed_out: false,
+                        failed: false,
                     }
                 } else {
                     let stl = fs::read(&out_path)?;
@@ -371,6 +419,7 @@ fn run_live_oracle_batch(
                         svg_text: None,
                         elapsed_us,
                         timed_out: false,
+                        failed: false,
                     }
                 };
                 results.insert(id.clone(), entry);
@@ -413,8 +462,67 @@ fn eval_fixture(
     };
 
     let t0 = Instant::now();
-    let compiled = compile_scad_full(&fixture.scad, &opts)?;
+    let compile_res = compile_scad_full(&fixture.scad, &opts);
     *rust_elapsed_us = t0.elapsed().as_micros();
+
+    // Adversarial / error-rejection fixture mode
+    if let Some(ref exp_err) = fixture.expected_error {
+        let mut reasons = Vec::new();
+        let err_msg = match compile_res {
+            Ok(_) => {
+                reasons.push("expected_error_but_succeeded");
+                "unexpectedly succeeded".to_string()
+            }
+            Err(e) => {
+                let s = e.to_string();
+                if !s.contains(exp_err.as_str()) {
+                    reasons.push("error_message_mismatch");
+                }
+                s
+            }
+        };
+
+        let mut oracle_note = String::new();
+        let mut oracle_elapsed = None;
+        let mut speedup = None;
+        if let Some(oo) = oracle_out {
+            oracle_elapsed = Some(oo.elapsed_us);
+            let sp = (oo.elapsed_us as f64) / ((*rust_elapsed_us).max(1) as f64);
+            speedup = Some((sp * 100.0).round() / 100.0);
+            if fixture.oracle_expect_error.unwrap_or(false) && !oo.failed {
+                reasons.push("live_oracle_did_not_fail");
+            }
+            oracle_note = format!(
+                " oracle_err={} ({:.1}ms vs {:.2}ms, {:.1}x)",
+                oo.failed,
+                (oo.elapsed_us as f64) / 1000.0,
+                (*rust_elapsed_us as f64) / 1000.0,
+                sp
+            );
+        }
+
+        let ok = reasons.is_empty();
+        let fail_suffix = if ok {
+            String::new()
+        } else {
+            format!(" MISMATCH[{}]", reasons.join(","))
+        };
+        return Ok(EvalOutcome {
+            ok,
+            triangles: 0,
+            volume: 0.0,
+            surface_area: 0.0,
+            watertight: true,
+            euler: 0,
+            oracle_elapsed_us: oracle_elapsed,
+            oracle_volume: None,
+            oracle_surface_area: None,
+            speedup,
+            detail: format!("rejected=\"{err_msg}\"{oracle_note}{fail_suffix}"),
+        });
+    }
+
+    let compiled = compile_res?;
 
     let is_2d = fixture.mode.as_deref() == Some("2d");
     let mut reasons = Vec::new();

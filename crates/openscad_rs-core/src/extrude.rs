@@ -168,6 +168,12 @@ fn point_in_triangle_2d(p: Vec2, a: Vec2, b: Vec2, c: Vec2) -> bool {
 }
 
 fn ear_clip(pts: &[Vec2], mut poly: Vec<usize>) -> Vec<[usize; 3]> {
+    // Strip consecutive duplicate vertex indices before ear clipping.
+    poly.dedup();
+    while poly.len() > 1 && poly.first() == poly.last() {
+        poly.pop();
+    }
+
     let mut tris = Vec::new();
     let max_iters = poly.len().saturating_mul(poly.len()).max(16);
     let mut iter = 0usize;
@@ -175,7 +181,7 @@ fn ear_clip(pts: &[Vec2], mut poly: Vec<usize>) -> Vec<[usize; 3]> {
     while poly.len() > 3 && iter < max_iters {
         iter += 1;
         let n = poly.len();
-        let mut clipped = false;
+        let mut best_ear: Option<(usize, [usize; 3], f64)> = None;
 
         for i in 0..n {
             let prev = (i + n - 1) % n;
@@ -184,10 +190,14 @@ fn ear_clip(pts: &[Vec2], mut poly: Vec<usize>) -> Vec<[usize; 3]> {
             else {
                 continue;
             };
+            if ia == ib || ib == ic || ic == ia {
+                continue;
+            }
             let (Some(&a), Some(&b), Some(&c)) = (pts.get(ia), pts.get(ib), pts.get(ic)) else {
                 continue;
             };
-            if orient2d(a, b, c) <= 1e-11 {
+            let area2 = orient2d(a, b, c);
+            if area2 <= 1e-11 {
                 continue;
             }
             let mut contains_any = false;
@@ -203,14 +213,26 @@ fn ear_clip(pts: &[Vec2], mut poly: Vec<usize>) -> Vec<[usize; 3]> {
                 }
             }
             if !contains_any {
-                tris.push([ia, ib, ic]);
-                poly.remove(i);
-                clipped = true;
-                break;
+                // Quality metric: area2 / perimeter_sq favors well-shaped, non-sliver ears.
+                let l0 = (b.0 - a.0).hypot(b.1 - a.1);
+                let l1 = (c.0 - b.0).hypot(c.1 - b.1);
+                let l2 = (a.0 - c.0).hypot(a.1 - c.1);
+                let perim_sq = (l0 + l1 + l2).powi(2).max(1e-24);
+                let quality = area2 / perim_sq;
+                let better = match best_ear {
+                    None => true,
+                    Some((_, _, best_q)) => quality > best_q,
+                };
+                if better {
+                    best_ear = Some((i, [ia, ib, ic], quality));
+                }
             }
         }
 
-        if !clipped {
+        if let Some((ear_pos, tri, _)) = best_ear {
+            tris.push(tri);
+            poly.remove(ear_pos);
+        } else {
             // Degenerate / collinear fallback: remove smallest-angle convex/collinear vertex.
             let mut removed = false;
             for i in 0..n {
@@ -222,7 +244,7 @@ fn ear_clip(pts: &[Vec2], mut poly: Vec<usize>) -> Vec<[usize; 3]> {
                     if let (Some(&a), Some(&b), Some(&c)) = (pts.get(ia), pts.get(ib), pts.get(ic))
                     {
                         if orient2d(a, b, c) >= -1e-11 {
-                            if orient2d(a, b, c) > 1e-12 {
+                            if orient2d(a, b, c) > 1e-12 && ia != ib && ib != ic && ic != ia {
                                 tris.push([ia, ib, ic]);
                             }
                             poly.remove(i);
@@ -454,7 +476,7 @@ pub fn rotate_extrude(
     } else {
         ((full_seg as f64) * clamped_angle.abs() / 360.0)
             .ceil()
-            .clamp(1.0, 2048.0) as usize
+            .clamp(1.0, 512.0) as usize
     };
 
     let mut parts = Vec::with_capacity(geom.polygons.len());

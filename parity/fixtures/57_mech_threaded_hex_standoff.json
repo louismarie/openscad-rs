@@ -1,0 +1,10 @@
+{
+  "scad": "hex_r = 6;\nbody_h = 18;\ncollar_r = 4.5;\ncollar_h = 4;\nbore_r = 2.2;\n\ndifference() {\n    union() {\n        cylinder(h=body_h, r=hex_r, $fn=6);\n        translate([0, 0, body_h]) cylinder(h=collar_h, r1=collar_r, r2=collar_r - 0.6, $fn=24);\n        cylinder(h=2, r1=hex_r + 1.2, r2=hex_r, $fn=6);\n    }\n    translate([0, 0, -1]) cylinder(h=body_h + collar_h + 2, r=bore_r, $fn=24);\n}\n",
+  "expected_min": [-7.2, -6.2354, 0.0],
+  "expected_max": [7.2, 6.2354, 22.0],
+  "expected_volume": 1626.0,
+  "volume_tol": 40.0,
+  "bbox_tol": 0.1,
+  "expected_euler": 0,
+  "expected_watertight": true
+}

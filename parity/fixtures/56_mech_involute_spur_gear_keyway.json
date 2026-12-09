@@ -1,0 +1,10 @@
+{
+  "scad": "teeth = 16;\nmod = 2.0;\nr_pitch = teeth * mod / 2;\nr_root = r_pitch - 1.25 * mod;\nr_tip = r_pitch + 1.0 * mod;\nstep = 360 / teeth;\n\ngear_pts = [\n    for (i = [0 : teeth - 1])\n        let(\n            a0 = i * step,\n            a1 = a0 + step * 0.22,\n            a2 = a0 + step * 0.34,\n            a3 = a0 + step * 0.66,\n            a4 = a0 + step * 0.78\n        )\n        each [\n            [r_root * cos(a0), r_root * sin(a0)],\n            [r_root * cos(a1), r_root * sin(a1)],\n            [r_tip  * cos(a2), r_tip  * sin(a2)],\n            [r_tip  * cos(a3), r_tip  * sin(a3)],\n            [r_root * cos(a4), r_root * sin(a4)]\n        ]\n];\n\ndifference() {\n    union() {\n        linear_extrude(height=6) polygon(points=gear_pts);\n        translate([0, 0, 6]) cylinder(h=4, r=8, $fn=32);\n    }\n    translate([0, 0, -1]) cylinder(h=12, r=4, $fn=24);\n    translate([3, -1.2, -1]) cube([2.5, 2.4, 12]);\n}\n",
+  "expected_min": [-18.0, -18.0, 0.0],
+  "expected_max": [18.0, 18.0, 10.0],
+  "expected_volume": 4821.933,
+  "volume_tol": 5.0,
+  "bbox_tol": 0.2,
+  "expected_euler": 0,
+  "expected_watertight": true
+}

@@ -1,0 +1,13 @@
+{
+  "scad": "linear_extrude(height=6) import(\"plate.dxf\", $fn=24);\n",
+  "files": {
+    "plate.dxf": "0\nSECTION\n2\nENTITIES\n0\nLWPOLYLINE\n8\n0\n90\n4\n70\n1\n10\n0.0\n20\n0.0\n10\n40.0\n20\n0.0\n10\n40.0\n20\n24.0\n10\n0.0\n20\n24.0\n0\nCIRCLE\n8\n0\n10\n20.0\n20\n12.0\n40\n5.0\n0\nCIRCLE\n8\n0\n10\n5.0\n20\n5.0\n40\n2.0\n0\nCIRCLE\n8\n0\n10\n35.0\n20\n5.0\n40\n2.0\n0\nCIRCLE\n8\n0\n10\n35.0\n20\n19.0\n40\n2.0\n0\nCIRCLE\n8\n0\n10\n5.0\n20\n19.0\n40\n2.0\n0\nENDSEC\n0\nEOF\n"
+  },
+  "expected_min": [0.0, 0.0, 0.0],
+  "expected_max": [40.0, 24.0, 6.0],
+  "expected_volume": 4996.45,
+  "volume_tol": 15.0,
+  "bbox_tol": 0.05,
+  "expected_euler": -8,
+  "expected_watertight": true
+}
