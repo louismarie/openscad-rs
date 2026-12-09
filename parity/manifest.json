@@ -177,6 +177,61 @@
       "id": "35_parametric_enclosure",
       "description": "parametric rounded electronics enclosure (offset + linear_extrude + CSG cavity)",
       "fixture": "fixtures/35_parametric_enclosure.json"
+    },
+    {
+      "id": "36_minkowski_rounded_box",
+      "description": "3D minkowski() sum of cube and cylinder producing a filleted rounded box",
+      "fixture": "fixtures/36_minkowski_rounded_box.json"
+    },
+    {
+      "id": "37_minkowski_sphere_bevel",
+      "description": "3D minkowski() sum of centered cube and sphere producing a 3D beveled box",
+      "fixture": "fixtures/37_minkowski_sphere_bevel.json"
+    },
+    {
+      "id": "38_text_2d_and_extruded_3d",
+      "description": "3D linear_extrude of TrueType text(\"HO\") glyph outlines with outer + hole contours",
+      "fixture": "fixtures/38_text_2d_and_extruded_3d.json"
+    },
+    {
+      "id": "39_surface_heightmap_terrain",
+      "description": "surface(file=\"terrain.dat\", center=true) watertight 3D heightmap terrain solid",
+      "fixture": "fixtures/39_surface_heightmap_terrain.json"
+    },
+    {
+      "id": "40_children_indexing_and_dollar_children",
+      "description": "$children special variable, children(i) loop indexing, and children([1:2]) range",
+      "fixture": "fixtures/40_children_indexing_and_dollar_children.json"
+    },
+    {
+      "id": "41_mirror_winding_and_csg",
+      "description": "axis and diagonal mirror() with triangle winding flip composed with CSG difference/union",
+      "fixture": "fixtures/41_mirror_winding_and_csg.json"
+    },
+    {
+      "id": "42_type_predicates_and_rands_seed",
+      "description": "deterministic seeded rands() (MT19937), is_* type predicates, ord/chr, min/max, let listcomp",
+      "fixture": "fixtures/42_type_predicates_and_rands_seed.json"
+    },
+    {
+      "id": "43_complex_electronics_enclosure_with_standoffs",
+      "description": "multi-color electronics enclosure with PCB standoffs, USB cutout, and 3MF material export",
+      "fixture": "fixtures/43_complex_electronics_enclosure_with_standoffs.json"
+    },
+    {
+      "id": "44_planetary_gear_assembly",
+      "description": "multi-color planetary gearset (sun + 3 planets + carrier ring) with 3MF material export",
+      "fixture": "fixtures/44_planetary_gear_assembly.json"
+    },
+    {
+      "id": "45_stress_2000_objects_parallel_grid",
+      "description": "2,000-object stepped parallel grid stress benchmark (24,000 triangles)",
+      "fixture": "fixtures/45_stress_2000_objects_parallel_grid.json"
+    },
+    {
+      "id": "46_text_2d_svg_signage",
+      "description": "2D TrueType text(\"CAD\") centered signage exported to SVG",
+      "fixture": "fixtures/46_text_2d_svg_signage.json"
     }
   ]
 }

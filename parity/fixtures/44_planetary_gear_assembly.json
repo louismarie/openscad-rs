@@ -1,0 +1,11 @@
+{
+  "scad": "module gear(teeth, r_in, r_out, h, bore) {\n    pts = [for (i = [0 : teeth - 1]) each [\n        [r_in * cos(i * 360 / teeth), r_in * sin(i * 360 / teeth)],\n        [r_out * cos((i + 0.25) * 360 / teeth), r_out * sin((i + 0.25) * 360 / teeth)],\n        [r_out * cos((i + 0.55) * 360 / teeth), r_out * sin((i + 0.55) * 360 / teeth)],\n        [r_in * cos((i + 0.8) * 360 / teeth), r_in * sin((i + 0.8) * 360 / teeth)]\n    ]];\n    difference() {\n        linear_extrude(height=h, center=true) polygon(points=pts);\n        cylinder(h=h + 4, r=bore, center=true, $fn=16);\n    }\n}\n\n// Sun gear at origin\ncolor(\"gold\") gear(10, 7, 9.5, 5, 2.5);\n\n// 3 Planet gears around orbit radius 16.5\nfor (k = [0 : 2]) {\n    rotate([0, 0, k * 120])\n        translate([16.5, 0, 0])\n            color(\"royalblue\") gear(8, 5, 7, 5, 1.8);\n}\n\n// Outer carrier ring\ncolor(\"slategray\")\ndifference() {\n    cylinder(h=5, r=28, center=true, $fn=32);\n    cylinder(h=9, r=24.5, center=true, $fn=32);\n}\n",
+  "verify_3mf": true,
+  "expected_min": [-28.0, -28.0, -2.5],
+  "expected_max": [28.0, 28.0, 2.5],
+  "expected_volume": 5460.187,
+  "volume_tol": 5.0,
+  "bbox_tol": 0.1,
+  "expected_euler": 0,
+  "expected_watertight": true
+}

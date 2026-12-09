@@ -1,0 +1,12 @@
+{
+  "scad": "module linear_rack(pitch = 10) {\n    echo(\"children_count\", $children);\n    for (i = [0 : $children - 1]) {\n        translate([i * pitch, 0, 0]) children(i);\n    }\n}\n\nmodule pair_picker() {\n    translate([0, 15, 0]) children([1:2]);\n}\n\nlinear_rack(10) {\n    cube([2, 2, 2]);\n    cube([3, 3, 3]);\n    cube([4, 4, 4]);\n}\n\npair_picker() {\n    cube([1, 1, 1]);\n    cube([2, 2, 2]);\n    translate([10, 0, 0]) cube([3, 3, 3]);\n}\n",
+  "expected_echoes": [
+    "ECHO: \"children_count\", 3"
+  ],
+  "expected_min": [0.0, 0.0, 0.0],
+  "expected_max": [24.0, 18.0, 4.0],
+  "expected_volume": 134.0,
+  "volume_tol": 0.1,
+  "expected_euler": 10,
+  "expected_watertight": true
+}

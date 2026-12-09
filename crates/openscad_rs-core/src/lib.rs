@@ -11,8 +11,11 @@ pub mod hull;
 pub mod lexer;
 pub mod math;
 pub mod mesh;
+pub mod minkowski;
 pub mod parser;
 pub mod primitives;
+pub mod surface;
+pub mod text;
 
 pub use csg::{
     csg_difference, csg_difference_many, csg_intersection, csg_intersection_many, csg_union,
@@ -35,10 +38,13 @@ pub use mesh::{
     analyze_mesh, compact_mesh, fix_t_junctions, merge_many_meshes, merge_meshes, weld_mesh,
     MeshMetrics, TriangleMesh,
 };
+pub use minkowski::{minkowski_2d, minkowski_3d, split_connected_components};
 pub use primitives::{
     fragments_for_radius, make_box, make_circle, make_cylinder, make_cylinder_full, make_polygon,
     make_polyhedron, make_sphere, make_square, Geometry2D, Polygon2D,
 };
+pub use surface::make_surface_from_dat;
+pub use text::{make_text_2d, TextParams};
 
 /// Translate all vertices of a mesh by `(dx, dy, dz)`.
 pub fn translate_mesh(mut mesh: TriangleMesh, dx: f64, dy: f64, dz: f64) -> TriangleMesh {
@@ -847,6 +853,374 @@ mod tests {
         assert_close(mr.bbox_max[1] - mr.bbox_min[1], 40.0, 1e-6);
         assert_close(mr.bbox_max[2] - mr.bbox_min[2], 8.0, 1e-6);
         assert_close(mr.signed_volume, 6400.0, 1e-3);
+    }
+
+    #[test]
+    fn test_36_text_ttf_2d_and_3d_extrusion() {
+        // Basic 3D extruded "HI" matching upstream OpenSCAD DejaVu Sans metrics
+        let m_hi = analyze_mesh(
+            &compile_scad(
+                r#"linear_extrude(height=2) text("HI", size=10, font="DejaVu Sans", halign="left", valign="baseline", $fn=16);"#,
+            )
+            .unwrap(),
+        );
+        assert!(m_hi.is_watertight);
+        assert_eq!(m_hi.euler_characteristic, 4); // two disjoint genus-0 letters
+        assert_close(m_hi.bbox_min[0], 1.363, 0.05);
+        assert_close(m_hi.bbox_max[0], 12.9318, 0.05);
+        assert_close(m_hi.bbox_min[1], 0.0, 0.05);
+        assert_close(m_hi.bbox_max[1], 10.1248, 0.05);
+        assert_close(m_hi.signed_volume, 94.68, 1.0);
+
+        // Letter "O" with inner hole => genus 1 (chi = 0)
+        let m_o = analyze_mesh(
+            &compile_scad(
+                r#"linear_extrude(height=2) text("O", size=10, font="DejaVu Sans", $fn=16);"#,
+            )
+            .unwrap(),
+        );
+        assert!(m_o.is_watertight);
+        assert_eq!(m_o.euler_characteristic, 0);
+        assert_close(m_o.signed_volume, 71.49, 1.5);
+
+        // Letter "B" with two inner holes => genus 2 (chi = -2)
+        let m_b = analyze_mesh(
+            &compile_scad(
+                r#"linear_extrude(height=2) text("B", size=10, font="DejaVu Sans", $fn=16);"#,
+            )
+            .unwrap(),
+        );
+        assert!(m_b.is_watertight);
+        assert_eq!(m_b.euler_characteristic, -2);
+        assert!(m_b.signed_volume > 50.0);
+
+        // Center alignment, right/top alignment, spacing, and directions (rtl / ttb / btt)
+        let m_ctr = analyze_mesh(
+            &compile_scad(
+                r#"linear_extrude(height=2) text("HI", size=10, font="DejaVu Sans", halign="center", valign="center", $fn=16);"#,
+            )
+            .unwrap(),
+        );
+        assert!(m_ctr.is_watertight);
+        assert!(m_ctr.bbox_min[0] < -4.0 && m_ctr.bbox_max[0] > 4.0);
+        assert!(m_ctr.bbox_min[1] < -4.0 && m_ctr.bbox_max[1] > 4.0);
+
+        let m_sp = analyze_mesh(
+            &compile_scad(
+                r#"linear_extrude(height=2) text("HI", size=10, font="DejaVu Sans", spacing=1.5, $fn=16);"#,
+            )
+            .unwrap(),
+        );
+        assert!(m_sp.is_watertight);
+        assert!(m_sp.bbox_max[0] > m_hi.bbox_max[0] + 4.0);
+
+        let m_ttb = analyze_mesh(
+            &compile_scad(
+                r#"linear_extrude(height=2) text("HI", size=10, font="DejaVu Sans", direction="ttb", $fn=16);"#,
+            )
+            .unwrap(),
+        );
+        assert!(m_ttb.is_watertight);
+        assert!(m_ttb.bbox_max[1] - m_ttb.bbox_min[1] > 20.0);
+
+        let out_2d = compile_scad_full(
+            r#"text("RS", size=10, font="DejaVu Sans", halign="right", valign="bottom", direction="rtl", $fn=12);"#,
+            &CompileOptions::default(),
+        )
+        .unwrap();
+        assert!(out_2d.geometry_2d.total_area() > 40.0);
+    }
+
+    #[test]
+    fn test_37_minkowski_3d_and_2d() {
+        // Rounded box: cube([20,10,4]) (+) cylinder(r=2, h=1, $fn=24)
+        let scad_cyl = r#"
+            minkowski() {
+                cube([20, 10, 4]);
+                cylinder(r=2, h=1, $fn=24);
+            }
+        "#;
+        let m1 = analyze_mesh(&compile_scad(scad_cyl).unwrap());
+        assert!(m1.is_watertight);
+        assert_eq!(m1.euler_characteristic, 2);
+        assert_close(m1.bbox_min[0], -2.0, 1e-4);
+        assert_close(m1.bbox_min[1], -2.0, 1e-4);
+        assert_close(m1.bbox_min[2], 0.0, 1e-4);
+        assert_close(m1.bbox_max[0], 22.0, 1e-4);
+        assert_close(m1.bbox_max[1], 12.0, 1e-4);
+        assert_close(m1.bbox_max[2], 5.0, 1e-4);
+        assert_close(m1.signed_volume, 1662.116, 1.0);
+
+        // Sphere-beveled box: cube([12,8,6], center=true) (+) sphere(r=2, $fn=16)
+        let scad_sph = r#"
+            minkowski() {
+                cube([12, 8, 6], center=true);
+                sphere(r=2, $fn=16);
+            }
+        "#;
+        let m2 = analyze_mesh(&compile_scad(scad_sph).unwrap());
+        assert!(m2.is_watertight);
+        assert_eq!(m2.euler_characteristic, 2);
+        assert_close(m2.bbox_min[0], -8.0, 1e-4);
+        assert_close(m2.bbox_min[1], -6.0, 1e-4);
+        assert_close(m2.bbox_min[2], -5.0, 1e-4);
+        assert_close(m2.bbox_max[0], 8.0, 1e-4);
+        assert_close(m2.bbox_max[1], 6.0, 1e-4);
+        assert_close(m2.bbox_max[2], 5.0, 1e-4);
+
+        // Non-convex union distributed over minkowski: (A U B) (+) C = (A (+) C) U (B (+) C)
+        let scad_l = r#"
+            minkowski() {
+                union() {
+                    cube([10, 4, 2]);
+                    cube([4, 10, 2]);
+                }
+                cube([2, 2, 2]);
+            }
+        "#;
+        let ml = analyze_mesh(&compile_scad(scad_l).unwrap());
+        assert!(ml.is_watertight);
+        assert_eq!(ml.euler_characteristic, 2);
+        // [0..12]x[0..6] U [0..6]x[0..12] = area (72 + 72 - 36) = 108, height 4 => vol 432
+        assert_close(ml.signed_volume, 432.0, 1e-2);
+
+        // 2D minkowski extruded
+        let scad_2d = r#"
+            linear_extrude(height=3)
+            minkowski() {
+                square([10, 6]);
+                circle(r=2, $fn=24);
+            }
+        "#;
+        let m2d = analyze_mesh(&compile_scad(scad_2d).unwrap());
+        assert!(m2d.is_watertight);
+        assert_eq!(m2d.euler_characteristic, 2);
+        let poly_circ = 24.0 * 0.5 * 4.0 * (2.0 * PI / 24.0).sin();
+        assert_close(m2d.signed_volume, (60.0 + 64.0 + poly_circ) * 3.0, 1.0);
+    }
+
+    #[test]
+    fn test_38_surface_heightmap_dat() {
+        let mut vfiles = BTreeMap::new();
+        vfiles.insert(
+            "terrain.dat".to_string(),
+            b"# comment\n1 2 3\n4 5 6\n".to_vec(),
+        );
+        vfiles.insert("neg.dat".to_string(), b"-2 0 1\n0 3 2\n".to_vec());
+        vfiles.insert("zero.dat".to_string(), b"0 1\n2 3\n".to_vec());
+        let opts = CompileOptions {
+            virtual_files: vfiles,
+            ..Default::default()
+        };
+
+        let out =
+            compile_scad_full(r#"surface(file="terrain.dat", center=false);"#, &opts).unwrap();
+        let m = analyze_mesh(&out.mesh);
+        assert!(m.is_watertight);
+        assert_eq!(m.euler_characteristic, 2);
+        assert_eq!(m.bbox_min, [0.0, 0.0, 0.0]);
+        assert_eq!(m.bbox_max, [2.0, 1.0, 6.0]);
+        assert_close(m.signed_volume, 7.0, 1e-6);
+
+        let out_c =
+            compile_scad_full(r#"surface(file="terrain.dat", center=true);"#, &opts).unwrap();
+        let mc = analyze_mesh(&out_c.mesh);
+        assert!(mc.is_watertight);
+        assert_eq!(mc.bbox_min, [-1.0, -0.5, 0.0]);
+        assert_eq!(mc.bbox_max, [1.0, 0.5, 6.0]);
+        assert_close(mc.signed_volume, 7.0, 1e-6);
+
+        let out_neg =
+            compile_scad_full(r#"surface(file="neg.dat", center=false);"#, &opts).unwrap();
+        let mn = analyze_mesh(&out_neg.mesh);
+        assert!(mn.is_watertight);
+        assert_eq!(mn.bbox_min, [0.0, 0.0, -3.0]);
+        assert_eq!(mn.bbox_max, [2.0, 1.0, 3.0]);
+        assert_close(mn.signed_volume, 7.75, 1e-6);
+
+        let out_z = compile_scad_full(r#"surface(file="zero.dat", center=false);"#, &opts).unwrap();
+        let mz = analyze_mesh(&out_z.mesh);
+        assert!(mz.is_watertight);
+        assert_eq!(mz.bbox_min, [0.0, 0.0, -1.0]);
+        assert_close(mz.signed_volume, 2.5, 1e-6);
+    }
+
+    #[test]
+    fn test_39_dollar_children_indexing_and_ranges() {
+        let scad = r#"
+            module rack(step = 10) {
+                echo("n=", $children);
+                for (i = [0 : $children - 1]) {
+                    translate([i * step, 0, 0]) children(i);
+                }
+            }
+            module subset_pair() {
+                translate([0, 20, 0]) children([1:2]);
+            }
+            rack(10) {
+                cube([2, 2, 2]);
+                cube([3, 3, 3]);
+                cube([4, 4, 4]);
+            }
+            subset_pair() {
+                cube([1, 1, 1]);
+                translate([0, 0, 0]) cube([2, 2, 2]);
+                translate([10, 0, 0]) cube([3, 3, 3]);
+            }
+        "#;
+        let out = compile_scad_full(scad, &CompileOptions::default()).unwrap();
+        assert_eq!(out.echoes, vec!["ECHO: \"n=\", 3".to_string()]);
+        let m = analyze_mesh(&out.mesh);
+        assert!(m.is_watertight);
+        // rack: 8 + 27 + 64 = 99; subset_pair(1..=2): 8 + 27 = 35 => total 134
+        assert_close(m.signed_volume, 134.0, 1e-5);
+    }
+
+    #[test]
+    fn test_40_rands_mt19937_type_predicates_and_let_listcomp() {
+        // Exact upstream OpenSCAD MT19937 parity for seed=42
+        let r = eval_scad_expr("", "rands(0, 10, 5, 42)").unwrap();
+        let vals: Vec<f64> = r
+            .as_vec()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_num().unwrap())
+            .collect();
+        let expected = [7.96543, 1.83435, 7.79691, 5.96850, 4.45833];
+        assert_eq!(vals.len(), expected.len());
+        for (a, b) in vals.iter().zip(expected.iter()) {
+            assert_close(*a, *b, 1e-4);
+        }
+
+        // Swapped min/max & zero count
+        assert_eq!(
+            eval_scad_expr("", "rands(0, 10, 0, 42)").unwrap(),
+            Value::Vector(Vec::new())
+        );
+        let r_swap = eval_scad_expr("", "rands(10, 0, 2, 42)").unwrap();
+        let svals: Vec<f64> = r_swap
+            .as_vec()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_num().unwrap())
+            .collect();
+        assert_close(svals[0], 7.96543, 1e-4);
+        assert_close(svals[1], 1.83435, 1e-4);
+
+        // Type predicates
+        assert_eq!(
+            eval_scad_expr(
+                "",
+                "[is_undef(undef), is_bool(true), is_num(3.5), is_string(\"ok\"), is_list([1,2])]"
+            )
+            .unwrap(),
+            Value::Vector(vec![Value::Bool(true); 5])
+        );
+        assert_eq!(
+            eval_scad_expr(
+                "",
+                "[is_undef(0), is_bool(1), is_num(\"1\"), is_string(1), is_list(\"a\")]"
+            )
+            .unwrap(),
+            Value::Vector(vec![Value::Bool(false); 5])
+        );
+
+        // Recursive list comprehension with `let`
+        let lc = eval_scad_expr(
+            "",
+            "[for (i = [1:4]) let(sq = i * i, cb = sq * i) if (sq > 2) cb]",
+        )
+        .unwrap();
+        assert_eq!(
+            lc,
+            Value::Vector(vec![
+                Value::Number(8.0),
+                Value::Number(27.0),
+                Value::Number(64.0),
+            ])
+        );
+    }
+
+    #[test]
+    fn test_41_3mf_color_material_preservation() {
+        let scad = r#"
+            color("red") cube([5, 5, 5]);
+            translate([10, 0, 0]) color([0, 0.5, 1, 0.5]) cube([5, 5, 5]);
+        "#;
+        let mesh = compile_scad(scad).unwrap();
+        assert!(mesh.has_colors());
+        let bytes = export_3mf(&mesh);
+        let entries = inspect_3mf_zip(&bytes).unwrap();
+        let xml = entries.get("3D/3dmodel.model").unwrap();
+        assert!(xml.contains("<basematerials id=\"1\">"));
+        assert!(xml.contains("displaycolor=\"#FF0000\""));
+        assert!(xml.contains("displaycolor=\"#0080FF80\""));
+        assert!(xml.contains("pid=\"1\" pindex=\"0\""));
+        assert!(xml.contains("pid=\"1\" pindex=\"1\""));
+        assert_eq!(xml.matches("<triangle ").count(), 24);
+    }
+
+    proptest! {
+        #[test]
+        fn prop_minkowski_box_cylinder_watertight_and_exact_bbox(
+            bx in 2.0f64..20.0,
+            by in 2.0f64..20.0,
+            bz in 1.0f64..10.0,
+            cr in 0.5f64..4.0,
+            ch in 0.5f64..4.0,
+        ) {
+            let scad = format!(
+                "minkowski() {{ cube([{bx}, {by}, {bz}]); cylinder(r={cr}, h={ch}, $fn=12); }}"
+            );
+            let mesh = compile_scad(&scad).unwrap();
+            let m = analyze_mesh(&mesh);
+            prop_assert!(m.is_watertight);
+            prop_assert_eq!(m.euler_characteristic, 2);
+            prop_assert!((m.bbox_min[0] - (-cr)).abs() < 1e-2);
+            prop_assert!((m.bbox_max[0] - (bx + cr)).abs() < 1e-2);
+            prop_assert!((m.bbox_max[2] - (bz + ch)).abs() < 1e-2);
+            prop_assert!(m.signed_volume > bx * by * bz);
+        }
+
+        #[test]
+        fn prop_surface_heightmap_watertight_and_exact_volume(
+            z00 in 1.0f64..10.0,
+            z10 in 1.0f64..10.0,
+            z01 in 1.0f64..10.0,
+            z11 in 1.0f64..10.0,
+        ) {
+            let dat = format!("{z00:.3} {z10:.3}\n{z01:.3} {z11:.3}\n");
+            let mesh = make_surface_from_dat(dat.as_bytes(), false, false).unwrap();
+            let m = analyze_mesh(&mesh);
+            prop_assert!(m.is_watertight);
+            prop_assert_eq!(m.euler_characteristic, 2);
+            let z00r = (z00 * 1000.0).round() / 1000.0;
+            let z10r = (z10 * 1000.0).round() / 1000.0;
+            let z01r = (z01 * 1000.0).round() / 1000.0;
+            let z11r = (z11 * 1000.0).round() / 1000.0;
+            let expected_vol = 0.25 * (z00r + z10r + z01r + z11r);
+            prop_assert!((m.signed_volume - expected_vol).abs() < 1e-3);
+        }
+
+        #[test]
+        fn prop_rands_deterministic_and_bounded(
+            lo in -100.0f64..100.0,
+            span in 0.0f64..100.0,
+            count in 0usize..32,
+            seed in 0u32..10000,
+        ) {
+            let hi = lo + span;
+            let expr = format!("rands({lo}, {hi}, {count}, {seed})");
+            let v1 = eval_scad_expr("", &expr).unwrap();
+            let v2 = eval_scad_expr("", &expr).unwrap();
+            prop_assert_eq!(&v1, &v2);
+            let list = v1.as_vec().unwrap();
+            prop_assert_eq!(list.len(), count);
+            for item in list {
+                let n = item.as_num().unwrap();
+                prop_assert!(n >= lo - 1e-9 && n <= hi + 1e-9);
+            }
+        }
     }
 
     proptest! {

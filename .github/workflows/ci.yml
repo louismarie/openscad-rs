@@ -18,6 +18,11 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+      - name: Ensure DejaVu TrueType font for text() parity
+        run: |
+          if [ ! -f /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf ]; then
+            sudo apt-get update && sudo apt-get install -y fonts-dejavu-core
+          fi
       - name: Format check
         run: cargo fmt --all -- --check
       - name: Clippy strict check

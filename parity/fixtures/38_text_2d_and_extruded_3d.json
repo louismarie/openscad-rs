@@ -1,0 +1,10 @@
+{
+  "scad": "linear_extrude(height=2)\n    text(\"HO\", size=10, font=\"DejaVu Sans\", halign=\"left\", valign=\"baseline\", $fn=16);\n",
+  "expected_min": [1.363, -0.198, 0.0],
+  "expected_max": [20.351, 10.310, 2.0],
+  "expected_volume": 138.44,
+  "volume_tol": 2.0,
+  "bbox_tol": 0.05,
+  "expected_euler": 2,
+  "expected_watertight": true
+}

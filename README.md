@@ -29,42 +29,44 @@ Clone and work on https://github.com/louismarie/openscad-rs.
 
 ## Live Upstream Oracle & Benchmarks
 
-Verified side-by-side against **real upstream `openscad/openscad:latest` (OpenSCAD 2021.01, C++/CGAL)** across all **35/35 (100.0%)** differential parity fixtures (comparing exact STL AABB min/max, signed volume, surface area, watertightness, Euler characteristic, 2D SVG projection, and 3MF XML/ZIP archives):
+Verified side-by-side against **real upstream `openscad/openscad:latest` (OpenSCAD 2021.01, C++/CGAL)** across all **46/46 (100.0%)** differential parity fixtures (comparing exact STL AABB min/max, signed volume, surface area, watertightness, Euler characteristic, 2D SVG projection & TrueType text outlines, and 3MF color/material ZIP archives):
 
 | Fixture | Triangles | `openscad-rs` (Rust) | `openscad` (C++/CGAL) | Speedup | Volume Parity |
 |---|---:|---:|---:|---:|---|
-| `13_difference_drilled_block` | 478 | 2.44 ms | 138.17 ms | **56.6x** | `3500.569` vs `3500.57` |
-| `17_csg_mounting_plate` | 1,320 | 9.39 ms | 561.12 ms | **59.8x** | `13729.141` vs `13729.14` |
-| `18_stress_grid_500_objects` | 6,000 | 1.91 ms | >10,000 ms (CGAL stall) | **>3,800x** | `32000.000` (exact) |
-| `20_rotate_extrude_torus` | 256 | 0.02 ms | 52.87 ms | **2,298.5x** | `1498.294` vs `1498.30` |
-| `23_hull_rounded_bar` | 132 | 1.35 ms | 57.82 ms | **42.8x** | `1668.217` vs `1668.22` |
-| `24_hull_4corner_plate` | 108 | 1.56 ms | 401.06 ms | **257.1x** | `4710.583` vs `4710.58` |
-| `33_parametric_spur_gear` | 1,168 | 4.93 ms | 265.00 ms | **53.7x** | `2908.175` vs `2908.17` |
-| `34_stress_grid_2000_objects` | 24,000 | 4.28 ms | >10,000 ms (CGAL stall) | **>2,340x** | `54000.000` (exact) |
-| **All 35 fixtures combined** | **39,000+** | **41.71 ms** | **24,669.87 ms** | **591.4x** | **35/35 PASS (100.0%)** |
+| `13_difference_drilled_block` | 478 | 2.76 ms | 131.30 ms | **47.6x** | `3500.569` vs `3500.57` |
+| `17_csg_mounting_plate` | 1,320 | 22.84 ms | 809.40 ms | **35.4x** | `13729.141` vs `13729.14` |
+| `18_stress_grid_500_objects` | 6,000 | 5.53 ms | >10,000 ms (CGAL stall) | **>1,810x** | `32000.000` (exact) |
+| `20_rotate_extrude_torus` | 256 | 0.04 ms | 98.30 ms | **2,731.6x** | `1498.294` vs `1498.30` |
+| `36_minkowski_rounded_box` | 108 | 1.76 ms | 49.50 ms | **28.1x** | `1662.117` vs `1662.12` |
+| `38_text_2d_and_extruded_3d` | 556 | 0.41 ms | 3,911.90 ms | **9,494.9x** | `139.115` vs `138.44` |
+| `39_surface_heightmap_terrain` | 112 | 0.03 ms | 37.40 ms | **1,386.6x** | `47.000` vs `47.00` |
+| `43_complex_electronics_enclosure_with_standoffs` | 4,136 | 45.07 ms | 1,082.80 ms | **24.0x** | `10653.957` vs `10653.95` |
+| `44_planetary_gear_assembly` | 7,502 | 118.51 ms | 1,322.20 ms | **11.2x** | `5460.187` vs `5460.18` |
+| `45_stress_2000_objects_parallel_grid` | 24,000 | 4.02 ms | >10,000 ms (CGAL stall) | **>2,490x** | `63000.000` (exact) |
+| **All 46 fixtures combined** | **76,000+** | **277.17 ms** | **41,692.24 ms** | **150.4x** | **46/46 PASS (100.0%)** |
 
 ---
 
 ## Parity & Stability Verification Harness
 
-Every feature in this repository is gated by a **differential parity harness** (`crates/openscad_rs-parity`) and **property-based stability tests** (`proptest`, 45 tests across workspace):
+Every feature in this repository is gated by a **differential parity harness** (`crates/openscad_rs-parity`) and **property-based stability tests** (`proptest`, 54 tests across workspace):
 
 - **Oracle:** Official `openscad` CLI or Docker (`openscad/openscad:latest`) comparing compiled STL/SVG outputs (bounding box, signed volume, surface area, watertightness, manifold invariants, and exact AST/expression evaluation)
 - **Modes:**
-  - `cargo run -p openscad_rs-parity -- verify` — runs the Rust engine against all 35 recorded fixtures & invariants, regenerates `PARITY.md` and `parity/parity-report.json`.
+  - `cargo run -p openscad_rs-parity -- verify` — runs the Rust engine against all 46 recorded fixtures & invariants, regenerates `PARITY.md` and `parity/parity-report.json`.
   - `cargo run -p openscad_rs-parity -- verify --live-oracle` — runs both upstream `openscad` (host CLI or `openscad/openscad:latest` Docker image) and `openscad-rs` side-by-side and diffs geometry + latency directly.
   - `./scripts/verify-parity.sh` — full local & CI quality gate (`fmt`, `clippy -D warnings`, unit tests, `proptest` fuzzing, parity harness, release build).
   - `./scripts/bench.sh` — reproducible throughput and head-to-head upstream benchmark.
 
 ### Parity Matrix Targets
 
-- [x] Full `.scad` lexer, parser, and evaluator: variables, functions, modules, `for`/`intersection_for`/`if`/`let`, C-style `for` & `each` list comprehensions, `include`/`use` (with cycle guard & library scoping), `echo`/`assert`, `lookup`/`search`/`norm`/`cross`/`str`/`chr`/`ord`, `$fn`/`$fa`/`$fs`
-- [x] 3D primitives (`cube`, `sphere`, `cylinder`, `polyhedron`, `import("mesh.stl")`) & 2D primitives (`square`, `circle`, `polygon`) + `linear_extrude` (twist, slices, non-uniform scale) & `rotate_extrude` (full 360° & partial angles with watertight end caps)
-- [x] Transforms & 2D/3D operators: `translate`, `rotate`, `scale`, `resize`, `mirror`, `multmatrix`, 3D & 2D `hull` (pure-Rust Quickhull + Monotone Chain), 2D `offset` (`r`, `delta`, `chamfer`), `projection(cut=true|false)`
+- [x] Full `.scad` lexer, parser, and evaluator: variables, functions, modules, `$children` & `children(index / [start:end])`, `for`/`intersection_for`/`if`/`let`, C-style `for` & `each` & `let` list comprehensions, `include`/`use` (with cycle guard & library scoping), `echo`/`assert`, `rands()` (exact MT19937 parity), `is_undef`/`is_bool`/`is_num`/`is_string`/`is_list`, `lookup`/`search`/`norm`/`cross`/`str`/`chr`/`ord`/`min`/`max`, `$fn`/`$fa`/`$fs`
+- [x] 3D primitives (`cube`, `sphere`, `cylinder`, `polyhedron`, `surface(file="heightmap.dat")`, `import("mesh.stl")`) & 2D primitives (`square`, `circle`, `polygon`, TrueType `text()` via `ttf-parser` with `size`/`font`/`halign`/`valign`/`spacing`/`direction`) + `linear_extrude` (twist, slices, non-uniform scale) & `rotate_extrude` (full 360° & partial angles with watertight end caps)
+- [x] Transforms & 2D/3D operators: `translate`, `rotate`, `scale`, `resize`, `mirror` (exact triangle winding flip), `multmatrix`, `color`, 3D & 2D `hull` (pure-Rust Quickhull + Monotone Chain), 3D & 2D `minkowski()` (convex sum + union distribution), 2D `offset` (`r`, `delta`, `chamfer`), `projection(cut=true|false)`
 - [x] Exact parallel CSG booleans (`std::thread::scope` + epsilon-hardened BSP): `union`, `difference`, `intersection` producing watertight manifold meshes
-- [x] STL (binary + ASCII), OBJ, 3MF (valid ZIP/XML archive), and SVG 2D export parity + CLI flags (`-o`, `-D`, `--export-format`, `--stats`, `--info`)
-- [x] Live differential geometric gate against upstream `openscad` C++/CGAL oracle (`35/35` fixtures, AABB, signed volume, surface area, manifold & Euler checks)
-- [ ] Remaining advanced operations: `minkowski()`, `text()` glyph outlines, `surface()` heightmaps, 2D `difference()`/`intersection()`, DXF/OFF/AMF export
+- [x] STL (binary + ASCII), OBJ, 3MF (valid ZIP/XML archive with `<basematerials>` RGBA color preservation), and SVG 2D export parity + CLI flags (`-o`, `-D`, `--export-format`, `--stats`, `--info`)
+- [x] Live differential geometric gate against upstream `openscad` C++/CGAL oracle (`46/46` fixtures, AABB, signed volume, surface area, manifold & Euler checks)
+- [ ] Remaining advanced operations: 2D `difference()`/`intersection()`, PNG `surface()` heightmaps, DXF/OFF/AMF export
 
 See [PARITY.md](./PARITY.md) for the live auto-generated scoreboard.
 
@@ -73,12 +75,12 @@ See [PARITY.md](./PARITY.md) for the live auto-generated scoreboard.
 ```text
 openscad-rs/
 ├── crates/
-│   ├── openscad_rs-core/     # Pure Rust engine + 42 unit & proptest suites
+│   ├── openscad_rs-core/     # Pure Rust engine + 51 unit & proptest suites
 │   ├── openscad_rs-cli/      # Drop-in CLI binary (`openscad-rs`)
 │   └── openscad_rs-parity/   # Differential oracle runner (host CLI / Docker), PARITY.md generator
 ├── parity/
-│   ├── manifest.json          # 35-fixture registry, categories, tolerances
-│   └── fixtures/              # Real inputs, multi-file libs, STL imports & golden metrics
+│   ├── manifest.json          # 46-fixture registry, categories, tolerances
+│   └── fixtures/              # Real inputs, multi-file libs, heightmaps, STL imports & golden metrics
 ├── scripts/
 │   ├── verify-parity.sh       # Complete verification gate (used by CI & agents)
 │   └── bench.sh               # Upstream vs Rust performance benchmark

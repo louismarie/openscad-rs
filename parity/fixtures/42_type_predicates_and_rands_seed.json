@@ -1,0 +1,10 @@
+{
+  "scad": "assert(is_undef(undef) && !is_undef(0));\nassert(is_bool(true) && !is_bool(1));\nassert(is_num(42) && !is_num(\"42\"));\nassert(is_string(\"ok\") && !is_string(1));\nassert(is_list([1, 2]) && !is_list(\"ab\"));\nassert(ord(\"A\") == 65 && chr([79, 75]) == \"OK\");\n\nvals = rands(2, 8, 4, 42);\nscaled = [for (i = [0 : len(vals) - 1]) let(h = vals[i], clamped = max(2, min(8, h))) clamped];\nassert(min(scaled) >= 2 && max(scaled) <= 8);\n\nfor (i = [0 : len(scaled) - 1]) {\n    translate([i * 6, 0, 0]) cube([4, 4, scaled[i]]);\n}\n",
+  "expected_min": [0.0, 0.0, 0.0],
+  "expected_max": [22.0, 4.0, 6.7793],
+  "expected_volume": 354.226,
+  "volume_tol": 0.5,
+  "bbox_tol": 0.05,
+  "expected_euler": 8,
+  "expected_watertight": true
+}

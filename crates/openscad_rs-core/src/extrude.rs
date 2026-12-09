@@ -406,6 +406,7 @@ fn extrude_single_polygon(
     let mesh = TriangleMesh {
         vertices,
         triangles,
+        triangle_colors: Vec::new(),
     };
     if top_collapsed {
         weld_mesh(&mesh)
@@ -575,6 +576,7 @@ fn revolve_single_polygon(
     let mut mesh = TriangleMesh {
         vertices,
         triangles,
+        triangle_colors: Vec::new(),
     };
     if touches_axis {
         mesh = weld_mesh(&mesh);

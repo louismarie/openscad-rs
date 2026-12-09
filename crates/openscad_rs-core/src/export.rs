@@ -166,6 +166,7 @@ fn parse_stl_binary(bytes: &[u8], count: usize) -> ScadResult<TriangleMesh> {
     Ok(weld_mesh(&TriangleMesh {
         vertices,
         triangles,
+        triangle_colors: Vec::new(),
     }))
 }
 
@@ -211,6 +212,7 @@ fn parse_stl_ascii(text: &str) -> ScadResult<TriangleMesh> {
     Ok(weld_mesh(&TriangleMesh {
         vertices,
         triangles,
+        triangle_colors: Vec::new(),
     }))
 }
 
@@ -285,14 +287,55 @@ pub fn export_3mf(mesh: &TriangleMesh) -> Vec<u8> {
 </Relationships>
 "#;
 
+    let has_colors = mesh.has_colors();
+    let mut palette: BTreeMap<[u8; 4], usize> = BTreeMap::new();
+    let mut palette_list: Vec<[u8; 4]> = Vec::new();
+    if has_colors {
+        for ti in 0..mesh.triangles.len() {
+            if let Some(rgba) = mesh.color_of(ti) {
+                if let std::collections::btree_map::Entry::Vacant(e) = palette.entry(rgba) {
+                    let idx = palette_list.len();
+                    e.insert(idx);
+                    palette_list.push(rgba);
+                }
+            }
+        }
+    }
+
+    let obj_id = if palette_list.is_empty() { 1 } else { 2 };
+
     let mut model = String::with_capacity(
-        512 + mesh.vertices.len().saturating_mul(64) + mesh.triangles.len().saturating_mul(48),
+        512 + mesh.vertices.len().saturating_mul(64) + mesh.triangles.len().saturating_mul(64),
     );
     model.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
     model.push_str("<model unit=\"millimeter\" xml:lang=\"en-US\" xmlns=\"http://schemas.microsoft.com/3dmanufacturing/core/2015/02\">\n");
     model.push_str("  <metadata name=\"Application\">openscad-rs</metadata>\n");
     model.push_str("  <resources>\n");
-    model.push_str("    <object id=\"1\" type=\"model\">\n");
+    if !palette_list.is_empty() {
+        model.push_str("    <basematerials id=\"1\">\n");
+        for (idx, [r, g, b, a]) in palette_list.iter().enumerate() {
+            if *a == 255 {
+                let _ = writeln!(
+                    model,
+                    "      <base name=\"color_{idx}\" displaycolor=\"#{r:02X}{g:02X}{b:02X}\"/>"
+                );
+            } else {
+                let _ = writeln!(
+                    model,
+                    "      <base name=\"color_{idx}\" displaycolor=\"#{r:02X}{g:02X}{b:02X}{a:02X}\"/>"
+                );
+            }
+        }
+        model.push_str("    </basematerials>\n");
+    }
+    if palette_list.len() == 1 {
+        let _ = writeln!(
+            model,
+            "    <object id=\"{obj_id}\" type=\"model\" pid=\"1\" pindex=\"0\">"
+        );
+    } else {
+        let _ = writeln!(model, "    <object id=\"{obj_id}\" type=\"model\">");
+    }
     model.push_str("      <mesh>\n");
     model.push_str("        <vertices>\n");
     for v in &mesh.vertices {
@@ -304,12 +347,19 @@ pub fn export_3mf(mesh: &TriangleMesh) -> Vec<u8> {
     }
     model.push_str("        </vertices>\n");
     model.push_str("        <triangles>\n");
-    for &[i0, i1, i2] in &mesh.triangles {
+    for (ti, &[i0, i1, i2]) in mesh.triangles.iter().enumerate() {
         if i0 < mesh.vertices.len() && i1 < mesh.vertices.len() && i2 < mesh.vertices.len() {
-            let _ = writeln!(
-                model,
-                "          <triangle v1=\"{i0}\" v2=\"{i1}\" v3=\"{i2}\"/>"
-            );
+            if let Some(pidx) = mesh.color_of(ti).and_then(|c| palette.get(&c).copied()) {
+                let _ = writeln!(
+                    model,
+                    "          <triangle v1=\"{i0}\" v2=\"{i1}\" v3=\"{i2}\" pid=\"1\" pindex=\"{pidx}\"/>"
+                );
+            } else {
+                let _ = writeln!(
+                    model,
+                    "          <triangle v1=\"{i0}\" v2=\"{i1}\" v3=\"{i2}\"/>"
+                );
+            }
         }
     }
     model.push_str("        </triangles>\n");
@@ -317,7 +367,7 @@ pub fn export_3mf(mesh: &TriangleMesh) -> Vec<u8> {
     model.push_str("    </object>\n");
     model.push_str("  </resources>\n");
     model.push_str("  <build>\n");
-    model.push_str("    <item objectid=\"1\"/>\n");
+    let _ = writeln!(model, "    <item objectid=\"{obj_id}\"/>");
     model.push_str("  </build>\n");
     model.push_str("</model>\n");
 

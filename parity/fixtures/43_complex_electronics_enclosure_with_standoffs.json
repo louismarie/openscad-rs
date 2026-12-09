@@ -1,0 +1,11 @@
+{
+  "scad": "module rounded_box(w, d, h, r) {\n    linear_extrude(height=h)\n        offset(r=r, $fn=16)\n            square([w - 2*r, d - 2*r], center=true);\n}\n\nmodule standoff(h=6, r_out=2.5, r_in=1.2) {\n    difference() {\n        cylinder(h=h, r=r_out, $fn=16);\n        translate([0, 0, -0.5]) cylinder(h=h + 2, r=r_in, $fn=12);\n    }\n}\n\nunion() {\n    color(\"steelblue\")\n    difference() {\n        rounded_box(48, 36, 16, 4);\n        translate([0, 0, 2.5])\n            rounded_box(42, 30, 16, 2);\n        // Side USB cutout\n        translate([20, 0, 8])\n            cube([10, 10, 5], center=true);\n    }\n    color(\"gold\")\n    for (sx = [-1, 1], sy = [-1, 1]) {\n        translate([sx * 16, sy * 10, 2.5])\n            standoff(h=6, r_out=2.5, r_in=1.2);\n    }\n}\n",
+  "verify_3mf": true,
+  "expected_min": [-24.0, -18.0, 0.0],
+  "expected_max": [24.0, 18.0, 16.0],
+  "expected_volume": 10653.957,
+  "volume_tol": 5.0,
+  "bbox_tol": 0.05,
+  "expected_euler": 0,
+  "expected_watertight": true
+}

@@ -7,6 +7,9 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct TriangleMesh {
     pub vertices: Vec<Vec3>,
     pub triangles: Vec<[usize; 3]>,
+    /// Optional per-triangle RGBA color (`[r, g, b, a]` in `0..=255`). Empty when uncolored.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub triangle_colors: Vec<Option<[u8; 4]>>,
 }
 
 /// Geometric and topological metrics of a [`TriangleMesh`].
@@ -29,11 +32,37 @@ impl TriangleMesh {
         Self {
             vertices: Vec::new(),
             triangles: Vec::new(),
+            triangle_colors: Vec::new(),
         }
     }
 
     pub fn is_empty(&self) -> bool {
         self.triangles.is_empty()
+    }
+
+    /// Return true if at least one triangle carries an explicit RGBA color.
+    pub fn has_colors(&self) -> bool {
+        self.triangle_colors.iter().any(Option::is_some)
+    }
+
+    /// Look up the optional RGBA color of triangle `tri_idx`.
+    pub fn color_of(&self, tri_idx: usize) -> Option<[u8; 4]> {
+        self.triangle_colors.get(tri_idx).copied().flatten()
+    }
+
+    /// Apply an RGBA color to all triangles that do not already have an inner color set.
+    pub fn apply_color(&mut self, rgba: [u8; 4]) {
+        if self.triangles.is_empty() {
+            return;
+        }
+        if self.triangle_colors.len() < self.triangles.len() {
+            self.triangle_colors.resize(self.triangles.len(), None);
+        }
+        for slot in &mut self.triangle_colors {
+            if slot.is_none() {
+                *slot = Some(rgba);
+            }
+        }
     }
 
     pub fn aabb(&self) -> Aabb {
@@ -89,11 +118,22 @@ pub fn merge_meshes(mut a: TriangleMesh, b: TriangleMesh) -> TriangleMesh {
     if b.is_empty() {
         return a;
     }
+    let any_colors = a.has_colors() || b.has_colors();
+    let a_tris = a.triangles.len();
+    let b_tris = b.triangles.len();
     let offset = a.vertices.len();
     a.vertices.extend(b.vertices);
-    a.triangles.reserve(b.triangles.len());
+    a.triangles.reserve(b_tris);
     for [i0, i1, i2] in b.triangles {
         a.triangles.push([i0 + offset, i1 + offset, i2 + offset]);
+    }
+    if any_colors {
+        a.triangle_colors.resize(a_tris, None);
+        if b.triangle_colors.len() == b_tris {
+            a.triangle_colors.extend(b.triangle_colors);
+        } else {
+            a.triangle_colors.resize(a_tris + b_tris, None);
+        }
     }
     a
 }
@@ -102,21 +142,36 @@ pub fn merge_meshes(mut a: TriangleMesh, b: TriangleMesh) -> TriangleMesh {
 pub fn merge_many_meshes(meshes: Vec<TriangleMesh>) -> TriangleMesh {
     let total_verts: usize = meshes.iter().map(|m| m.vertices.len()).sum();
     let total_tris: usize = meshes.iter().map(|m| m.triangles.len()).sum();
+    let any_colors = meshes.iter().any(TriangleMesh::has_colors);
     let mut vertices = Vec::with_capacity(total_verts);
     let mut triangles = Vec::with_capacity(total_tris);
+    let mut triangle_colors = if any_colors {
+        Vec::with_capacity(total_tris)
+    } else {
+        Vec::new()
+    };
     for m in meshes {
         if m.is_empty() {
             continue;
         }
         let offset = vertices.len();
+        let m_tris = m.triangles.len();
         vertices.extend(m.vertices);
         for [i0, i1, i2] in m.triangles {
             triangles.push([i0 + offset, i1 + offset, i2 + offset]);
+        }
+        if any_colors {
+            if m.triangle_colors.len() == m_tris {
+                triangle_colors.extend(m.triangle_colors);
+            } else {
+                triangle_colors.resize(triangles.len(), None);
+            }
         }
     }
     TriangleMesh {
         vertices,
         triangles,
+        triangle_colors,
     }
 }
 
@@ -138,8 +193,14 @@ pub fn weld_mesh(mesh: &TriangleMesh) -> TriangleMesh {
         }
     }
 
+    let keep_colors = mesh.has_colors();
     let mut new_tris: Vec<[usize; 3]> = Vec::with_capacity(mesh.triangles.len());
-    for &[i0, i1, i2] in &mesh.triangles {
+    let mut new_colors: Vec<Option<[u8; 4]>> = if keep_colors {
+        Vec::with_capacity(mesh.triangles.len())
+    } else {
+        Vec::new()
+    };
+    for (ti, &[i0, i1, i2]) in mesh.triangles.iter().enumerate() {
         let (Some(&n0), Some(&n1), Some(&n2)) = (remap.get(i0), remap.get(i1), remap.get(i2))
         else {
             continue;
@@ -152,6 +213,9 @@ pub fn weld_mesh(mesh: &TriangleMesh) -> TriangleMesh {
         {
             if (b - a).cross(c - a).length_sq() > 1e-18 {
                 new_tris.push([n0, n1, n2]);
+                if keep_colors {
+                    new_colors.push(mesh.color_of(ti));
+                }
             }
         }
     }
@@ -160,6 +224,7 @@ pub fn weld_mesh(mesh: &TriangleMesh) -> TriangleMesh {
     compact_mesh(&TriangleMesh {
         vertices: new_verts,
         triangles: new_tris,
+        triangle_colors: new_colors,
     })
 }
 
@@ -168,8 +233,14 @@ pub fn compact_mesh(mesh: &TriangleMesh) -> TriangleMesh {
     let mut remap: BTreeMap<usize, usize> = BTreeMap::new();
     let mut vertices = Vec::new();
     let mut triangles = Vec::with_capacity(mesh.triangles.len());
+    let keep_colors = mesh.has_colors();
+    let mut triangle_colors = if keep_colors {
+        Vec::with_capacity(mesh.triangles.len())
+    } else {
+        Vec::new()
+    };
 
-    for &[i0, i1, i2] in &mesh.triangles {
+    for (ti, &[i0, i1, i2]) in mesh.triangles.iter().enumerate() {
         let (Some(&v0), Some(&v1), Some(&v2)) = (
             mesh.vertices.get(i0),
             mesh.vertices.get(i1),
@@ -193,11 +264,15 @@ pub fn compact_mesh(mesh: &TriangleMesh) -> TriangleMesh {
             idx
         });
         triangles.push([n0, n1, n2]);
+        if keep_colors {
+            triangle_colors.push(mesh.color_of(ti));
+        }
     }
 
     TriangleMesh {
         vertices,
         triangles,
+        triangle_colors,
     }
 }
 
@@ -235,11 +310,22 @@ pub fn fix_t_junctions(mesh: TriangleMesh) -> TriangleMesh {
             break;
         }
 
+        let keep_colors = current.has_colors();
         let cand_list: Vec<usize> = candidate_verts.into_iter().collect();
         let mut next_tris: Vec<[usize; 3]> = Vec::with_capacity(current.triangles.len());
+        let mut next_colors: Vec<Option<[u8; 4]>> = if keep_colors {
+            Vec::with_capacity(current.triangles.len())
+        } else {
+            Vec::new()
+        };
         let mut did_split = false;
 
-        for &[i0, i1, i2] in &current.triangles {
+        for (ti, &[i0, i1, i2]) in current.triangles.iter().enumerate() {
+            let tri_color = if keep_colors {
+                current.color_of(ti)
+            } else {
+                None
+            };
             let edges = [(i0, i1, i2), (i1, i2, i0), (i2, i0, i1)];
             let mut split_done = false;
 
@@ -280,11 +366,17 @@ pub fn fix_t_junctions(mesh: TriangleMesh) -> TriangleMesh {
                     for (_, w) in splits {
                         if prev != w && w != opp && prev != opp {
                             next_tris.push([prev, w, opp]);
+                            if keep_colors {
+                                next_colors.push(tri_color);
+                            }
                             prev = w;
                         }
                     }
                     if prev != v && v != opp && prev != opp {
                         next_tris.push([prev, v, opp]);
+                        if keep_colors {
+                            next_colors.push(tri_color);
+                        }
                     }
                     did_split = true;
                     split_done = true;
@@ -294,10 +386,14 @@ pub fn fix_t_junctions(mesh: TriangleMesh) -> TriangleMesh {
 
             if !split_done {
                 next_tris.push([i0, i1, i2]);
+                if keep_colors {
+                    next_colors.push(tri_color);
+                }
             }
         }
 
         current.triangles = next_tris;
+        current.triangle_colors = next_colors;
         if !did_split {
             break;
         }

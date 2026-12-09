@@ -517,9 +517,12 @@ fn eval_fixture(
         let zbytes = export_3mf(&mesh);
         let entries = inspect_3mf_zip(&zbytes)?;
         let model_ok = entries.get("3D/3dmodel.model").is_some_and(|xml| {
+            let color_ok = !mesh.has_colors()
+                || (xml.contains("<basematerials id=\"1\">") && xml.contains("displaycolor=\"#"));
             xml.contains("<model unit=\"millimeter\"")
                 && xml.matches("<vertex ").count() == mesh.vertices.len()
                 && xml.matches("<triangle ").count() == mesh.triangles.len()
+                && color_ok
         });
         if !entries.contains_key("[Content_Types].xml")
             || !entries.contains_key("_rels/.rels")

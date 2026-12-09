@@ -106,6 +106,7 @@ impl Plane {
                     Some(Polygon {
                         vertices: f_verts,
                         plane: poly.plane,
+                        color: poly.color,
                     })
                 } else {
                     None
@@ -114,6 +115,7 @@ impl Plane {
                     Some(Polygon {
                         vertices: b_verts,
                         plane: poly.plane,
+                        color: poly.color,
                     })
                 } else {
                     None
@@ -174,6 +176,7 @@ fn has_non_zero_area(verts: &[Vec3]) -> bool {
 struct Polygon {
     vertices: Vec<Vec3>,
     plane: Plane,
+    color: Option<[u8; 4]>,
 }
 
 impl Polygon {
@@ -381,7 +384,7 @@ fn choose_splitter_plane(polygons: &[Polygon]) -> Option<Plane> {
 
 fn mesh_to_polygons(mesh: &TriangleMesh) -> Vec<Polygon> {
     let mut polys = Vec::with_capacity(mesh.triangles.len());
-    for &[i0, i1, i2] in &mesh.triangles {
+    for (ti, &[i0, i1, i2]) in mesh.triangles.iter().enumerate() {
         if let (Some(&a), Some(&b), Some(&c)) = (
             mesh.vertices.get(i0),
             mesh.vertices.get(i1),
@@ -391,6 +394,7 @@ fn mesh_to_polygons(mesh: &TriangleMesh) -> Vec<Polygon> {
                 polys.push(Polygon {
                     vertices: vec![a, b, c],
                     plane,
+                    color: mesh.color_of(ti),
                 });
             }
         }
@@ -399,8 +403,10 @@ fn mesh_to_polygons(mesh: &TriangleMesh) -> Vec<Polygon> {
 }
 
 fn polygons_to_mesh(polygons: &[Polygon]) -> TriangleMesh {
+    let any_colors = polygons.iter().any(|p| p.color.is_some());
     let mut vertices = Vec::new();
     let mut triangles = Vec::new();
+    let mut triangle_colors = Vec::new();
     let mut seen_tris: BTreeSet<[(i64, i64, i64); 3]> = BTreeSet::new();
 
     for poly in polygons {
@@ -431,12 +437,16 @@ fn polygons_to_mesh(polygons: &[Polygon]) -> TriangleMesh {
                 vertices.push(v1);
                 vertices.push(v2);
                 triangles.push([base, base + 1, base + 2]);
+                if any_colors {
+                    triangle_colors.push(poly.color);
+                }
             }
         }
     }
     fix_t_junctions(TriangleMesh {
         vertices,
         triangles,
+        triangle_colors,
     })
 }
 

@@ -1,0 +1,13 @@
+{
+  "scad": "surface(file=\"terrain.dat\", center=true, invert=false);\n",
+  "files": {
+    "terrain.dat": "# 5x5 parametric ridge terrain heightmap\n1.0 1.5 2.0 1.5 1.0\n1.5 3.0 4.5 3.0 1.5\n2.0 4.5 6.0 4.5 2.0\n1.5 3.0 4.5 3.0 1.5\n1.0 1.5 2.0 1.5 1.0\n"
+  },
+  "expected_min": [-2.0, -2.0, 0.0],
+  "expected_max": [2.0, 2.0, 6.0],
+  "expected_volume": 47.0,
+  "volume_tol": 0.05,
+  "bbox_tol": 0.01,
+  "expected_euler": 2,
+  "expected_watertight": true
+}

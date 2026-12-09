@@ -285,6 +285,7 @@ pub fn convex_hull_3d(meshes: &[TriangleMesh]) -> TriangleMesh {
                 }
             }
         }
+        faces.retain(|f| f.alive);
         faces.extend(new_faces);
     }
 
@@ -292,6 +293,7 @@ pub fn convex_hull_3d(meshes: &[TriangleMesh]) -> TriangleMesh {
     let mut mesh = compact_mesh(&weld_mesh(&TriangleMesh {
         vertices: pts,
         triangles,
+        triangle_colors: Vec::new(),
     }));
     if mesh.signed_volume() < 0.0 {
         mesh.invert();

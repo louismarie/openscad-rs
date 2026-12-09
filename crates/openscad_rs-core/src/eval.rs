@@ -7,11 +7,14 @@ use crate::geom2d::{offset_2d, project_mesh_to_2d, union_2d_polygons};
 use crate::hull::{convex_hull_2d, convex_hull_3d};
 use crate::math::{deg_to_rad, rad_to_deg, Aabb, Mat4, Vec2, Vec3};
 use crate::mesh::TriangleMesh;
+use crate::minkowski::{minkowski_2d, minkowski_3d};
 use crate::parser::{parse_expression, parse_program};
 use crate::primitives::{
     fragments_for_radius, make_box, make_circle, make_cylinder_full, make_polygon, make_polyhedron,
     make_sphere, make_square, Geometry2D,
 };
+use crate::surface::make_surface_from_dat;
+use crate::text::{make_text_2d, TextParams};
 use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::PI;
 use std::path::{Component, Path, PathBuf};
@@ -1276,6 +1279,91 @@ impl Evaluator {
                 Ok(vec![GeomNode::Solid(mesh)])
             }
 
+            "surface" => {
+                let file_path = named
+                    .get("file")
+                    .or_else(|| pos.first())
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| {
+                        ScadError::EvalError("surface() requires a string file path".to_string())
+                    })?;
+                let center = named
+                    .get("center")
+                    .or_else(|| pos.get(1))
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let invert = named
+                    .get("invert")
+                    .or_else(|| pos.get(2))
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let (_, _, bytes) = self.resolve_file_bytes(file_path)?;
+                let mesh = make_surface_from_dat(&bytes, center, invert)?;
+                if mesh.is_empty() {
+                    Ok(Vec::new())
+                } else {
+                    Ok(vec![GeomNode::Solid(mesh)])
+                }
+            }
+
+            "text" => {
+                let (fn_val, fa, fs) = self.special_fn_fa_fs(&named);
+                let text_str = named
+                    .get("text")
+                    .or_else(|| pos.first())
+                    .map(Value::to_display_string)
+                    .unwrap_or_default();
+                let size = named
+                    .get("size")
+                    .or_else(|| pos.get(1))
+                    .and_then(Value::as_num)
+                    .unwrap_or(10.0);
+                let font = named
+                    .get("font")
+                    .or_else(|| pos.get(2))
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                let halign = named
+                    .get("halign")
+                    .or_else(|| pos.get(3))
+                    .and_then(Value::as_str)
+                    .unwrap_or("left");
+                let valign = named
+                    .get("valign")
+                    .or_else(|| pos.get(4))
+                    .and_then(Value::as_str)
+                    .unwrap_or("baseline");
+                let spacing = named
+                    .get("spacing")
+                    .or_else(|| pos.get(5))
+                    .and_then(Value::as_num)
+                    .unwrap_or(1.0);
+                let direction = named
+                    .get("direction")
+                    .or_else(|| pos.get(6))
+                    .and_then(Value::as_str)
+                    .unwrap_or("ltr");
+
+                let params = TextParams {
+                    text: &text_str,
+                    size,
+                    font,
+                    halign,
+                    valign,
+                    spacing,
+                    direction,
+                    fn_val,
+                    fa,
+                    fs,
+                };
+                let g2d = make_text_2d(&params)?;
+                if g2d.is_empty() {
+                    Ok(Vec::new())
+                } else {
+                    Ok(vec![GeomNode::Shape2D(g2d)])
+                }
+            }
+
             "square" => {
                 let size_val = named.get("size").or_else(|| pos.first());
                 let (sx, sy) = match size_val {
@@ -1461,6 +1549,24 @@ impl Evaluator {
                 Ok(out)
             }
 
+            "minkowski" => {
+                let (solid_ops, shape_ops) = self.eval_minkowski_children(children)?;
+                let mut out = Vec::new();
+                if !solid_ops.is_empty() {
+                    let m = minkowski_3d(&solid_ops);
+                    if !m.is_empty() {
+                        out.push(GeomNode::Solid(m));
+                    }
+                }
+                if !shape_ops.is_empty() {
+                    let g = minkowski_2d(&shape_ops);
+                    if !g.is_empty() {
+                        out.push(GeomNode::Shape2D(g));
+                    }
+                }
+                Ok(out)
+            }
+
             "projection" => {
                 let cut = named
                     .get("cut")
@@ -1616,7 +1722,25 @@ impl Evaluator {
                 self.eval_transform_children(&mat, children)
             }
 
-            "color" | "render" | "group" => self.eval_children_grouped(children),
+            "color" => {
+                let c_val = named.get("c").or_else(|| pos.first());
+                let alpha_val = named
+                    .get("alpha")
+                    .or_else(|| pos.get(1))
+                    .and_then(Value::as_num);
+                let rgba = parse_scad_color(c_val, alpha_val);
+                let mut nodes = self.eval_children_grouped(children)?;
+                if let Some(color) = rgba {
+                    for node in &mut nodes {
+                        if let GeomNode::Solid(mesh) = node {
+                            mesh.apply_color(color);
+                        }
+                    }
+                }
+                Ok(nodes)
+            }
+
+            "render" | "group" => self.eval_children_grouped(children),
 
             "union" => {
                 let child_nodes = self.eval_children_grouped(children)?;
@@ -1693,6 +1817,105 @@ impl Evaluator {
         Ok(nodes)
     }
 
+    fn eval_minkowski_children(
+        &mut self,
+        children: &[Stmt],
+    ) -> ScadResult<(Vec<Vec<TriangleMesh>>, Vec<Geometry2D>)> {
+        self.scopes.push(ScopeFrame::new());
+        let res = (|| -> ScadResult<(Vec<Vec<TriangleMesh>>, Vec<Geometry2D>)> {
+            for stmt in children {
+                match stmt {
+                    Stmt::FunctionDef { name, params, body } => {
+                        if let Some(frame) = self.scopes.last_mut() {
+                            frame.funcs.insert(
+                                name.clone(),
+                                UserFunction {
+                                    params: params.clone(),
+                                    body: body.clone(),
+                                    lib_env: None,
+                                },
+                            );
+                        }
+                    }
+                    Stmt::ModuleDef { name, params, body } => {
+                        let def_dir = self.current_dir();
+                        if let Some(frame) = self.scopes.last_mut() {
+                            frame.modules.insert(
+                                name.clone(),
+                                UserModule {
+                                    params: params.clone(),
+                                    body: (**body).clone(),
+                                    lib_env: None,
+                                    def_dir,
+                                },
+                            );
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            for stmt in children {
+                if let Stmt::Assign { name, value } = stmt {
+                    let val = self.eval_expr(value)?;
+                    self.set_var(name.clone(), val, false);
+                }
+            }
+
+            let mut solid_ops: Vec<Vec<TriangleMesh>> = Vec::new();
+            let mut shape_ops: Vec<Geometry2D> = Vec::new();
+            for stmt in children {
+                match stmt {
+                    Stmt::Assign { .. }
+                    | Stmt::FunctionDef { .. }
+                    | Stmt::ModuleDef { .. }
+                    | Stmt::Use(_)
+                    | Stmt::Empty => {}
+                    other => {
+                        let sub_nodes = self.eval_minkowski_operand_nodes(other)?;
+                        let mut solids = Vec::new();
+                        let mut shapes = Geometry2D::empty();
+                        for node in sub_nodes {
+                            match node {
+                                GeomNode::Solid(m) if !m.is_empty() => solids.push(m),
+                                GeomNode::Shape2D(g) if !g.is_empty() => shapes.extend(g),
+                                _ => {}
+                            }
+                        }
+                        if !solids.is_empty() {
+                            solid_ops.push(solids);
+                        }
+                        if !shapes.is_empty() {
+                            shape_ops.push(shapes);
+                        }
+                    }
+                }
+            }
+            Ok((solid_ops, shape_ops))
+        })();
+        self.scopes.pop();
+        res
+    }
+
+    /// Evaluate a single minkowski operand while keeping `union()` / `group()` sub-parts separate
+    /// so `(A ∪ B) ⊕ C = (A ⊕ C) ∪ (B ⊕ C)` stays exact for non-convex unions of convex solids.
+    fn eval_minkowski_operand_nodes(&mut self, stmt: &Stmt) -> ScadResult<Vec<GeomNode>> {
+        if let Stmt::ModuleCall {
+            modifiers,
+            name,
+            children,
+            ..
+        } = stmt
+        {
+            if !modifiers.contains(&Modifier::Disable)
+                && (name == "union" || name == "group")
+                && self.get_module(name).is_none()
+            {
+                return self.eval_children_grouped(children);
+            }
+        }
+        self.eval_stmt(stmt)
+    }
+
     fn call_user_module(
         &mut self,
         user_mod: &UserModule,
@@ -1700,7 +1923,62 @@ impl Evaluator {
         named: &BTreeMap<String, Value>,
         children: &[Stmt],
     ) -> ScadResult<Vec<GeomNode>> {
-        let caller_scopes = self.scopes.clone();
+        // Prepare caller scope including any local assignments/defs placed inside the children block.
+        let mut child_caller_scopes = self.scopes.clone();
+        let has_local_defs = children.iter().any(|s| {
+            matches!(
+                s,
+                Stmt::Assign { .. } | Stmt::FunctionDef { .. } | Stmt::ModuleDef { .. }
+            )
+        });
+        if has_local_defs {
+            self.scopes.push(ScopeFrame::new());
+            let prep_res = (|| -> ScadResult<()> {
+                for s in children {
+                    match s {
+                        Stmt::FunctionDef { name, params, body } => {
+                            if let Some(frame) = self.scopes.last_mut() {
+                                frame.funcs.insert(
+                                    name.clone(),
+                                    UserFunction {
+                                        params: params.clone(),
+                                        body: body.clone(),
+                                        lib_env: None,
+                                    },
+                                );
+                            }
+                        }
+                        Stmt::ModuleDef { name, params, body } => {
+                            let def_dir = self.current_dir();
+                            if let Some(frame) = self.scopes.last_mut() {
+                                frame.modules.insert(
+                                    name.clone(),
+                                    UserModule {
+                                        params: params.clone(),
+                                        body: (**body).clone(),
+                                        lib_env: None,
+                                        def_dir,
+                                    },
+                                );
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                for s in children {
+                    if let Stmt::Assign { name, value } = s {
+                        let val = self.eval_expr(value)?;
+                        self.set_var(name.clone(), val, false);
+                    }
+                }
+                Ok(())
+            })();
+            if let Some(local_frame) = self.scopes.pop() {
+                child_caller_scopes.push(local_frame);
+            }
+            prep_res?;
+        }
+        let caller_scopes = child_caller_scopes;
         let child_stmts: Vec<Stmt> = children
             .iter()
             .filter(|s| {
@@ -1833,7 +2111,23 @@ impl Evaluator {
             _ => Vec::new(),
         };
 
-        let saved_scopes = std::mem::replace(&mut self.scopes, ctx.caller_scopes);
+        // Propagate dynamically scoped `$`-variables (except `$children`, which belongs to caller).
+        let mut dyn_specials: BTreeMap<String, Value> = BTreeMap::new();
+        for frame in &self.scopes {
+            for (k, v) in &frame.vars {
+                if k.starts_with('$') && k != "$children" {
+                    dyn_specials.insert(k.clone(), v.clone());
+                }
+            }
+        }
+        let mut eval_scopes = ctx.caller_scopes;
+        if !dyn_specials.is_empty() {
+            let mut overlay = ScopeFrame::new();
+            overlay.vars = dyn_specials;
+            eval_scopes.push(overlay);
+        }
+
+        let saved_scopes = std::mem::replace(&mut self.scopes, eval_scopes);
         let saved_ctx = self.children_stack.pop();
 
         let mut out = Vec::new();
@@ -2315,13 +2609,242 @@ impl Evaluator {
             },
             "is_undef" => Value::Bool(matches!(arg0, Some(Value::Undef) | None)),
             "is_bool" => Value::Bool(matches!(arg0, Some(Value::Bool(_)))),
-            "is_num" => Value::Bool(matches!(arg0, Some(Value::Number(_)))),
+            "is_num" => Value::Bool(matches!(arg0, Some(Value::Number(n)) if !n.is_nan())),
             "is_string" => Value::Bool(matches!(arg0, Some(Value::String(_)))),
             "is_list" => Value::Bool(matches!(arg0, Some(Value::Vector(_)))),
+            "rands" => {
+                let min_v = named
+                    .get("min_value")
+                    .or(arg0)
+                    .and_then(Value::as_num)
+                    .unwrap_or(0.0);
+                let max_v = named
+                    .get("max_value")
+                    .or(arg1)
+                    .and_then(Value::as_num)
+                    .unwrap_or(1.0);
+                let count_f = named
+                    .get("value_count")
+                    .or(arg2)
+                    .and_then(Value::as_num)
+                    .unwrap_or(0.0);
+                let seed_opt = named.get("seed_value").or(arg3).and_then(Value::as_num);
+                eval_rands(min_v, max_v, count_f, seed_opt)?
+            }
             _ => Value::Undef,
         };
         Ok(val)
     }
+}
+
+fn eval_rands(min_v: f64, max_v: f64, count_f: f64, seed_opt: Option<f64>) -> ScadResult<Value> {
+    if !min_v.is_finite() || !max_v.is_finite() || !count_f.is_finite() || count_f <= 0.0 {
+        return Ok(Value::Vector(Vec::new()));
+    }
+    let count = count_f.floor() as usize;
+    if count > MAX_LOOP_ITERS {
+        return Err(ScadError::LimitExceeded(
+            "rands() value_count exceeds iteration limit".to_string(),
+        ));
+    }
+    let (lo, hi) = if min_v <= max_v {
+        (min_v, max_v)
+    } else {
+        (max_v, min_v)
+    };
+    let seed: u32 = match seed_opt {
+        Some(s) if s.is_finite() => (s as i64) as u32,
+        _ => 0x5EED_CAFE,
+    };
+    let mut rng = Mt19937::new(seed);
+    let mut out = Vec::with_capacity(count);
+    let span = hi - lo;
+    for _ in 0..count {
+        if span == 0.0 {
+            out.push(Value::Number(lo));
+        } else {
+            let u = rng.next_canonical_f64();
+            out.push(Value::Number(lo + u * span));
+        }
+    }
+    Ok(Value::Vector(out))
+}
+
+/// Pure-Rust MT19937 matching C++ `std::mt19937` + `std::uniform_real_distribution<double>`.
+struct Mt19937 {
+    mt: [u32; 624],
+    idx: usize,
+}
+
+impl Mt19937 {
+    fn new(seed: u32) -> Self {
+        let mut mt = [0u32; 624];
+        mt[0] = seed;
+        for i in 1..624 {
+            let prev = mt[i - 1];
+            mt[i] = 1_812_433_253u32
+                .wrapping_mul(prev ^ (prev >> 30))
+                .wrapping_add(i as u32);
+        }
+        Self { mt, idx: 624 }
+    }
+
+    fn twist(&mut self) {
+        for i in 0..624 {
+            let y = (self.mt[i] & 0x8000_0000) | (self.mt[(i + 1) % 624] & 0x7FFF_FFFF);
+            let mag = if (y & 1) != 0 { 0x9908_B0DF } else { 0 };
+            self.mt[i] = self.mt[(i + 397) % 624] ^ (y >> 1) ^ mag;
+        }
+        self.idx = 0;
+    }
+
+    fn next_u32(&mut self) -> u32 {
+        if self.idx >= 624 {
+            self.twist();
+        }
+        let mut y = self.mt[self.idx];
+        self.idx += 1;
+        y ^= y >> 11;
+        y ^= (y << 7) & 0x9D2C_5680;
+        y ^= (y << 15) & 0xEFC6_0000;
+        y ^= y >> 18;
+        y
+    }
+
+    /// Matches libstdc++ `std::generate_canonical<double, 53>` (2x 32-bit draws / 2^64).
+    fn next_canonical_f64(&mut self) -> f64 {
+        let u0 = f64::from(self.next_u32());
+        let u1 = f64::from(self.next_u32());
+        ((u0 + u1 * 4_294_967_296.0) / 18_446_744_073_709_551_616.0).clamp(0.0, 1.0 - f64::EPSILON)
+    }
+}
+
+fn parse_scad_color(c_val: Option<&Value>, alpha_override: Option<f64>) -> Option<[u8; 4]> {
+    let clamp_byte = |f: f64| -> u8 { (f.clamp(0.0, 1.0) * 255.0).round() as u8 };
+    let mut rgba = match c_val? {
+        Value::Vector(v) => {
+            let r = v.first().and_then(Value::as_num)?;
+            let g = v.get(1).and_then(Value::as_num)?;
+            let b = v.get(2).and_then(Value::as_num)?;
+            let a = v.get(3).and_then(Value::as_num).unwrap_or(1.0);
+            [clamp_byte(r), clamp_byte(g), clamp_byte(b), clamp_byte(a)]
+        }
+        Value::String(s) => parse_color_string(s)?,
+        _ => return None,
+    };
+    if let Some(a) = alpha_override {
+        rgba[3] = clamp_byte(a);
+    }
+    Some(rgba)
+}
+
+fn parse_color_string(raw: &str) -> Option<[u8; 4]> {
+    let trimmed = raw.trim();
+    if let Some(hex) = trimmed.strip_prefix('#') {
+        let bytes = hex.as_bytes();
+        let hex_digit = |b: u8| -> Option<u8> {
+            match b {
+                b'0'..=b'9' => Some(b - b'0'),
+                b'a'..=b'f' => Some(b - b'a' + 10),
+                b'A'..=b'F' => Some(b - b'A' + 10),
+                _ => None,
+            }
+        };
+        return match bytes.len() {
+            3 => {
+                let r = hex_digit(*bytes.first()?)? * 17;
+                let g = hex_digit(*bytes.get(1)?)? * 17;
+                let b = hex_digit(*bytes.get(2)?)? * 17;
+                Some([r, g, b, 255])
+            }
+            4 => {
+                let r = hex_digit(*bytes.first()?)? * 17;
+                let g = hex_digit(*bytes.get(1)?)? * 17;
+                let b = hex_digit(*bytes.get(2)?)? * 17;
+                let a = hex_digit(*bytes.get(3)?)? * 17;
+                Some([r, g, b, a])
+            }
+            6 => {
+                let r = (hex_digit(*bytes.first()?)? << 4) | hex_digit(*bytes.get(1)?)?;
+                let g = (hex_digit(*bytes.get(2)?)? << 4) | hex_digit(*bytes.get(3)?)?;
+                let b = (hex_digit(*bytes.get(4)?)? << 4) | hex_digit(*bytes.get(5)?)?;
+                Some([r, g, b, 255])
+            }
+            8 => {
+                let r = (hex_digit(*bytes.first()?)? << 4) | hex_digit(*bytes.get(1)?)?;
+                let g = (hex_digit(*bytes.get(2)?)? << 4) | hex_digit(*bytes.get(3)?)?;
+                let b = (hex_digit(*bytes.get(4)?)? << 4) | hex_digit(*bytes.get(5)?)?;
+                let a = (hex_digit(*bytes.get(6)?)? << 4) | hex_digit(*bytes.get(7)?)?;
+                Some([r, g, b, a])
+            }
+            _ => None,
+        };
+    }
+
+    let key = trimmed.to_ascii_lowercase();
+    let rgb = match key.as_str() {
+        "red" => [255, 0, 0],
+        "green" => [0, 128, 0],
+        "lime" => [0, 255, 0],
+        "blue" => [0, 0, 255],
+        "yellow" => [255, 255, 0],
+        "cyan" | "aqua" => [0, 255, 255],
+        "magenta" | "fuchsia" => [255, 0, 255],
+        "white" => [255, 255, 255],
+        "black" => [0, 0, 0],
+        "gray" | "grey" => [128, 128, 128],
+        "silver" => [192, 192, 192],
+        "lightgray" | "lightgrey" => [211, 211, 211],
+        "darkgray" | "darkgrey" => [169, 169, 169],
+        "dimgray" | "dimgrey" => [105, 105, 105],
+        "orange" => [255, 165, 0],
+        "darkorange" => [255, 140, 0],
+        "orangered" => [255, 69, 0],
+        "gold" => [255, 215, 0],
+        "purple" => [128, 0, 128],
+        "indigo" => [75, 0, 130],
+        "violet" => [238, 130, 238],
+        "pink" => [255, 192, 203],
+        "hotpink" => [255, 105, 180],
+        "brown" => [165, 42, 42],
+        "maroon" => [128, 0, 0],
+        "navy" => [0, 0, 128],
+        "teal" => [0, 128, 128],
+        "olive" => [128, 128, 0],
+        "coral" => [255, 127, 80],
+        "crimson" => [220, 20, 60],
+        "salmon" => [250, 128, 114],
+        "tomato" => [255, 99, 71],
+        "skyblue" => [135, 206, 235],
+        "steelblue" => [70, 130, 180],
+        "royalblue" => [65, 105, 225],
+        "dodgerblue" => [30, 144, 255],
+        "midnightblue" => [25, 25, 112],
+        "lightblue" => [173, 216, 230],
+        "darkblue" => [0, 0, 139],
+        "lightgreen" => [144, 238, 144],
+        "darkgreen" => [0, 100, 0],
+        "forestgreen" => [34, 139, 34],
+        "seagreen" => [46, 139, 87],
+        "mediumseagreen" => [60, 179, 113],
+        "springgreen" => [0, 255, 127],
+        "darkred" => [139, 0, 0],
+        "firebrick" => [178, 34, 34],
+        "chocolate" => [210, 105, 30],
+        "sienna" => [160, 82, 45],
+        "peru" => [205, 133, 63],
+        "tan" => [210, 180, 140],
+        "wheat" => [245, 222, 179],
+        "khaki" => [240, 230, 140],
+        "goldenrod" => [218, 165, 32],
+        "ivory" => [255, 255, 240],
+        "lavender" => [230, 230, 250],
+        "plum" => [221, 160, 221],
+        "turquoise" => [64, 224, 208],
+        "slategray" | "slategrey" => [112, 128, 144],
+        _ => return None,
+    };
+    Some([rgb[0], rgb[1], rgb[2], 255])
 }
 
 fn append_chr(out: &mut String, val: &Value) {

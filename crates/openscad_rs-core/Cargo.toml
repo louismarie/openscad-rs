@@ -8,6 +8,7 @@ repository.workspace = true
 [dependencies]
 serde.workspace = true
 thiserror.workspace = true
+ttf-parser.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

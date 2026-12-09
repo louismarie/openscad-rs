@@ -1,0 +1,8 @@
+{
+  "scad": "text(\"CAD\", size=10, font=\"DejaVu Sans\", halign=\"center\", valign=\"center\", $fn=16);\n",
+  "mode": "2d",
+  "expected_area_2d": 94.714,
+  "expected_bbox_2d": [-13.82, -5.13, 14.03, 5.37],
+  "volume_tol": 2.0,
+  "bbox_tol": 0.1
+}

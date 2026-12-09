@@ -163,6 +163,7 @@ pub fn make_box(sx: f64, sy: f64, sz: f64, center: bool) -> TriangleMesh {
     TriangleMesh {
         vertices,
         triangles,
+        triangle_colors: Vec::new(),
     }
 }
 
@@ -225,6 +226,7 @@ pub fn make_sphere(r: f64, segments: usize) -> TriangleMesh {
     TriangleMesh {
         vertices,
         triangles,
+        triangle_colors: Vec::new(),
     }
 }
 
@@ -268,6 +270,7 @@ pub fn make_cylinder_full(h: f64, r1: f64, r2: f64, center: bool, segments: usiz
         TriangleMesh {
             vertices,
             triangles,
+            triangle_colors: Vec::new(),
         }
     } else if has_bot {
         // Cone with base at z0 (r1) and apex at z1
@@ -290,6 +293,7 @@ pub fn make_cylinder_full(h: f64, r1: f64, r2: f64, center: bool, segments: usiz
         TriangleMesh {
             vertices,
             triangles,
+            triangle_colors: Vec::new(),
         }
     } else {
         // Inverted cone with apex at z0 and top disk at z1 (r2)
@@ -312,6 +316,7 @@ pub fn make_cylinder_full(h: f64, r1: f64, r2: f64, center: bool, segments: usiz
         TriangleMesh {
             vertices,
             triangles,
+            triangle_colors: Vec::new(),
         }
     }
 }
@@ -397,6 +402,7 @@ pub fn make_polyhedron(points: Vec<Vec3>, faces: &[Vec<usize>]) -> ScadResult<Tr
     let mut mesh = TriangleMesh {
         vertices: points,
         triangles,
+        triangle_colors: Vec::new(),
     };
     // OpenSCAD polyhedron faces are specified CW viewed from outside; orient closed mesh outward.
     if mesh.signed_volume() < 0.0 {
