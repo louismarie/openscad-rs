@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 24;\narm_r = 18;\ndifference() {\n    union() {\n        linear_extrude(height = 4) {\n            circle(r = 10);\n            for (i = [0 : 2])\n                rotate([0, 0, i * 120])\n                    hull() {\n                        circle(r = 6);\n                        translate([arm_r, 0]) circle(r = 6);\n                    }\n        }\n        for (i = [0 : 2])\n            rotate([0, 0, i * 120])\n                translate([arm_r, 0, 4])\n                    cylinder(h = 6, r = 4.5);\n    }\n    translate([0, 0, -1]) cylinder(h = 6, r = 4.5);\n    for (i = [0 : 2])\n        rotate([0, 0, i * 120])\n            translate([arm_r, 0, -1])\n                cylinder(h = 12, r = 2.1);\n}\n",
+  "expected_min": [
+    -15.0,
+    -21.5885,
+    0.0
+  ],
+  "expected_max": [
+    24.0,
+    21.5885,
+    10.0
+  ],
+  "expected_volume": 3635.375,
+  "volume_tol": 54.531,
+  "bbox_tol": 0.05,
+  "expected_watertight": true,
+  "expected_euler": -6
+}

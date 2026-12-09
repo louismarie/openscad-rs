@@ -1,0 +1,23 @@
+{
+  "scad": "/* [Dimensions] */\n// Overall plate width in mm\nplate_w = 40; // [20:5:120]\n// Overall plate depth in mm\nplate_d = 30; // [20:5:100]\n// Plate thickness in mm\nplate_h = 4; // [2:0.5:12]\n\n/* [Style] */\n// Corner treatment mode\ncorner_mode = \"round\"; // [round, chamfer, square]\n// Center bore preset size\nbore_tier = 1; // [0:Small, 1:Medium, 2:Large]\n// Include corner mounting holes\nmount_holes = true;\n\n/* [Hidden] */\n$fn = 24;\nbore_r = (bore_tier == 0) ? 4 : (bore_tier == 1 ? 7 : 10);\n\nlinear_extrude(height = plate_h)\n    difference() {\n        if (corner_mode == \"round\")\n            offset(r = 3, $fn = 16) square([plate_w - 6, plate_d - 6], center = true);\n        else if (corner_mode == \"chamfer\")\n            offset(delta = 3, chamfer = true) square([plate_w - 6, plate_d - 6], center = true);\n        else\n            square([plate_w, plate_d], center = true);\n\n        circle(r = bore_r);\n        if (mount_holes)\n            for (sx = [-1, 1], sy = [-1, 1])\n                translate([sx * (plate_w / 2 - 5), sy * (plate_d / 2 - 5)])\n                    circle(r = 1.8, $fn = 16);\n    }\n",
+  "expected_min": [
+    -25.0,
+    -15.0,
+    0.0
+  ],
+  "expected_max": [
+    25.0,
+    15.0,
+    4.0
+  ],
+  "expected_volume": 4574.254,
+  "volume_tol": 68.614,
+  "bbox_tol": 0.05,
+  "expected_watertight": true,
+  "expected_euler": -8,
+  "define_args": [
+    "plate_w=50",
+    "corner_mode=\"chamfer\"",
+    "bore_tier=2"
+  ]
+}

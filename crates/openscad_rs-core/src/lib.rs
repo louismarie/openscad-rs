@@ -2,6 +2,7 @@
 
 pub mod ast;
 pub mod csg;
+pub mod customizer;
 pub mod error;
 pub mod eval;
 pub mod export;
@@ -22,6 +23,9 @@ pub use csg::{
     csg_difference, csg_difference_many, csg_intersection, csg_intersection_many, csg_union,
     csg_union_many,
 };
+pub use customizer::{
+    extract_customizer_params, CustomizerParam, CustomizerSpec, ParamOption, ParamType, ParamValue,
+};
 pub use error::{ScadError, ScadResult};
 pub use eval::{
     compile_scad, compile_scad_file, compile_scad_file_ordered, compile_scad_full,
@@ -33,7 +37,10 @@ pub use export::{
     export_svg, import_obj, import_off, import_stl, inspect_3mf_zip,
 };
 pub use extrude::{linear_extrude, rotate_extrude, triangulate_polygon_2d};
-pub use geom2d::{offset_2d, project_mesh_to_2d, union_2d_polygons};
+pub use geom2d::{
+    difference_2d_polygons, intersection_2d_polygons, offset_2d, project_mesh_to_2d,
+    union_2d_polygons,
+};
 pub use hull::{convex_hull_2d, convex_hull_3d};
 pub use import2d::{center_geometry_2d, import_dxf, import_svg};
 pub use math::{Aabb, Mat4, Vec2, Vec3};
@@ -333,8 +340,9 @@ mod tests {
         let m = analyze_mesh(&compile_scad(scad).unwrap());
         assert!(m.is_watertight);
         assert_eq!(m.euler_characteristic, 2);
-        // Frustum volume = h/3 * A * (1 + s + s^2) = 12/3 * 100 * (1 + 0.5 + 0.25) = 700
-        assert_close(m.volume, 700.0, 5.0);
+        // Exact upstream OpenSCAD CGAL parity (132 facets, vol=721.735)
+        assert_eq!(m.triangle_count, 132);
+        assert_close(m.volume, 721.735, 1e-2);
     }
 
     #[test]
@@ -1934,5 +1942,330 @@ mod tests {
         assert_eq!(m_spheres.euler_characteristic, 2);
         // Analytic union of two r=6 spheres separated by d=6: 2*V - V_lens = 2*(4/3*pi*216) - (pi/12)*(12+6)*(12-6)^2 = 1809.56 - 282.74 = 1526.81
         assert!((m_spheres.volume - 1526.8).abs() < 60.0);
+    }
+
+    #[test]
+    fn test_55_twisted_scaled_linear_extrude_with_holes_cgal_parity() {
+        // Rotate-before-scale parity vs upstream CGAL:
+        // linear_extrude(height=20, twist=90, slices=20, scale=[0.5, 1.5]) square([10, 6], center=true)
+        let m = analyze_mesh(
+            &compile_scad(
+                "linear_extrude(height=20, twist=90, slices=20, scale=[0.5, 1.5]) square([10, 6], center=true);",
+            )
+            .unwrap(),
+        );
+        assert!(m.is_watertight);
+        assert!(m.is_outward_winding);
+        assert_eq!(m.euler_characteristic, 2);
+        assert_close(m.bbox_min[0], -5.145, 5e-3);
+        assert_close(m.bbox_max[0], 5.145, 5e-3);
+        assert_close(m.bbox_min[1], -7.955, 5e-3);
+        assert_close(m.bbox_max[1], 7.955, 5e-3);
+        assert_close(m.volume, 1134.88, 5.0);
+
+        // Hollow twisted & non-uniformly scaled vase via 2D difference()
+        let hollow = analyze_mesh(
+            &compile_scad(
+                "linear_extrude(height=20, twist=90, slices=20, scale=[0.6, 0.8]) difference() { circle(r=10, $fn=24); circle(r=5, $fn=24); }",
+            )
+            .unwrap(),
+        );
+        assert!(hollow.is_watertight);
+        assert!(hollow.is_outward_winding);
+        assert_eq!(hollow.euler_characteristic, 0);
+        assert_close(hollow.volume, 3393.53, 25.0);
+
+        // Single-axis collapse scale=[0, 1] produces watertight wedge
+        let wedge = analyze_mesh(
+            &compile_scad("linear_extrude(height=20, scale=[0, 1]) square([10, 6], center=true);")
+                .unwrap(),
+        );
+        assert!(wedge.is_watertight);
+        assert!(wedge.is_outward_winding);
+        assert_eq!(wedge.euler_characteristic, 2);
+        assert_close(wedge.volume, 600.0, 1e-3);
+    }
+
+    #[test]
+    fn test_56_partial_rotate_extrude_negative_x_and_hollow_bend() {
+        // Negative-X 270-degree revolution matching upstream CGAL volume & bbox
+        let neg270 = analyze_mesh(
+            &compile_scad("rotate_extrude(angle=270, $fn=32) translate([-15, 0]) square([4, 8]);")
+                .unwrap(),
+        );
+        assert!(neg270.is_watertight);
+        assert!(neg270.is_outward_winding);
+        assert_eq!(neg270.euler_characteristic, 2);
+        assert_close(neg270.volume, 1947.7813, 1e-2);
+        assert_close(neg270.bbox_min[0], -15.0, 1e-3);
+        assert_close(neg270.bbox_max[0], 15.0, 1e-3);
+
+        // Negative-X 90-degree revolution sits in third quadrant (-X, -Y)
+        let neg90 = analyze_mesh(
+            &compile_scad("rotate_extrude(angle=90, $fn=32) translate([-15, 0]) square([4, 8]);")
+                .unwrap(),
+        );
+        assert!(neg90.is_watertight);
+        assert!(neg90.is_outward_winding);
+        assert_eq!(neg90.euler_characteristic, 2);
+        assert_close(neg90.bbox_min[0], -15.0, 1e-3);
+        assert_close(neg90.bbox_max[0], 0.0, 1e-3);
+        assert_close(neg90.bbox_min[1], -15.0, 1e-3);
+        assert_close(neg90.bbox_max[1], 0.0, 1e-3);
+
+        // Hollow 90-degree pipe bend (revolving a 2D annulus!) -> genus 1, chi == 0
+        let bend = analyze_mesh(
+            &compile_scad(
+                "rotate_extrude(angle=90, $fn=32) translate([15, 0]) difference() { circle(r=5, $fn=20); circle(r=3, $fn=20); }",
+            )
+            .unwrap(),
+        );
+        assert!(bend.is_watertight);
+        assert!(bend.is_outward_winding);
+        assert_eq!(bend.euler_characteristic, 0);
+        // Approximate Pappus volume: (pi/2)*15 * pi*(25-9) = 1184.35
+        assert!((bend.volume - 1184.0).abs() < 60.0);
+    }
+
+    #[test]
+    fn test_57_offset_positive_negative_chamfer_round_and_2d_booleans() {
+        // Positive chamfer matches Clipper jtSquare (193.2548)
+        let pos_ch = analyze_mesh(
+            &compile_scad(
+                "linear_extrude(1) offset(delta=2, chamfer=true) square(10, center=true);",
+            )
+            .unwrap(),
+        );
+        assert!(pos_ch.is_watertight);
+        assert_close(pos_ch.volume, 193.2548, 1e-2);
+
+        // Negative chamfer on concave U-shape matches upstream CGAL (125.3726)
+        let neg_ch = analyze_mesh(
+            &compile_scad(
+                "linear_extrude(1) offset(delta=-2, chamfer=true) difference() { square(20, center=true); translate([0, 5]) square([8, 12], center=true); }",
+            )
+            .unwrap(),
+        );
+        assert!(neg_ch.is_watertight);
+        assert_close(neg_ch.volume, 125.3726, 5e-2);
+
+        // Shrinking a rounded square cleanly recovers 10x10 without cusp self-intersection
+        let rt = analyze_mesh(
+            &compile_scad(
+                "linear_extrude(1) offset(r=-2, $fn=16) offset(r=2, $fn=16) square(10, center=true);",
+            )
+            .unwrap(),
+        );
+        assert!(rt.is_watertight);
+        assert_close(rt.volume, 100.0, 0.5);
+
+        // Negative inset pinch-off splits dumbbell cleanly into two 6x6 squares (area = 72)
+        let split = analyze_mesh(
+            &compile_scad(
+                "linear_extrude(1) offset(delta=-2) union() { square([10, 10]); translate([10, 3.5]) square([6, 3]); translate([16, 0]) square([10, 10]); }",
+            )
+            .unwrap(),
+        );
+        assert!(split.is_watertight);
+        assert_close(split.volume, 72.0, 1e-2);
+
+        // 2D intersection()
+        let inter = analyze_mesh(
+            &compile_scad(
+                "linear_extrude(2) intersection() { square([10, 10]); translate([4, 4]) square([10, 10]); }",
+            )
+            .unwrap(),
+        );
+        assert!(inter.is_watertight);
+        assert_close(inter.volume, 72.0, 1e-2);
+    }
+
+    #[test]
+    fn test_58_hull_3d_coplanar_merging_and_2d_multi_cluster() {
+        // 3D hull of two aligned cubes must merge coplanar sides down to 12 clean triangles with chi == 2
+        let h3 = analyze_mesh(
+            &compile_scad("hull() { cube(10); translate([20, 0, 0]) cube(10); }").unwrap(),
+        );
+        assert!(h3.is_watertight);
+        assert!(h3.is_outward_winding);
+        assert_eq!(h3.euler_characteristic, 2);
+        assert_eq!(h3.triangle_count, 12);
+        assert_close(h3.volume, 3000.0, 1e-4);
+
+        // 2D hull over mixed circles & squares
+        let h2 = analyze_mesh(
+            &compile_scad(
+                "linear_extrude(5) hull() { circle(r=6, $fn=24); translate([20, 0]) circle(r=4, $fn=24); translate([10, 12]) square([6, 6], center=true); }",
+            )
+            .unwrap(),
+        );
+        assert!(h2.is_watertight);
+        assert!(h2.is_outward_winding);
+        assert_eq!(h2.euler_characteristic, 2);
+        assert!(h2.volume > 1000.0);
+    }
+
+    #[test]
+    fn test_59_customizer_parameter_extractor() {
+        let scad = r#"
+// File banner comment separated by blank line (must NOT attach to first param)
+
+/* [Dimensions] */
+// Overall box width in millimeters
+width = 80; // [20:5:200]
+// Wall thickness
+wall = 2.4; // [0.8:0.2:6.0]
+// Spinbox precision step
+clearance = 0.25; // [0.05]
+// Outer mounting vector
+dims = [40, 30, 12]; // [10:1:100]
+
+/* [Style] */
+// Profile corner style
+corner_style = "round"; // [round, hex, square]
+// Preset size tier
+size_tier = 1; // [0:Small, 1:Medium, 2:Large]
+// Custom embossed label
+label = "OPENSCAD"; // 16
+// Enable ventilation slots
+vented = true;
+
+/* [Hidden] */
+$fn = 32;
+internal_margin = 0.5;
+derived_inner = width - 2 * wall;
+
+module box() {
+    not_a_param = 999;
+    cube(width);
+}
+box();
+"#;
+        let spec = extract_customizer_params(scad);
+        assert_eq!(spec.tabs, vec!["Dimensions", "Style", "Hidden"]);
+        assert_eq!(spec.parameters.len(), 9);
+
+        let p_width = &spec.parameters[0];
+        assert_eq!(p_width.name, "width");
+        assert_eq!(p_width.tab, "Dimensions");
+        assert!(!p_width.hidden);
+        assert_eq!(p_width.param_type, ParamType::Number);
+        assert_eq!(p_width.default, ParamValue::Number(80.0));
+        assert_eq!(
+            p_width.description.as_deref(),
+            Some("Overall box width in millimeters")
+        );
+        assert_eq!(p_width.min, Some(20.0));
+        assert_eq!(p_width.step, Some(5.0));
+        assert_eq!(p_width.max, Some(200.0));
+
+        let p_clear = &spec.parameters[2];
+        assert_eq!(p_clear.step, Some(0.05));
+        assert_eq!(p_clear.min, None);
+
+        let p_dims = &spec.parameters[3];
+        assert_eq!(p_dims.param_type, ParamType::Vector);
+        assert_eq!(p_dims.min, Some(10.0));
+        assert_eq!(p_dims.step, Some(1.0));
+        assert_eq!(p_dims.max, Some(100.0));
+
+        let p_style = &spec.parameters[4];
+        assert_eq!(p_style.param_type, ParamType::String);
+        let style_opts = p_style.options.as_ref().unwrap();
+        assert_eq!(style_opts.len(), 3);
+        assert_eq!(style_opts[0].value, ParamValue::String("round".to_string()));
+        assert_eq!(style_opts[2].label, "square");
+
+        let p_tier = &spec.parameters[5];
+        assert_eq!(p_tier.param_type, ParamType::Number);
+        let tier_opts = p_tier.options.as_ref().unwrap();
+        assert_eq!(tier_opts.len(), 3);
+        assert_eq!(tier_opts[0].value, ParamValue::Number(0.0));
+        assert_eq!(tier_opts[0].label, "Small");
+        assert_eq!(tier_opts[2].value, ParamValue::Number(2.0));
+        assert_eq!(tier_opts[2].label, "Large");
+
+        let p_label = &spec.parameters[6];
+        assert_eq!(p_label.param_type, ParamType::String);
+        assert_eq!(p_label.max_length, Some(16));
+
+        let p_vented = &spec.parameters[7];
+        assert_eq!(p_vented.param_type, ParamType::Boolean);
+        assert_eq!(p_vented.default, ParamValue::Bool(true));
+
+        let p_hidden = &spec.parameters[8];
+        assert_eq!(p_hidden.name, "internal_margin");
+        assert_eq!(p_hidden.tab, "Hidden");
+        assert!(p_hidden.hidden);
+    }
+
+    proptest! {
+        #[test]
+        fn prop_customizer_extractor_never_panics(src in ".*") {
+            let spec = extract_customizer_params(&src);
+            prop_assert!(spec.tabs.len() <= spec.parameters.len());
+        }
+
+        #[test]
+        fn prop_offset_pos_and_neg_never_panics_and_valid_area(
+            w in 6.0f64..30.0,
+            h in 6.0f64..30.0,
+            d in -4.0f64..4.0,
+            use_r in any::<bool>(),
+            chamfer in any::<bool>(),
+        ) {
+            let g = make_square(w, h, true);
+            let shifted = if use_r {
+                offset_2d(&g, Some(d), None, false, 12.0, 12.0, 2.0)
+            } else {
+                offset_2d(&g, None, Some(d), chamfer, 12.0, 12.0, 2.0)
+            };
+            let area = shifted.total_area();
+            prop_assert!(area.is_finite());
+            prop_assert!(area >= 0.0);
+        }
+
+        #[test]
+        fn prop_twisted_hollow_extrude_watertight(
+            outer_r in 8.0f64..20.0,
+            hole_ratio in 0.25f64..0.65,
+            height in 5.0f64..30.0,
+            twist in -180.0f64..180.0,
+            sx in 0.4f64..1.6,
+            sy in 0.4f64..1.6,
+            slices in 4usize..16,
+        ) {
+            let inner_r = outer_r * hole_ratio;
+            let outer = make_circle(outer_r, 16);
+            let hole = make_circle(inner_r, 16);
+            let ring = difference_2d_polygons(&outer, &[hole]);
+            let mesh = linear_extrude(&ring, height, false, twist, [sx, sy], slices);
+            let m = analyze_mesh(&mesh);
+            prop_assert!(m.all_vertices_finite);
+            prop_assert!(m.is_watertight);
+            prop_assert!(m.is_outward_winding);
+            prop_assert_eq!(m.euler_characteristic, 0);
+            prop_assert!(m.volume > 0.0);
+        }
+
+        #[test]
+        fn prop_rotate_extrude_partial_and_neg_x_watertight(
+            offset_x in 4.0f64..18.0,
+            neg_x in any::<bool>(),
+            w in 2.0f64..6.0,
+            h in 2.0f64..10.0,
+            angle in 20.0f64..340.0,
+        ) {
+            let mut g = make_square(w, h, false);
+            let tx = if neg_x { -(offset_x + w) } else { offset_x };
+            g.transform(&Mat4::translate(tx, 0.0, 0.0));
+            let mesh = rotate_extrude(&g, angle, 16.0, 12.0, 2.0);
+            let m = analyze_mesh(&mesh);
+            prop_assert!(m.all_vertices_finite);
+            prop_assert!(m.is_watertight);
+            prop_assert!(m.is_outward_winding);
+            prop_assert_eq!(m.euler_characteristic, 2);
+            prop_assert!(m.volume > 0.0);
+        }
     }
 }

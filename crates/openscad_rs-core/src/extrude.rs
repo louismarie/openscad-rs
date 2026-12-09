@@ -94,21 +94,56 @@ fn bridge_hole(pts: &[Vec2], outer: Vec<usize>, hole: &[usize]) -> Vec<usize> {
         let dx = o_pt.0 - m_pt.0;
         let dy = o_pt.1 - m_pt.1;
         let dist = dx * dx + dy * dy;
+        if dist < 1e-18 {
+            continue;
+        }
         let is_right = dx >= -1e-9;
 
-        // Check that the bridge segment (m_pt -> o_pt) does not cross any outer edge.
+        // Ensure the bridge segment enters the local interior cone at `outer[pos]`.
+        // This is critical when `outer` already contains duplicated bridge vertices from prior holes.
+        let prev_idx = outer.get((pos + n - 1) % n).copied();
+        let next_idx = outer.get((pos + 1) % n).copied();
+        if let (Some(pi), Some(ni)) = (prev_idx, next_idx) {
+            if let (Some(&p_prev), Some(&p_next)) = (pts.get(pi), pts.get(ni)) {
+                if !in_local_interior_cone(p_prev, o_pt, p_next, m_pt) {
+                    continue;
+                }
+            }
+        }
+
+        // Check that the bridge segment (m_pt -> o_pt) does not cross any outer edge or hole edge.
         let mut intersects = false;
         for i in 0..n {
             let (Some(&a_idx), Some(&b_idx)) = (outer.get(i), outer.get((i + 1) % n)) else {
                 continue;
             };
-            if a_idx == o_idx || b_idx == o_idx {
+            if a_idx == o_idx || b_idx == o_idx || a_idx == hole_vert_idx || b_idx == hole_vert_idx
+            {
                 continue;
             }
             if let (Some(&a), Some(&b)) = (pts.get(a_idx), pts.get(b_idx)) {
-                if segments_properly_intersect(m_pt, o_pt, a, b) {
+                if segments_properly_intersect(m_pt, o_pt, a, b)
+                    || point_strictly_on_segment(a, m_pt, o_pt)
+                {
                     intersects = true;
                     break;
+                }
+            }
+        }
+        if !intersects && !is_right {
+            let hn = hole.len();
+            for i in 0..hn {
+                let (Some(&a_idx), Some(&b_idx)) = (hole.get(i), hole.get((i + 1) % hn)) else {
+                    continue;
+                };
+                if a_idx == hole_vert_idx || b_idx == hole_vert_idx {
+                    continue;
+                }
+                if let (Some(&a), Some(&b)) = (pts.get(a_idx), pts.get(b_idx)) {
+                    if segments_properly_intersect(m_pt, o_pt, a, b) {
+                        intersects = true;
+                        break;
+                    }
                 }
             }
         }
@@ -148,6 +183,31 @@ fn bridge_hole(pts: &[Vec2], outer: Vec<usize>, hole: &[usize]) -> Vec<usize> {
 
 fn orient2d(a: Vec2, b: Vec2, c: Vec2) -> f64 {
     (b - a).cross(c - a)
+}
+
+fn in_local_interior_cone(prev: Vec2, curr: Vec2, next: Vec2, target: Vec2) -> bool {
+    let turn = orient2d(prev, curr, next);
+    if turn >= -1e-10 {
+        // Convex or straight corner: interior is to the left of both incident edges.
+        orient2d(prev, curr, target) >= -1e-9 && orient2d(curr, next, target) >= -1e-9
+    } else {
+        // Reflex corner: exterior is the narrow wedge to the right of both edges.
+        !(orient2d(prev, curr, target) < -1e-9 && orient2d(curr, next, target) < -1e-9)
+    }
+}
+
+fn point_strictly_on_segment(p: Vec2, a: Vec2, b: Vec2) -> bool {
+    let ab = b - a;
+    let len_sq = ab.0 * ab.0 + ab.1 * ab.1;
+    if len_sq < 1e-18 {
+        return false;
+    }
+    let cross = (p - a).cross(ab).abs();
+    if cross * cross > 1e-16 * len_sq {
+        return false;
+    }
+    let t = ((p.0 - a.0) * ab.0 + (p.1 - a.1) * ab.1) / len_sq;
+    t > 1e-6 && t < 1.0 - 1e-6
 }
 
 fn segments_properly_intersect(a: Vec2, b: Vec2, c: Vec2, d: Vec2) -> bool {
@@ -354,7 +414,7 @@ fn extrude_single_polygon(
         return TriangleMesh::empty();
     }
 
-    let top_collapsed = scale_end[0] <= 1e-9 && scale_end[1] <= 1e-9;
+    let top_collapsed = scale_end[0] <= 1e-9 || scale_end[1] <= 1e-9;
 
     let mut vertices = Vec::with_capacity(pts_per_slice * (slices + 1));
     for k in 0..=slices {
@@ -362,16 +422,14 @@ fn extrude_single_polygon(
         let z = z0 + t * height;
         let sx = 1.0 + (scale_end[0] - 1.0) * t;
         let sy = 1.0 + (scale_end[1] - 1.0) * t;
-        // OpenSCAD twist is clockwise around +Z as z increases.
+        // OpenSCAD twist is clockwise around +Z as z increases, applied BEFORE non-uniform scale.
         let angle = -deg_to_rad(twist_deg * t);
         let (sa, ca) = angle.sin_cos();
 
         for &p in &base_pts {
-            let px = p.0 * sx;
-            let py = p.1 * sy;
-            let rx = px * ca - py * sa;
-            let ry = px * sa + py * ca;
-            vertices.push(Vec3(rx, ry, z));
+            let rx = p.0 * ca - p.1 * sa;
+            let ry = p.0 * sa + p.1 * ca;
+            vertices.push(Vec3(rx * sx, ry * sy, z));
         }
     }
 
@@ -383,32 +441,24 @@ fn extrude_single_polygon(
     }
 
     // Side walls between slice k and k+1.
-    let use_quad_center = twist_deg.abs() > 1e-9;
+    // Match upstream OpenSCAD quad diagonal choice: flips with twist sign AND for CW hole rings
+    // so both outer and hole walls follow the same helical ruling direction.
+    let base_flip_diag = twist_deg < 0.0;
     for k in 0..slices {
         let off0 = k * pts_per_slice;
         let off1 = (k + 1) * pts_per_slice;
-        for &(start, len) in &ring_ranges {
+        for (ring_idx, &(start, len)) in ring_ranges.iter().enumerate() {
+            let is_hole = ring_idx > 0;
+            let flip_diag = base_flip_diag ^ is_hole;
             for i in 0..len {
                 let next = (i + 1) % len;
                 let u0 = off0 + start + i;
                 let v0 = off0 + start + next;
                 let u1 = off1 + start + i;
                 let v1 = off1 + start + next;
-                if use_quad_center {
-                    if let (Some(&pu0), Some(&pv0), Some(&pu1), Some(&pv1)) = (
-                        vertices.get(u0),
-                        vertices.get(v0),
-                        vertices.get(u1),
-                        vertices.get(v1),
-                    ) {
-                        let mid = (pu0 + pv0 + pu1 + pv1).scale(0.25);
-                        let m_idx = vertices.len();
-                        vertices.push(mid);
-                        triangles.push([u0, v0, m_idx]);
-                        triangles.push([v0, v1, m_idx]);
-                        triangles.push([v1, u1, m_idx]);
-                        triangles.push([u1, u0, m_idx]);
-                    }
+                if flip_diag {
+                    triangles.push([u0, v0, u1]);
+                    triangles.push([v0, v1, u1]);
                 } else {
                     triangles.push([u0, v0, v1]);
                     triangles.push([u0, v1, u1]);

@@ -1,0 +1,18 @@
+{
+  "scad": "hull() {\n    cube([16, 12, 4], center = true);\n    translate([18, 0, 2]) cube([10, 12, 8], center = true);\n    translate([0, 0, 8]) cylinder(h = 4, r = 5, center = true, $fn = 20);\n}\n",
+  "expected_min": [
+    -8.0,
+    -6.0,
+    -2.0
+  ],
+  "expected_max": [
+    23.0,
+    6.0,
+    10.0
+  ],
+  "expected_volume": 3743.842,
+  "volume_tol": 56.158,
+  "bbox_tol": 0.05,
+  "expected_watertight": true,
+  "expected_euler": 2
+}

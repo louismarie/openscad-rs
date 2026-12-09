@@ -1,0 +1,18 @@
+{
+  "scad": "lobes = 10;\nsteps = 60;\nr_base = 12;\namp = 1.2;\nouter_pts = [\n    for (i = [0 : steps - 1])\n        let(a = i * 360 / steps, r = r_base + amp * cos(lobes * a))\n        [r * cos(a), r * sin(a)]\n];\ninner_pts = [\n    for (i = [0 : steps - 1])\n        let(a = i * 360 / steps, r = (r_base - 2.2) + amp * 0.6 * cos(lobes * a))\n        [r * cos(a), r * sin(a)]\n];\nunion() {\n    linear_extrude(height = 24, twist = 45, scale = [1.15, 1.15], slices = 16)\n        difference() {\n            polygon(points = outer_pts);\n            polygon(points = inner_pts);\n        }\n    cylinder(h = 2.4, r = r_base - 1.35, $fn = 30);\n}\n",
+  "expected_min": [
+    -14.9931,
+    -14.9931,
+    0.0
+  ],
+  "expected_max": [
+    14.9931,
+    14.9931,
+    24.0
+  ],
+  "expected_volume": 4938.249,
+  "volume_tol": 74.074,
+  "bbox_tol": 0.05,
+  "expected_watertight": true,
+  "expected_euler": 2
+}

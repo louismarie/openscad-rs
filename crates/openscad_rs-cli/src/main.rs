@@ -1,9 +1,10 @@
 #![forbid(unsafe_code)]
 
-use clap::{Parser, ValueEnum};
+use clap::{Parser, Subcommand, ValueEnum};
 use openscad_rs_core::{
     analyze_mesh, compile_scad_file_ordered, export_3mf, export_dxf, export_obj, export_off,
-    export_stl_ascii, export_stl_binary, export_svg, parse_define_arg,
+    export_stl_ascii, export_stl_binary, export_svg, extract_customizer_params, parse_define_arg,
+    ParamType, ParamValue,
 };
 use std::fs;
 use std::path::PathBuf;
@@ -23,13 +24,31 @@ enum ExportFormat {
     Dxf,
 }
 
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// Extract OpenSCAD/Thingiverse Customizer parameter metadata from a .scad file
+    Params {
+        /// Input .scad script file
+        #[arg(value_name = "INPUT.scad")]
+        input: PathBuf,
+
+        /// Emit structured Customizer metadata as JSON
+        #[arg(long = "json")]
+        json: bool,
+    },
+}
+
 #[derive(Debug, Parser)]
 #[command(
     name = "openscad-rs",
     version,
-    about = "Pure-Rust .scad compiler, parallel BSP CSG engine, and STL/OBJ/OFF/3MF/SVG/DXF exporter compatible with OpenSCAD."
+    about = "Pure-Rust .scad compiler, parallel BSP CSG engine, Customizer metadata extractor, and STL/OBJ/OFF/3MF/SVG/DXF exporter compatible with OpenSCAD.",
+    args_conflicts_with_subcommands = true
 )]
 struct Cli {
+    #[command(subcommand)]
+    command: Option<Command>,
+
     /// Output file path (.stl, .obj, .off, .3mf, .svg, or .dxf)
     #[arg(short = 'o', long = "output", value_name = "FILE")]
     output: Option<PathBuf>,
@@ -83,7 +102,95 @@ fn infer_format(output: &std::path::Path, explicit: Option<ExportFormat>) -> Exp
     }
 }
 
+fn format_param_value(v: &ParamValue) -> String {
+    match v {
+        ParamValue::Number(n) => {
+            if (n - n.round()).abs() < 1e-12 && n.abs() < 1e15 {
+                format!("{}", n.round() as i64)
+            } else {
+                format!("{n}")
+            }
+        }
+        ParamValue::Bool(b) => b.to_string(),
+        ParamValue::String(s) => format!("{s:?}"),
+        ParamValue::Vector(items) => {
+            let parts: Vec<String> = items.iter().map(format_param_value).collect();
+            format!("[{}]", parts.join(", "))
+        }
+    }
+}
+
+fn run_params(input: PathBuf, as_json: bool) -> Result<(), String> {
+    let src = fs::read_to_string(&input)
+        .map_err(|e| format!("failed to read '{}': {e}", input.display()))?;
+    let spec = extract_customizer_params(&src);
+
+    if as_json {
+        let payload = serde_json::json!({
+            "file": input.display().to_string(),
+            "tabs": spec.tabs,
+            "parameters": spec.parameters,
+        });
+        let pretty = serde_json::to_string_pretty(&payload)
+            .map_err(|e| format!("failed to serialize Customizer JSON: {e}"))?;
+        println!("{pretty}");
+        return Ok(());
+    }
+
+    for tab in &spec.tabs {
+        println!("[{tab}]");
+        for p in spec.parameters.iter().filter(|p| &p.tab == tab) {
+            let ty = match p.param_type {
+                ParamType::Number => "number",
+                ParamType::Boolean => "boolean",
+                ParamType::String => "string",
+                ParamType::Vector => "vector",
+            };
+            let mut meta = Vec::new();
+            if let (Some(mn), Some(mx)) = (p.min, p.max) {
+                if let Some(st) = p.step {
+                    meta.push(format!("range=[{mn}:{st}:{mx}]"));
+                } else {
+                    meta.push(format!("range=[{mn}:{mx}]"));
+                }
+            } else if let Some(st) = p.step {
+                meta.push(format!("step={st}"));
+            }
+            if let Some(ml) = p.max_length {
+                meta.push(format!("max_length={ml}"));
+            }
+            if let Some(ref opts) = p.options {
+                let labels: Vec<String> = opts
+                    .iter()
+                    .map(|o| format!("{} ({})", o.label, format_param_value(&o.value)))
+                    .collect();
+                meta.push(format!("options=[{}]", labels.join(", ")));
+            }
+            let meta_str = if meta.is_empty() {
+                String::new()
+            } else {
+                format!("  {}", meta.join(" "))
+            };
+            println!(
+                "  {} ({}) = {}{}",
+                p.name,
+                ty,
+                format_param_value(&p.default),
+                meta_str
+            );
+            if let Some(ref desc) = p.description {
+                println!("    # {desc}");
+            }
+        }
+    }
+    Ok(())
+}
+
 fn run(cli: Cli) -> Result<(), String> {
+    if let Some(Command::Params { input, json }) = cli.command {
+        return run_params(input, json);
+    }
+
     if cli.info {
         println!(
             "openscad-rs v{} targeting compatibility with openscad/openscad (C++/CGAL)",
@@ -94,7 +201,7 @@ fn run(cli: Cli) -> Result<(), String> {
 
     let Some(input_path) = cli.input else {
         return Err(
-            "missing input .scad file (usage: openscad-rs -o out.stl input.scad [-D var=val]... [--stats])"
+            "missing input .scad file (usage: openscad-rs -o out.stl input.scad [-D var=val]... [--stats] | openscad-rs params input.scad --json)"
                 .to_string(),
         );
     };
@@ -226,10 +333,23 @@ mod tests {
             "part.scad",
         ])
         .unwrap();
+        assert!(cli.command.is_none());
         assert_eq!(cli.output, Some(PathBuf::from("part.stl")));
         assert_eq!(cli.input, Some(PathBuf::from("part.scad")));
         assert_eq!(cli.defines, vec!["r=5", "h=20"]);
         assert!(cli.stats);
+    }
+
+    #[test]
+    fn test_cli_params_subcommand() {
+        let cli = Cli::try_parse_from(["openscad-rs", "params", "box.scad", "--json"]).unwrap();
+        match cli.command {
+            Some(Command::Params { input, json }) => {
+                assert_eq!(input, PathBuf::from("box.scad"));
+                assert!(json);
+            }
+            None => panic!("expected params subcommand"),
+        }
     }
 
     #[test]

@@ -1,0 +1,18 @@
+{
+  "scad": "linear_extrude(height = 5)\n    difference() {\n        offset(r = 3, $fn = 16) square([24, 18], center = true);\n        offset(r = -3, $fn = 16) square([24, 18], center = true);\n    }\n",
+  "expected_min": [
+    -15.0,
+    -12.0,
+    0.0
+  ],
+  "expected_max": [
+    15.0,
+    12.0,
+    5.0
+  ],
+  "expected_volume": 2477.765,
+  "volume_tol": 37.166,
+  "bbox_tol": 0.05,
+  "expected_watertight": true,
+  "expected_euler": 0
+}

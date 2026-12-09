@@ -1,0 +1,18 @@
+{
+  "scad": "rotate_extrude(angle = 90, $fn = 32)\n    translate([16, 0])\n        difference() {\n            circle(r = 5.5, $fn = 20);\n            circle(r = 3.5, $fn = 20);\n        }\n",
+  "expected_min": [
+    0.0,
+    0.0,
+    -5.5
+  ],
+  "expected_max": [
+    21.5,
+    21.5,
+    5.5
+  ],
+  "expected_volume": 1388.994,
+  "volume_tol": 20.835,
+  "bbox_tol": 0.05,
+  "expected_watertight": true,
+  "expected_euler": 0
+}

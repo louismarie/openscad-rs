@@ -1,0 +1,18 @@
+{
+  "scad": "n = 5;\nr_out = 12;\nr_in = 6;\nstar_pts = [\n    for (i = [0 : 2 * n - 1])\n        let(a = i * 180 / n, r = (i % 2 == 0) ? r_out : r_in)\n        [r * cos(a), r * sin(a)]\n];\nlinear_extrude(height = 26, twist = 120, scale = [0.7, 1.2], slices = 24, center = true)\n    difference() {\n        polygon(points = star_pts);\n        circle(r = 2.8, $fn = 16);\n    }\n",
+  "expected_min": [
+    -11.0433,
+    -13.8471,
+    -13.0
+  ],
+  "expected_max": [
+    12.0,
+    14.3211,
+    13.0
+  ],
+  "expected_volume": 4638.599,
+  "volume_tol": 69.579,
+  "bbox_tol": 0.05,
+  "expected_watertight": true,
+  "expected_euler": 0
+}

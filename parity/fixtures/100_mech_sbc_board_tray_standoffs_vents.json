@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 20;\nbw = 62;\nbd = 44;\nbase_t = 2.5;\nwall_h = 10;\nwall_t = 2.2;\ndifference() {\n    union() {\n        linear_extrude(height = base_t)\n            offset(r = 3, $fn = 12)\n                square([bw - 6, bd - 6], center = true);\n        linear_extrude(height = wall_h)\n            difference() {\n                offset(r = 3, $fn = 12) square([bw - 6, bd - 6], center = true);\n                offset(r = 1.5, $fn = 12) square([bw - 6 - wall_t * 2, bd - 6 - wall_t * 2], center = true);\n            }\n        for (sx = [-24, 24], sy = [-16, 16])\n            translate([sx, sy, base_t])\n                cylinder(h = 5, r = 3.2);\n    }\n    for (sx = [-24, 24], sy = [-16, 16])\n        translate([sx, sy, base_t + 1])\n            cylinder(h = 6, r = 1.4);\n    for (vx = [-15, -5, 5, 15])\n        translate([vx, 0, -1])\n            linear_extrude(height = base_t + 2)\n                hull() {\n                    translate([0, -10]) circle(r = 1.6, $fn = 12);\n                    translate([0, 10]) circle(r = 1.6, $fn = 12);\n                }\n    translate([bw / 2 - 3, 0, base_t + 2])\n        cube([8, 16, 8], center = true);\n}\n",
+  "expected_min": [
+    -31.0,
+    -22.0,
+    0.0
+  ],
+  "expected_max": [
+    31.0,
+    22.0,
+    10.0
+  ],
+  "expected_volume": 11406.06,
+  "volume_tol": 171.091,
+  "bbox_tol": 0.05,
+  "expected_watertight": true,
+  "expected_euler": -8
+}

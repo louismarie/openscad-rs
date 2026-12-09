@@ -1,0 +1,18 @@
+{
+  "scad": "rotate_extrude(angle = 180, $fn = 32)\n    translate([-18, 0])\n        polygon(points = [[0, 0], [5, 0], [5, 6], [2, 9], [0, 9]]);\n",
+  "expected_min": [
+    -18.0,
+    -18.0,
+    0.0
+  ],
+  "expected_max": [
+    18.0,
+    0.0,
+    9.0
+  ],
+  "expected_volume": 1980.557,
+  "volume_tol": 29.708,
+  "bbox_tol": 0.05,
+  "expected_watertight": true,
+  "expected_euler": 2
+}

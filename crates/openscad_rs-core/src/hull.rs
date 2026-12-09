@@ -1,5 +1,5 @@
 use crate::math::{quantize_vec3, Vec2, Vec3};
-use crate::mesh::{compact_mesh, weld_mesh, TriangleMesh};
+use crate::mesh::{analyze_mesh, compact_mesh, fix_t_junctions, weld_mesh, TriangleMesh};
 use crate::primitives::{ring_signed_area, Geometry2D, Polygon2D};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -289,16 +289,236 @@ pub fn convex_hull_3d(meshes: &[TriangleMesh]) -> TriangleMesh {
         faces.extend(new_faces);
     }
 
-    let triangles: Vec<[usize; 3]> = faces.into_iter().filter(|f| f.alive).map(|f| f.v).collect();
+    let alive_faces: Vec<HullFace> = faces.into_iter().filter(|f| f.alive).collect();
+    let raw_triangles: Vec<[usize; 3]> = alive_faces.iter().map(|f| f.v).collect();
+    let mut raw_mesh = compact_mesh(&weld_mesh(&TriangleMesh {
+        vertices: pts.clone(),
+        triangles: raw_triangles,
+        triangle_colors: Vec::new(),
+    }));
+    if raw_mesh.signed_volume() < 0.0 {
+        raw_mesh.invert();
+    }
+
+    // Merge coplanar faces into minimal clean convex facets and verify manifold Euler invariant (chi == 2).
+    if let Some(merged) = merge_coplanar_hull_faces(&pts, &alive_faces) {
+        let m = analyze_mesh(&merged);
+        if m.is_watertight && m.euler_characteristic == 2 && m.is_outward_winding {
+            return merged;
+        }
+        let repaired = fix_t_junctions(merged);
+        let mr = analyze_mesh(&repaired);
+        if mr.is_watertight && mr.euler_characteristic == 2 && mr.is_outward_winding {
+            return repaired;
+        }
+    }
+
+    let raw_m = analyze_mesh(&raw_mesh);
+    if !raw_m.is_watertight {
+        let repaired = fix_t_junctions(raw_mesh);
+        return repaired;
+    }
+    raw_mesh
+}
+
+/// Merge adjacent coplanar Quickhull triangles into clean convex polygonal faces,
+/// simplifying redundant collinear vertices symmetrically while preserving all 3D corners.
+fn merge_coplanar_hull_faces(pts: &[Vec3], faces: &[HullFace]) -> Option<TriangleMesh> {
+    let nf = faces.len();
+    if nf < 4 {
+        return None;
+    }
+
+    // Map directed half-edge (u, v) -> face index.
+    let mut edge_to_face: BTreeMap<(usize, usize), usize> = BTreeMap::new();
+    for (fi, f) in faces.iter().enumerate() {
+        edge_to_face.insert((f.v[0], f.v[1]), fi);
+        edge_to_face.insert((f.v[1], f.v[2]), fi);
+        edge_to_face.insert((f.v[2], f.v[0]), fi);
+    }
+
+    const NORMAL_DOT_MIN: f64 = 1.0 - 1e-7;
+    const PLANE_DIST_MAX: f64 = 1e-6;
+
+    // 1. Flood-fill coplanar connected components.
+    let mut comp_of: Vec<Option<usize>> = vec![None; nf];
+    let mut components: Vec<(Vec<usize>, Vec3)> = Vec::new();
+
+    for seed in 0..nf {
+        if comp_of.get(seed).copied().flatten().is_some() {
+            continue;
+        }
+        let Some(seed_face) = faces.get(seed) else {
+            continue;
+        };
+        let cid = components.len();
+        let mut stack = vec![seed];
+        if let Some(slot) = comp_of.get_mut(seed) {
+            *slot = Some(cid);
+        }
+        let mut members = Vec::new();
+
+        while let Some(fi) = stack.pop() {
+            members.push(fi);
+            let Some(f) = faces.get(fi) else {
+                continue;
+            };
+            for &(u, v) in &[(f.v[0], f.v[1]), (f.v[1], f.v[2]), (f.v[2], f.v[0])] {
+                let Some(&twin_fi) = edge_to_face.get(&(v, u)) else {
+                    continue;
+                };
+                if comp_of.get(twin_fi).copied().flatten().is_some() {
+                    continue;
+                }
+                let Some(tf) = faces.get(twin_fi) else {
+                    continue;
+                };
+                if seed_face.normal.dot(tf.normal) < NORMAL_DOT_MIN {
+                    continue;
+                }
+                let all_on_plane = tf.v.iter().all(|&vi| {
+                    pts.get(vi)
+                        .is_some_and(|&p| seed_face.signed_dist(p).abs() <= PLANE_DIST_MAX)
+                }) && seed_face.v.iter().all(|&vi| {
+                    pts.get(vi)
+                        .is_some_and(|&p| tf.signed_dist(p).abs() <= PLANE_DIST_MAX)
+                });
+                if all_on_plane {
+                    if let Some(slot) = comp_of.get_mut(twin_fi) {
+                        *slot = Some(cid);
+                    }
+                    stack.push(twin_fi);
+                }
+            }
+        }
+        components.push((members, seed_face.normal));
+    }
+
+    // 2. Extract the CCW boundary loop of each coplanar component.
+    let mut comp_loops: Vec<(Vec<usize>, Vec3)> = Vec::with_capacity(components.len());
+    let mut vert_comp_count: BTreeMap<usize, usize> = BTreeMap::new();
+
+    for (cid, (members, normal)) in components.iter().enumerate() {
+        if members.len() == 1 {
+            if let Some(f) = members.first().and_then(|&fi| faces.get(fi)) {
+                let ring = vec![f.v[0], f.v[1], f.v[2]];
+                for &vi in &ring {
+                    *vert_comp_count.entry(vi).or_insert(0) += 1;
+                }
+                comp_loops.push((ring, *normal));
+            }
+            continue;
+        }
+
+        // Keep boundary edges whose twin belongs to a different coplanar component.
+        let mut next_edge: BTreeMap<usize, usize> = BTreeMap::new();
+        let mut boundary_count = 0usize;
+        for &fi in members {
+            let Some(f) = faces.get(fi) else {
+                continue;
+            };
+            for &(u, v) in &[(f.v[0], f.v[1]), (f.v[1], f.v[2]), (f.v[2], f.v[0])] {
+                let twin_same = edge_to_face
+                    .get(&(v, u))
+                    .and_then(|&tfi| comp_of.get(tfi).copied().flatten())
+                    == Some(cid);
+                if !twin_same {
+                    if next_edge.insert(u, v).is_some() {
+                        // Non-simple boundary loop (pinch vertex): abort merge safely.
+                        return None;
+                    }
+                    boundary_count += 1;
+                }
+            }
+        }
+
+        let &start = next_edge.keys().next()?;
+        let mut ring = Vec::with_capacity(boundary_count);
+        let mut curr = start;
+        for _ in 0..=boundary_count {
+            ring.push(curr);
+            let &nxt = next_edge.get(&curr)?;
+            curr = nxt;
+            if curr == start {
+                break;
+            }
+        }
+        if ring.len() != boundary_count || curr != start || ring.len() < 3 {
+            return None;
+        }
+        for &vi in &ring {
+            *vert_comp_count.entry(vi).or_insert(0) += 1;
+        }
+        comp_loops.push((ring, *normal));
+    }
+
+    // 3. Simplify collinear boundary vertices symmetrically (only vertices shared by <= 2 components)
+    //    and fan-triangulate each clean convex facet.
+    let mut triangles: Vec<[usize; 3]> = Vec::new();
+    for (ring, normal) in comp_loops {
+        let mut clean: Vec<usize> = Vec::with_capacity(ring.len());
+        let n = ring.len();
+        for i in 0..n {
+            let Some(&vi) = ring.get(i) else {
+                continue;
+            };
+            let comp_deg = vert_comp_count.get(&vi).copied().unwrap_or(0);
+            if comp_deg <= 2 && n > 3 {
+                let (Some(&prev_i), Some(&next_i)) =
+                    (ring.get((i + n - 1) % n), ring.get((i + 1) % n))
+                else {
+                    clean.push(vi);
+                    continue;
+                };
+                if let (Some(&a), Some(&b), Some(&c)) =
+                    (pts.get(prev_i), pts.get(vi), pts.get(next_i))
+                {
+                    let ab = b - a;
+                    let bc = c - b;
+                    let lab = ab.length();
+                    let lbc = bc.length();
+                    if lab > 1e-12 && lbc > 1e-12 {
+                        let cross = ab.cross(bc).length();
+                        let dot = ab.dot(bc);
+                        if cross <= 1e-7 * lab * lbc && dot > 0.0 {
+                            continue;
+                        }
+                    }
+                }
+            }
+            clean.push(vi);
+        }
+
+        if clean.len() < 3 {
+            return None;
+        }
+        let &v0 = clean.first()?;
+        for i in 1..(clean.len() - 1) {
+            let (Some(&v1), Some(&v2)) = (clean.get(i), clean.get(i + 1)) else {
+                continue;
+            };
+            if let (Some(&p0), Some(&p1), Some(&p2)) = (pts.get(v0), pts.get(v1), pts.get(v2)) {
+                let tri_n = (p1 - p0).cross(p2 - p0);
+                if tri_n.length_sq() > 1e-18 {
+                    if tri_n.dot(normal) >= 0.0 {
+                        triangles.push([v0, v1, v2]);
+                    } else {
+                        triangles.push([v0, v2, v1]);
+                    }
+                }
+            }
+        }
+    }
+
     let mut mesh = compact_mesh(&weld_mesh(&TriangleMesh {
-        vertices: pts,
+        vertices: pts.to_vec(),
         triangles,
         triangle_colors: Vec::new(),
     }));
     if mesh.signed_volume() < 0.0 {
         mesh.invert();
     }
-    mesh
+    Some(mesh)
 }
 
 fn find_initial_tetrahedron(pts: &[Vec3]) -> Option<(usize, usize, usize, usize)> {
@@ -365,30 +585,28 @@ fn find_initial_tetrahedron(pts: &[Vec3]) -> Option<(usize, usize, usize, usize)
 
 /// Exact 2D convex hull of one or more 2D shapes via Andrew's Monotone Chain.
 pub fn convex_hull_2d(geoms: &[Geometry2D]) -> Geometry2D {
-    let mut pts: Vec<Vec2> = Vec::new();
+    let mut seen: BTreeMap<(i64, i64), Vec2> = BTreeMap::new();
     for g in geoms {
         for poly in &g.polygons {
             for &p in &poly.outer {
                 if p.is_finite() {
-                    pts.push(p);
+                    let qx = if p.0.abs() < 1e-11 { 0.0 } else { p.0 };
+                    let qy = if p.1.abs() < 1e-11 { 0.0 } else { p.1 };
+                    let key = (
+                        (qx * 1_000_000.0).round().clamp(-9e15, 9e15) as i64,
+                        (qy * 1_000_000.0).round().clamp(-9e15, 9e15) as i64,
+                    );
+                    seen.entry(key).or_insert(p);
                 }
             }
         }
     }
-    if pts.len() < 3 {
+    if seen.len() < 3 {
         return Geometry2D::empty();
     }
 
-    pts.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)));
-    let mut unique: Vec<Vec2> = Vec::with_capacity(pts.len());
-    for p in pts {
-        if let Some(&last) = unique.last() {
-            if (p.0 - last.0).abs() < 1e-9 && (p.1 - last.1).abs() < 1e-9 {
-                continue;
-            }
-        }
-        unique.push(p);
-    }
+    let mut unique: Vec<Vec2> = seen.into_values().collect();
+    unique.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)));
     if unique.len() < 3 {
         return Geometry2D::empty();
     }

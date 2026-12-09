@@ -1,0 +1,18 @@
+{
+  "scad": "linear_extrude(height = 24, scale = [0.6, 1.4], slices = 8)\n    difference() {\n        square([20, 14], center = true);\n        square([14, 8], center = true);\n    }\n",
+  "expected_min": [
+    -10.0,
+    -9.8,
+    0.0
+  ],
+  "expected_max": [
+    10.0,
+    9.8,
+    24.0
+  ],
+  "expected_volume": 3816.96,
+  "volume_tol": 57.254,
+  "bbox_tol": 0.05,
+  "expected_watertight": true,
+  "expected_euler": 0
+}

@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 24;\nteeth = 12;\nr_root = 11;\nr_tip = 14;\npts = [\n    for (i = [0 : teeth - 1])\n        let(\n            a0 = i * 360 / teeth,\n            a1 = a0 + 360 / teeth * 0.20,\n            a2 = a0 + 360 / teeth * 0.35,\n            a3 = a0 + 360 / teeth * 0.65,\n            a4 = a0 + 360 / teeth * 0.80\n        )\n        each [\n            [r_root * cos(a0), r_root * sin(a0)],\n            [r_root * cos(a1), r_root * sin(a1)],\n            [r_tip * cos(a2), r_tip * sin(a2)],\n            [r_tip * cos(a3), r_tip * sin(a3)],\n            [r_root * cos(a4), r_root * sin(a4)]\n        ]\n];\nlinear_extrude(height = 14, twist = 30, slices = 14, center = true)\n    difference() {\n        polygon(points = pts);\n        union() {\n            circle(r = 4.5, $fn = 20);\n            translate([0, 4.5]) square([2.4, 2.2], center = true);\n        }\n    }\n",
+  "expected_min": [
+    -13.9999,
+    -13.9999,
+    -7.0
+  ],
+  "expected_max": [
+    13.9999,
+    13.9999,
+    7.0
+  ],
+  "expected_volume": 5825.089,
+  "volume_tol": 87.376,
+  "bbox_tol": 0.05,
+  "expected_watertight": true,
+  "expected_euler": 0
+}

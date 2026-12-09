@@ -33,9 +33,102 @@ fn line_intersection_2d(p1: Vec2, d1: Vec2, p2: Vec2, d2: Vec2) -> Option<Vec2> 
     Some(Vec2(p1.0 + d1.0 * t, p1.1 + d1.1 * t))
 }
 
+fn clean_ring(ring: &[Vec2]) -> Vec<Vec2> {
+    let mut pts: Vec<Vec2> = Vec::with_capacity(ring.len());
+    for &p in ring {
+        if !p.is_finite() {
+            continue;
+        }
+        if let Some(&last) = pts.last() {
+            if (p.0 - last.0).abs() < 1e-10 && (p.1 - last.1).abs() < 1e-10 {
+                continue;
+            }
+        }
+        pts.push(p);
+    }
+    while pts.len() >= 2 {
+        if let (Some(&first), Some(&last)) = (pts.first(), pts.last()) {
+            if (first.0 - last.0).abs() < 1e-10 && (first.1 - last.1).abs() < 1e-10 {
+                pts.pop();
+                continue;
+            }
+        }
+        break;
+    }
+    pts
+}
+
+fn segments_properly_intersect_2d(a: Vec2, b: Vec2, c: Vec2, d: Vec2) -> bool {
+    let max_ax = a.0.max(b.0);
+    let min_ax = a.0.min(b.0);
+    let max_cx = c.0.max(d.0);
+    let min_cx = c.0.min(d.0);
+    if max_ax < min_cx - 1e-9 || max_cx < min_ax - 1e-9 {
+        return false;
+    }
+    let max_ay = a.1.max(b.1);
+    let min_ay = a.1.min(b.1);
+    let max_cy = c.1.max(d.1);
+    let min_cy = c.1.min(d.1);
+    if max_ay < min_cy - 1e-9 || max_cy < min_ay - 1e-9 {
+        return false;
+    }
+    let o1 = orient2d(a, b, c);
+    let o2 = orient2d(a, b, d);
+    let o3 = orient2d(c, d, a);
+    let o4 = orient2d(c, d, b);
+    const EPS: f64 = 1e-9;
+    ((o1 > EPS && o2 < -EPS) || (o1 < -EPS && o2 > EPS))
+        && ((o3 > EPS && o4 < -EPS) || (o3 < -EPS && o4 > EPS))
+}
+
+fn is_ring_simple(ring: &[Vec2]) -> bool {
+    let n = ring.len();
+    if n < 3 {
+        return false;
+    }
+    for i in 0..n {
+        let (Some(&a0), Some(&a1)) = (ring.get(i), ring.get((i + 1) % n)) else {
+            return false;
+        };
+        for j in (i + 2)..n {
+            if i == 0 && j + 1 == n {
+                continue;
+            }
+            let (Some(&b0), Some(&b1)) = (ring.get(j), ring.get((j + 1) % n)) else {
+                return false;
+            };
+            if segments_properly_intersect_2d(a0, a1, b0, b1) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+fn is_ring_convex_ccw(ring: &[Vec2]) -> bool {
+    let n = ring.len();
+    if n < 3 {
+        return false;
+    }
+    for i in 0..n {
+        let (Some(&a), Some(&b), Some(&c)) =
+            (ring.get(i), ring.get((i + 1) % n), ring.get((i + 2) % n))
+        else {
+            return false;
+        };
+        if orient2d(a, b, c) < -1e-9 {
+            return false;
+        }
+    }
+    true
+}
+
 /// Offset a 2D geometry outward (positive) or inward (negative).
 ///
-/// Matches OpenSCAD `offset(r = ...)` (rounded corners) and `offset(delta = ..., chamfer = ...)`.
+/// Matches OpenSCAD `offset(r = ...)` (rounded corners) and `offset(delta = ..., chamfer = ...)`,
+/// handling both positive outward expansion and negative inward inset cleanly without
+/// self-intersection inversion (including edge collapse, pinch-off splitting, and holes).
 pub fn offset_2d(
     geom: &Geometry2D,
     r: Option<f64>,
@@ -53,54 +146,436 @@ pub fn offset_2d(
         return geom.clone();
     };
 
-    if !dist.is_finite() || dist.abs() < 1e-12 {
+    if !dist.is_finite() || dist.abs() < 1e-12 || geom.is_empty() {
         return geom.clone();
     }
 
-    let arc_segs_full = fragments_for_radius(dist.abs(), fn_val, fa, fs);
-    let mut out_polys = Vec::with_capacity(geom.polygons.len());
+    // Normalize overlapping input polygons first so offset acts on the true 2D union.
+    let normalized = union_2d_if_overlapping(geom);
+    if normalized.is_empty() {
+        return Geometry2D::empty();
+    }
 
-    for poly in &geom.polygons {
-        let mut outer = poly.outer.clone();
-        if ring_signed_area(&outer) < 0.0 {
-            outer.reverse();
+    let arc_segs_full = fragments_for_radius(dist.abs(), fn_val, fa, fs);
+
+    // Fast exact path for a single convex hole-free polygon with positive offset.
+    if dist > 0.0 && normalized.polygons.len() == 1 {
+        if let Some(poly) = normalized.polygons.first() {
+            if poly.holes.is_empty() {
+                let mut outer = clean_ring(&poly.outer);
+                if ring_signed_area(&outer) < 0.0 {
+                    outer.reverse();
+                }
+                if is_ring_convex_ccw(&outer) {
+                    if let Some(new_outer) = offset_ring_direct(
+                        &outer,
+                        dist,
+                        round_corners,
+                        use_chamfer,
+                        arc_segs_full,
+                        true,
+                    ) {
+                        if is_ring_simple(&new_outer) {
+                            return Geometry2D {
+                                polygons: vec![Polygon2D {
+                                    outer: new_outer,
+                                    holes: Vec::new(),
+                                }],
+                            };
+                        }
+                    }
+                }
+            }
         }
-        let Some(new_outer) = offset_ring(
-            &outer,
-            dist,
+    }
+
+    if dist > 0.0 {
+        offset_positive_exact(&normalized, dist, round_corners, use_chamfer, arc_segs_full)
+    } else {
+        offset_negative_exact(
+            &normalized,
+            -dist,
             round_corners,
             use_chamfer,
             arc_segs_full,
-            true,
+        )
+    }
+}
+
+/// Exact positive outward offset (`P ⊕ B(dist)`) via planar arrangement union of original
+/// geometry + edge offset strips + convex corner caps.
+fn offset_positive_exact(
+    geom: &Geometry2D,
+    dist: f64,
+    round_corners: bool,
+    chamfer: bool,
+    arc_segs_full: usize,
+) -> Geometry2D {
+    let mut pieces: Vec<Polygon2D> = Vec::new();
+    let pad = (dist * 1e-3).clamp(1e-4, 1e-2);
+
+    for poly in &geom.polygons {
+        pieces.push(poly.clone());
+
+        let mut outer = clean_ring(&poly.outer);
+        if outer.len() >= 3 {
+            if ring_signed_area(&outer) < 0.0 {
+                outer.reverse();
+            }
+            add_positive_ring_sweeps(
+                &outer,
+                dist,
+                pad,
+                round_corners,
+                chamfer,
+                arc_segs_full,
+                &mut pieces,
+            );
+        }
+
+        for h in &poly.holes {
+            let mut hr = clean_ring(h);
+            if hr.len() >= 3 {
+                if ring_signed_area(&hr) > 0.0 {
+                    hr.reverse();
+                }
+                add_positive_ring_sweeps(
+                    &hr,
+                    dist,
+                    pad,
+                    round_corners,
+                    chamfer,
+                    arc_segs_full,
+                    &mut pieces,
+                );
+            }
+        }
+    }
+
+    union_2d_polygons(&Geometry2D { polygons: pieces })
+}
+
+fn add_positive_ring_sweeps(
+    ring: &[Vec2],
+    dist: f64,
+    pad: f64,
+    round_corners: bool,
+    chamfer: bool,
+    arc_segs_full: usize,
+    out_pieces: &mut Vec<Polygon2D>,
+) {
+    let n = ring.len();
+    if n < 3 {
+        return;
+    }
+    let mut dirs = Vec::with_capacity(n);
+    let mut normals = Vec::with_capacity(n);
+    for i in 0..n {
+        let (Some(&a), Some(&b)) = (ring.get(i), ring.get((i + 1) % n)) else {
+            return;
+        };
+        let dx = b.0 - a.0;
+        let dy = b.1 - a.1;
+        let len = dx.hypot(dy);
+        if len < 1e-12 {
+            return;
+        }
+        let ux = dx / len;
+        let uy = dy / len;
+        dirs.push(Vec2(ux, uy));
+        // Right-hand normal: outward for CCW outer ring, into-hole for CW hole ring.
+        normals.push(Vec2(uy, -ux));
+    }
+
+    // Edge rectangles extruded outward by `dist` (slightly overlapping interior by `pad` to avoid
+    // numerical cracks along the original ring edges).
+    for i in 0..n {
+        let (Some(&a), Some(&b), Some(&nrm)) = (ring.get(i), ring.get((i + 1) % n), normals.get(i))
+        else {
+            continue;
+        };
+        let rect = vec![
+            Vec2(a.0 - nrm.0 * pad, a.1 - nrm.1 * pad),
+            Vec2(a.0 + nrm.0 * dist, a.1 + nrm.1 * dist),
+            Vec2(b.0 + nrm.0 * dist, b.1 + nrm.1 * dist),
+            Vec2(b.0 - nrm.0 * pad, b.1 - nrm.1 * pad),
+        ];
+        if ring_signed_area(&rect) > 1e-12 {
+            out_pieces.push(Polygon2D {
+                outer: rect,
+                holes: Vec::new(),
+            });
+        }
+    }
+
+    // Convex corner caps (where turning left: `d_prev x d_curr > 0`).
+    for i in 0..n {
+        let prev = (i + n - 1) % n;
+        let (Some(&v), Some(&d_prev), Some(&d_curr), Some(&n_prev), Some(&n_curr)) = (
+            ring.get(i),
+            dirs.get(prev),
+            dirs.get(i),
+            normals.get(prev),
+            normals.get(i),
         ) else {
             continue;
         };
 
-        let mut new_holes = Vec::new();
-        for h in &poly.holes {
-            let mut hr = h.clone();
-            if ring_signed_area(&hr) > 0.0 {
-                hr.reverse();
-            }
-            if let Some(nh) =
-                offset_ring(&hr, dist, round_corners, use_chamfer, arc_segs_full, false)
-            {
-                new_holes.push(nh);
-            }
+        let turn = d_prev.0 * d_curr.1 - d_prev.1 * d_curr.0;
+        if turn <= 1e-9 {
+            continue;
         }
 
-        out_polys.push(Polygon2D {
-            outer: new_outer,
-            holes: new_holes,
-        });
-    }
+        let p_prev_end = Vec2(v.0 + n_prev.0 * dist, v.1 + n_prev.1 * dist);
+        let p_curr_start = Vec2(v.0 + n_curr.0 * dist, v.1 + n_curr.1 * dist);
 
-    Geometry2D {
-        polygons: out_polys,
+        let mut cap: Vec<Vec2> = Vec::new();
+        push_2d_dedup(&mut cap, v);
+
+        if round_corners {
+            let a0 = (p_prev_end.1 - v.1).atan2(p_prev_end.0 - v.0);
+            let a1 = (p_curr_start.1 - v.1).atan2(p_curr_start.0 - v.0);
+            let mut delta_a = a1 - a0;
+            while delta_a <= 0.0 {
+                delta_a += 2.0 * PI;
+            }
+            let steps = ((arc_segs_full as f64) * delta_a / (2.0 * PI))
+                .ceil()
+                .max(1.0) as usize;
+            for s in 0..=steps {
+                let ang = a0 + delta_a * (s as f64) / (steps as f64);
+                let (sa, ca) = ang.sin_cos();
+                push_2d_dedup(&mut cap, Vec2(v.0 + dist * ca, v.1 + dist * sa));
+            }
+        } else if chamfer {
+            let bx = n_prev.0 + n_curr.0;
+            let by = n_prev.1 + n_curr.1;
+            let blen = bx.hypot(by);
+            let b = if blen > 1e-9 {
+                Vec2(bx / blen, by / blen)
+            } else {
+                d_prev
+            };
+            let cut_pt = Vec2(v.0 + b.0 * dist, v.1 + b.1 * dist);
+            let cut_dir = Vec2(-b.1, b.0);
+            let c1 =
+                line_intersection_2d(p_prev_end, d_prev, cut_pt, cut_dir).unwrap_or(p_prev_end);
+            let c2 =
+                line_intersection_2d(p_curr_start, d_curr, cut_pt, cut_dir).unwrap_or(p_curr_start);
+            push_2d_dedup(&mut cap, p_prev_end);
+            push_2d_dedup(&mut cap, c1);
+            push_2d_dedup(&mut cap, c2);
+            push_2d_dedup(&mut cap, p_curr_start);
+        } else {
+            push_2d_dedup(&mut cap, p_prev_end);
+            if let Some(miter) = line_intersection_2d(p_prev_end, d_prev, p_curr_start, d_curr) {
+                push_2d_dedup(&mut cap, miter);
+            }
+            push_2d_dedup(&mut cap, p_curr_start);
+        }
+
+        let cap = clean_ring(&cap);
+        if cap.len() >= 3 && ring_signed_area(&cap) > 1e-12 {
+            out_pieces.push(Polygon2D {
+                outer: cap,
+                holes: Vec::new(),
+            });
+        }
     }
 }
 
-fn offset_ring(
+/// Exact negative inward offset (`P ⊖ B(d) = P \ (∂P ⊕_in B(d))`) via Minkowski erosion duality.
+///
+/// Automatically handles edge collapse, rounded-corner shrinking, narrow-bridge splitting,
+/// concave corner rounding/chamfering, and hole expansion/breakthrough with zero self-intersection.
+fn offset_negative_exact(
+    geom: &Geometry2D,
+    d: f64,
+    round_corners: bool,
+    chamfer: bool,
+    arc_segs_full: usize,
+) -> Geometry2D {
+    let mut erosion_pieces: Vec<Polygon2D> = Vec::new();
+    let pad = (d * 1e-3).clamp(1e-4, 1e-2);
+
+    for poly in &geom.polygons {
+        let mut outer = clean_ring(&poly.outer);
+        if outer.len() >= 3 {
+            if ring_signed_area(&outer) < 0.0 {
+                outer.reverse();
+            }
+            add_negative_ring_erosions(
+                &outer,
+                d,
+                pad,
+                round_corners,
+                chamfer,
+                arc_segs_full,
+                &mut erosion_pieces,
+            );
+        }
+
+        for h in &poly.holes {
+            let mut hr = clean_ring(h);
+            if hr.len() >= 3 {
+                if ring_signed_area(&hr) > 0.0 {
+                    hr.reverse();
+                }
+                add_negative_ring_erosions(
+                    &hr,
+                    d,
+                    pad,
+                    round_corners,
+                    chamfer,
+                    arc_segs_full,
+                    &mut erosion_pieces,
+                );
+            }
+        }
+    }
+
+    if erosion_pieces.is_empty() {
+        return Geometry2D::empty();
+    }
+
+    let erosion_geom = Geometry2D {
+        polygons: erosion_pieces,
+    };
+    difference_2d_polygons(geom, &[erosion_geom])
+}
+
+fn add_negative_ring_erosions(
+    ring: &[Vec2],
+    d: f64,
+    pad: f64,
+    round_corners: bool,
+    chamfer: bool,
+    arc_segs_full: usize,
+    out_pieces: &mut Vec<Polygon2D>,
+) {
+    let n = ring.len();
+    if n < 3 {
+        return;
+    }
+    let mut dirs = Vec::with_capacity(n);
+    let mut normals = Vec::with_capacity(n);
+    for i in 0..n {
+        let (Some(&a), Some(&b)) = (ring.get(i), ring.get((i + 1) % n)) else {
+            return;
+        };
+        let dx = b.0 - a.0;
+        let dy = b.1 - a.1;
+        let len = dx.hypot(dy);
+        if len < 1e-12 {
+            return;
+        }
+        let ux = dx / len;
+        let uy = dy / len;
+        dirs.push(Vec2(ux, uy));
+        // Outward normal (exterior side). Inward erosion goes along `-nrm`.
+        normals.push(Vec2(uy, -ux));
+    }
+
+    // Inward erosion strip for every edge: extends `d` into the solid (`-nrm * d`)
+    // and slightly (`+nrm * pad`) into the exterior to eliminate collinear boundary slivers.
+    for i in 0..n {
+        let (Some(&a), Some(&b), Some(&nrm)) = (ring.get(i), ring.get((i + 1) % n), normals.get(i))
+        else {
+            continue;
+        };
+        let strip = vec![
+            Vec2(a.0 + nrm.0 * pad, a.1 + nrm.1 * pad),
+            Vec2(b.0 + nrm.0 * pad, b.1 + nrm.1 * pad),
+            Vec2(b.0 - nrm.0 * d, b.1 - nrm.1 * d),
+            Vec2(a.0 - nrm.0 * d, a.1 - nrm.1 * d),
+        ];
+        if ring_signed_area(&strip) > 1e-12 {
+            out_pieces.push(Polygon2D {
+                outer: strip,
+                holes: Vec::new(),
+            });
+        }
+    }
+
+    // Concave corner caps (where exterior intrudes into solid: `d_prev x d_curr < 0`).
+    // Covers reflex vertices of outer rings AND convex vertices of CW hole rings.
+    for i in 0..n {
+        let prev = (i + n - 1) % n;
+        let (Some(&v), Some(&d_prev), Some(&d_curr), Some(&n_prev), Some(&n_curr)) = (
+            ring.get(i),
+            dirs.get(prev),
+            dirs.get(i),
+            normals.get(prev),
+            normals.get(i),
+        ) else {
+            continue;
+        };
+
+        let turn = d_prev.0 * d_curr.1 - d_prev.1 * d_curr.0;
+        if turn >= -1e-9 {
+            continue;
+        }
+
+        let p_prev_in = Vec2(v.0 - n_prev.0 * d, v.1 - n_prev.1 * d);
+        let p_curr_in = Vec2(v.0 - n_curr.0 * d, v.1 - n_curr.1 * d);
+
+        let mut cap: Vec<Vec2> = Vec::new();
+        push_2d_dedup(&mut cap, v);
+
+        if round_corners {
+            // Sweep CCW from p_curr_in to p_prev_in inside the solid around vertex `v`.
+            let a0 = (p_curr_in.1 - v.1).atan2(p_curr_in.0 - v.0);
+            let a1 = (p_prev_in.1 - v.1).atan2(p_prev_in.0 - v.0);
+            let mut delta_a = a1 - a0;
+            while delta_a <= 0.0 {
+                delta_a += 2.0 * PI;
+            }
+            let steps = ((arc_segs_full as f64) * delta_a / (2.0 * PI))
+                .ceil()
+                .max(1.0) as usize;
+            for s in 0..=steps {
+                let ang = a0 + delta_a * (s as f64) / (steps as f64);
+                let (sa, ca) = ang.sin_cos();
+                push_2d_dedup(&mut cap, Vec2(v.0 + d * ca, v.1 + d * sa));
+            }
+        } else if chamfer {
+            let bx = -n_prev.0 - n_curr.0;
+            let by = -n_prev.1 - n_curr.1;
+            let blen = bx.hypot(by);
+            let b_in = if blen > 1e-9 {
+                Vec2(bx / blen, by / blen)
+            } else {
+                Vec2(-d_prev.0, -d_prev.1)
+            };
+            let cut_pt = Vec2(v.0 + b_in.0 * d, v.1 + b_in.1 * d);
+            let cut_dir = Vec2(-b_in.1, b_in.0);
+            let c_curr =
+                line_intersection_2d(p_curr_in, d_curr, cut_pt, cut_dir).unwrap_or(p_curr_in);
+            let c_prev =
+                line_intersection_2d(p_prev_in, d_prev, cut_pt, cut_dir).unwrap_or(p_prev_in);
+            push_2d_dedup(&mut cap, p_curr_in);
+            push_2d_dedup(&mut cap, c_curr);
+            push_2d_dedup(&mut cap, c_prev);
+            push_2d_dedup(&mut cap, p_prev_in);
+        } else {
+            push_2d_dedup(&mut cap, p_curr_in);
+            if let Some(miter) = line_intersection_2d(p_prev_in, d_prev, p_curr_in, d_curr) {
+                push_2d_dedup(&mut cap, miter);
+            }
+            push_2d_dedup(&mut cap, p_prev_in);
+        }
+
+        let cap = clean_ring(&cap);
+        if cap.len() >= 3 && ring_signed_area(&cap) > 1e-12 {
+            out_pieces.push(Polygon2D {
+                outer: cap,
+                holes: Vec::new(),
+            });
+        }
+    }
+}
+
+fn offset_ring_direct(
     ring: &[Vec2],
     dist: f64,
     round_corners: bool,
@@ -108,31 +583,12 @@ fn offset_ring(
     arc_segs_full: usize,
     expect_positive_area: bool,
 ) -> Option<Vec<Vec2>> {
-    // Remove consecutive duplicate vertices first.
-    let mut pts: Vec<Vec2> = Vec::with_capacity(ring.len());
-    for &p in ring {
-        if let Some(&last) = pts.last() {
-            if (p.0 - last.0).abs() < 1e-10 && (p.1 - last.1).abs() < 1e-10 {
-                continue;
-            }
-        }
-        pts.push(p);
-    }
-    while pts.len() >= 2 {
-        if let (Some(&first), Some(&last)) = (pts.first(), pts.last()) {
-            if (first.0 - last.0).abs() < 1e-10 && (first.1 - last.1).abs() < 1e-10 {
-                pts.pop();
-                continue;
-            }
-        }
-        break;
-    }
+    let pts = clean_ring(ring);
     let n = pts.len();
     if n < 3 {
         return None;
     }
 
-    // Compute unit directions and right-hand (outward for CCW, inward-into-hole for CW) normals.
     let mut dirs = Vec::with_capacity(n);
     let mut normals = Vec::with_capacity(n);
     for i in 0..n {
@@ -162,13 +618,11 @@ fn offset_ring(
         let p_prev_end = Vec2(v.0 + n_prev.0 * dist, v.1 + n_prev.1 * dist);
         let p_curr_start = Vec2(v.0 + n_curr.0 * dist, v.1 + n_curr.1 * dist);
 
-        // Positive cross means turning left (convex for CCW outer ring).
         let turn = d_prev.0 * d_curr.1 - d_prev.1 * d_curr.0;
         let is_outer_corner = (dist > 0.0 && turn > 1e-9) || (dist < 0.0 && turn < -1e-9);
 
         if is_outer_corner {
             if round_corners {
-                // Sweep circular arc from p_prev_end to p_curr_start around `v` with radius |dist|.
                 let a0 = (p_prev_end.1 - v.1).atan2(p_prev_end.0 - v.0);
                 let a1 = (p_curr_start.1 - v.1).atan2(p_curr_start.0 - v.0);
                 let mut delta_a = a1 - a0;
@@ -191,8 +645,6 @@ fn offset_ring(
                     push_2d_dedup(&mut out, Vec2(v.0 + rad * ca, v.1 + rad * sa));
                 }
             } else if chamfer {
-                // OpenSCAD / Clipper jtSquare chamfer: cut corner by line tangent to circle of
-                // radius |dist| at the angle bisector `b`.
                 let bx = n_prev.0 + n_curr.0;
                 let by = n_prev.1 + n_curr.1;
                 let blen = bx.hypot(by);
@@ -210,27 +662,21 @@ fn offset_ring(
                     push_2d_dedup(&mut out, p_prev_end);
                     push_2d_dedup(&mut out, p_curr_start);
                 }
-            } else {
-                // Sharp miter join (with safety limit for near-parallel edges).
-                if let Some(miter) = line_intersection_2d(p_prev_end, d_prev, p_curr_start, d_curr)
-                {
-                    push_2d_dedup(&mut out, miter);
-                } else {
-                    push_2d_dedup(&mut out, p_prev_end);
-                    push_2d_dedup(&mut out, p_curr_start);
-                }
-            }
-        } else {
-            // Concave / inward corner or collinear: miter intersection.
-            if let Some(miter) = line_intersection_2d(p_prev_end, d_prev, p_curr_start, d_curr) {
+            } else if let Some(miter) =
+                line_intersection_2d(p_prev_end, d_prev, p_curr_start, d_curr)
+            {
                 push_2d_dedup(&mut out, miter);
             } else {
+                push_2d_dedup(&mut out, p_prev_end);
                 push_2d_dedup(&mut out, p_curr_start);
             }
+        } else if let Some(miter) = line_intersection_2d(p_prev_end, d_prev, p_curr_start, d_curr) {
+            push_2d_dedup(&mut out, miter);
+        } else {
+            push_2d_dedup(&mut out, p_curr_start);
         }
     }
 
-    // Close clean deduplication between last and first point.
     while out.len() >= 2 {
         if let (Some(&first), Some(&last)) = (out.first(), out.last()) {
             if (first.0 - last.0).abs() < 1e-9 && (first.1 - last.1).abs() < 1e-9 {
@@ -309,9 +755,6 @@ fn slice_mesh_at_z(mesh: &TriangleMesh, z_plane: f64) -> Geometry2D {
         let verts = [a, b, c];
         let dists = [da, db, dc];
 
-        // Find the crossing segment on the triangle boundary.
-        // Canonicalize edge endpoint order by vertex index before interpolating so twin
-        // half-edges on adjacent triangles compute bit-for-bit identical intersection points.
         let mut pt_ab_to_bl: Option<Vec2> = None;
         let mut pt_bl_to_ab: Option<Vec2> = None;
 
@@ -358,7 +801,6 @@ fn slice_mesh_at_z(mesh: &TriangleMesh, z_plane: f64) -> Geometry2D {
 
 /// Orthographic silhouette projection onto XY (`projection(cut=false)`).
 fn silhouette_project_xy(mesh: &TriangleMesh) -> Geometry2D {
-    // Extract all upward-facing triangles projected to XY.
     let mut up_tris: Vec<[Vec2; 3]> = Vec::new();
     let mut directed_edges: BTreeMap<EdgeKey2, (Vec2, Vec2, usize)> = BTreeMap::new();
 
@@ -411,62 +853,252 @@ fn silhouette_project_xy(mesh: &TriangleMesh) -> Geometry2D {
         .map(|(u, v, _)| (u, v))
         .collect();
 
-    extract_union_boundary(&raw_segs, &up_tris)
+    extract_boolean_boundary(&raw_segs, |p| point_in_any_tri(p, &up_tris))
 }
 
-/// Compute the 2D boolean union of arbitrary polygons (splitting intersecting boundaries).
-pub fn union_2d_polygons(geom: &Geometry2D) -> Geometry2D {
-    if geom.polygons.len() <= 1 {
-        return geom.clone();
-    }
-    let mut tris: Vec<[Vec2; 3]> = Vec::new();
-    let mut segs: Vec<(Vec2, Vec2)> = Vec::new();
-    for poly in &geom.polygons {
-        let mut all_pts = poly.outer.clone();
-        for h in &poly.holes {
-            all_pts.extend_from_slice(h);
+struct PreparedPoly2D<'a> {
+    poly: &'a Polygon2D,
+    bbox: (f64, f64, f64, f64),
+}
+
+impl<'a> PreparedPoly2D<'a> {
+    fn from_poly(poly: &'a Polygon2D) -> Option<Self> {
+        let mut min_x = f64::INFINITY;
+        let mut min_y = f64::INFINITY;
+        let mut max_x = f64::NEG_INFINITY;
+        let mut max_y = f64::NEG_INFINITY;
+        for &p in &poly.outer {
+            min_x = min_x.min(p.0);
+            min_y = min_y.min(p.1);
+            max_x = max_x.max(p.0);
+            max_y = max_y.max(p.1);
         }
-        let tri_idx = crate::extrude::triangulate_polygon_2d(&poly.outer, &poly.holes);
-        for [ia, ib, ic] in tri_idx {
-            if let (Some(&a), Some(&b), Some(&c)) =
-                (all_pts.get(ia), all_pts.get(ib), all_pts.get(ic))
-            {
-                if orient2d(a, b, c) > 1e-11 {
-                    tris.push([a, b, c]);
-                }
+        if !min_x.is_finite() || poly.outer.len() < 3 {
+            return None;
+        }
+        Some(Self {
+            poly,
+            bbox: (min_x, min_y, max_x, max_y),
+        })
+    }
+
+    #[inline]
+    fn contains(&self, p: Vec2) -> bool {
+        if p.0 < self.bbox.0 - 1e-9
+            || p.0 > self.bbox.2 + 1e-9
+            || p.1 < self.bbox.1 - 1e-9
+            || p.1 > self.bbox.3 + 1e-9
+        {
+            return false;
+        }
+        if !point_in_ring(p, &self.poly.outer) {
+            return false;
+        }
+        for h in &self.poly.holes {
+            if point_in_ring(p, h) {
+                return false;
             }
         }
+        true
+    }
+}
+
+fn prepare_geometry_2d(geom: &Geometry2D) -> Vec<PreparedPoly2D<'_>> {
+    geom.polygons
+        .iter()
+        .filter_map(PreparedPoly2D::from_poly)
+        .collect()
+}
+
+#[inline]
+fn point_in_prepared_geom(p: Vec2, polys: &[PreparedPoly2D<'_>]) -> bool {
+    polys.iter().any(|poly| poly.contains(p))
+}
+
+fn collect_geometry_segments(geom: &Geometry2D, segs: &mut Vec<(Vec2, Vec2)>) {
+    for poly in &geom.polygons {
         for i in 0..poly.outer.len() {
             if let (Some(&a), Some(&b)) = (
                 poly.outer.get(i),
                 poly.outer.get((i + 1) % poly.outer.len()),
             ) {
-                segs.push((a, b));
+                if (b.0 - a.0).hypot(b.1 - a.1) > 1e-10 {
+                    segs.push((a, b));
+                }
             }
         }
         for h in &poly.holes {
             for i in 0..h.len() {
                 if let (Some(&a), Some(&b)) = (h.get(i), h.get((i + 1) % h.len())) {
-                    segs.push((a, b));
+                    if (b.0 - a.0).hypot(b.1 - a.1) > 1e-10 {
+                        segs.push((a, b));
+                    }
                 }
             }
         }
     }
-    extract_union_boundary(&segs, &tris)
 }
 
-/// Split candidate boundary segments at all pairwise intersections and keep exterior/hole boundaries.
-fn extract_union_boundary(raw_segs: &[(Vec2, Vec2)], cover_tris: &[[Vec2; 3]]) -> Geometry2D {
+fn bboxes_overlap_2d(a: (f64, f64, f64, f64), b: (f64, f64, f64, f64)) -> bool {
+    !(a.2 < b.0 - 1e-7 || b.2 < a.0 - 1e-7 || a.3 < b.1 - 1e-7 || b.3 < a.1 - 1e-7)
+}
+
+/// Union 2D polygons only if multiple polygons have overlapping AABBs (fast path for disjoint shapes).
+pub fn union_2d_if_overlapping(geom: &Geometry2D) -> Geometry2D {
+    if geom.polygons.len() <= 1 {
+        return geom.clone();
+    }
+    let preps = prepare_geometry_2d(geom);
+    let mut any_overlap = false;
+    'outer: for i in 0..preps.len() {
+        for j in (i + 1)..preps.len() {
+            if let (Some(a), Some(b)) = (preps.get(i), preps.get(j)) {
+                if bboxes_overlap_2d(a.bbox, b.bbox) {
+                    any_overlap = true;
+                    break 'outer;
+                }
+            }
+        }
+    }
+    if any_overlap {
+        union_2d_polygons(geom)
+    } else {
+        geom.clone()
+    }
+}
+
+/// Compute the exact 2D boolean union of arbitrary polygons (splitting intersecting boundaries).
+pub fn union_2d_polygons(geom: &Geometry2D) -> Geometry2D {
+    if geom.polygons.len() <= 1 {
+        return geom.clone();
+    }
+    let preps = prepare_geometry_2d(geom);
+    if preps.is_empty() {
+        return Geometry2D::empty();
+    }
+    let mut segs: Vec<(Vec2, Vec2)> = Vec::new();
+    collect_geometry_segments(geom, &mut segs);
+    extract_boolean_boundary(&segs, |p| point_in_prepared_geom(p, &preps))
+}
+
+/// Compute the exact 2D boolean difference `base \ (cutouts[0] ∪ cutouts[1] ∪ ...)`.
+pub fn difference_2d_polygons(base: &Geometry2D, cutouts: &[Geometry2D]) -> Geometry2D {
+    if base.is_empty() {
+        return Geometry2D::empty();
+    }
+    let base_clean = union_2d_if_overlapping(base);
+    let base_preps = prepare_geometry_2d(&base_clean);
+    if base_preps.is_empty() {
+        return Geometry2D::empty();
+    }
+
+    let mut base_bbox = (
+        f64::INFINITY,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NEG_INFINITY,
+    );
+    for p in &base_preps {
+        base_bbox.0 = base_bbox.0.min(p.bbox.0);
+        base_bbox.1 = base_bbox.1.min(p.bbox.1);
+        base_bbox.2 = base_bbox.2.max(p.bbox.2);
+        base_bbox.3 = base_bbox.3.max(p.bbox.3);
+    }
+
+    let mut active_cut_polys: Vec<PreparedPoly2D<'_>> = Vec::new();
+    let mut segs: Vec<(Vec2, Vec2)> = Vec::new();
+    collect_geometry_segments(&base_clean, &mut segs);
+
+    for cut in cutouts {
+        for poly in &cut.polygons {
+            if let Some(prep) = PreparedPoly2D::from_poly(poly) {
+                if bboxes_overlap_2d(base_bbox, prep.bbox) {
+                    active_cut_polys.push(prep);
+                    for i in 0..poly.outer.len() {
+                        if let (Some(&a), Some(&b)) = (
+                            poly.outer.get(i),
+                            poly.outer.get((i + 1) % poly.outer.len()),
+                        ) {
+                            if (b.0 - a.0).hypot(b.1 - a.1) > 1e-10 {
+                                segs.push((a, b));
+                            }
+                        }
+                    }
+                    for h in &poly.holes {
+                        for i in 0..h.len() {
+                            if let (Some(&a), Some(&b)) = (h.get(i), h.get((i + 1) % h.len())) {
+                                if (b.0 - a.0).hypot(b.1 - a.1) > 1e-10 {
+                                    segs.push((a, b));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if active_cut_polys.is_empty() {
+        return base_clean;
+    }
+
+    extract_boolean_boundary(&segs, |p| {
+        point_in_prepared_geom(p, &base_preps) && !point_in_prepared_geom(p, &active_cut_polys)
+    })
+}
+
+/// Compute the exact 2D boolean intersection `shapes[0] ∩ shapes[1] ∩ ...`.
+pub fn intersection_2d_polygons(shapes: &[Geometry2D]) -> Geometry2D {
+    if shapes.is_empty() {
+        return Geometry2D::empty();
+    }
+    if shapes.len() == 1 {
+        return shapes
+            .first()
+            .map(union_2d_if_overlapping)
+            .unwrap_or_else(Geometry2D::empty);
+    }
+    let cleaned: Vec<Geometry2D> = shapes.iter().map(union_2d_if_overlapping).collect();
+    if cleaned.iter().any(Geometry2D::is_empty) {
+        return Geometry2D::empty();
+    }
+    let prepared: Vec<Vec<PreparedPoly2D<'_>>> = cleaned.iter().map(prepare_geometry_2d).collect();
+    if prepared.iter().any(Vec::is_empty) {
+        return Geometry2D::empty();
+    }
+
+    let mut segs: Vec<(Vec2, Vec2)> = Vec::new();
+    for g in &cleaned {
+        collect_geometry_segments(g, &mut segs);
+    }
+
+    extract_boolean_boundary(&segs, |p| {
+        prepared.iter().all(|g| point_in_prepared_geom(p, g))
+    })
+}
+
+/// Split candidate boundary segments at all pairwise intersections and keep edges separating
+/// inside from outside under `in_result` (oriented with interior strictly on the left).
+fn extract_boolean_boundary<F>(raw_segs: &[(Vec2, Vec2)], in_result: F) -> Geometry2D
+where
+    F: Fn(Vec2) -> bool,
+{
     let m = raw_segs.len();
     if m == 0 {
         return Geometry2D::empty();
     }
 
+    // Precompute segment AABBs for O(1) pairwise rejection.
+    let seg_bboxes: Vec<(f64, f64, f64, f64)> = raw_segs
+        .iter()
+        .map(|&(a, b)| (a.0.min(b.0), a.1.min(b.1), a.0.max(b.0), a.1.max(b.1)))
+        .collect();
+
     // 1. Collect split parameters t in [0, 1] for each segment from all pairwise intersections.
     let mut split_ts: Vec<Vec<f64>> = vec![vec![0.0, 1.0]; m];
 
     for i in 0..m {
-        let Some(&(a0, a1)) = raw_segs.get(i) else {
+        let (Some(&(a0, a1)), Some(&ba)) = (raw_segs.get(i), seg_bboxes.get(i)) else {
             continue;
         };
         let da = Vec2(a1.0 - a0.0, a1.1 - a0.1);
@@ -476,6 +1108,13 @@ fn extract_union_boundary(raw_segs: &[(Vec2, Vec2)], cover_tris: &[[Vec2; 3]]) -
         }
 
         for j in (i + 1)..m {
+            let Some(&bb) = seg_bboxes.get(j) else {
+                continue;
+            };
+            if ba.2 < bb.0 - 1e-7 || bb.2 < ba.0 - 1e-7 || ba.3 < bb.1 - 1e-7 || bb.3 < ba.1 - 1e-7
+            {
+                continue;
+            }
             let Some(&(b0, b1)) = raw_segs.get(j) else {
                 continue;
             };
@@ -528,7 +1167,7 @@ fn extract_union_boundary(raw_segs: &[(Vec2, Vec2)], cover_tris: &[[Vec2; 3]]) -
         }
     }
 
-    // 2. Keep only sub-segments that lie on the true boundary (inside on left, outside on right).
+    // 2. Keep only sub-segments separating interior from exterior (oriented with interior on left).
     let mut kept_map: BTreeMap<EdgeKey2, (Vec2, Vec2)> = BTreeMap::new();
 
     for (i, &(a0, a1)) in raw_segs.iter().enumerate() {
@@ -553,8 +1192,7 @@ fn extract_union_boundary(raw_segs: &[(Vec2, Vec2)], cover_tris: &[[Vec2; 3]]) -
                 continue;
             }
             let mid = Vec2(0.5 * (p0.0 + p1.0), 0.5 * (p0.1 + p1.1));
-            // Probe slightly to the right (exterior) and slightly to the left (interior).
-            let probe_dist = (len * 0.01).clamp(1e-5, 1e-3);
+            let probe_dist = (len * 0.01).clamp(1e-7, 1e-4);
             let right_normal = Vec2(dy / len, -dx / len);
             let probe_right = Vec2(
                 mid.0 + right_normal.0 * probe_dist,
@@ -565,14 +1203,20 @@ fn extract_union_boundary(raw_segs: &[(Vec2, Vec2)], cover_tris: &[[Vec2; 3]]) -
                 mid.1 - right_normal.1 * probe_dist,
             );
 
-            let right_inside = point_in_any_tri(probe_right, cover_tris);
-            let left_inside = point_in_any_tri(probe_left, cover_tris);
+            let right_inside = in_result(probe_right);
+            let left_inside = in_result(probe_left);
 
             if left_inside && !right_inside {
                 let k0 = quantize_vec2(p0);
                 let k1 = quantize_vec2(p1);
                 if k0 != k1 {
                     kept_map.entry((k0, k1)).or_insert((p0, p1));
+                }
+            } else if !left_inside && right_inside {
+                let k0 = quantize_vec2(p0);
+                let k1 = quantize_vec2(p1);
+                if k0 != k1 {
+                    kept_map.entry((k1, k0)).or_insert((p1, p0));
                 }
             }
         }
@@ -585,7 +1229,6 @@ fn extract_union_boundary(raw_segs: &[(Vec2, Vec2)], cover_tris: &[[Vec2; 3]]) -
 
 fn point_in_any_tri(p: Vec2, tris: &[[Vec2; 3]]) -> bool {
     for &[a, b, c] in tris {
-        // Fast AABB reject
         let min_x = a.0.min(b.0).min(c.0);
         let max_x = a.0.max(b.0).max(c.0);
         if p.0 < min_x - 1e-9 || p.0 > max_x + 1e-9 {
@@ -638,7 +1281,6 @@ fn stitch_directed_segments(segments: &[(Vec2, Vec2)]) -> Vec<Vec<Vec2>> {
             let Some(cands) = outgoing.get(&cur_key) else {
                 break;
             };
-            // Pick unused outgoing edge with sharpest right turn (or deterministic first if unique).
             let mut chosen: Option<usize> = None;
             let mut best_angle = f64::INFINITY;
             let in_angle = cur_dir.1.atan2(cur_dir.0);
@@ -709,7 +1351,6 @@ fn simplify_collinear_ring(ring: &[Vec2]) -> Vec<Vec2> {
         }
         let cross = (ab.0 * bc.1 - ab.1 * bc.0).abs();
         let dot = ab.0 * bc.0 + ab.1 * bc.1;
-        // Skip middle vertex if strictly collinear in same direction.
         if cross < 1e-9 * lab * lbc && dot > 0.0 {
             continue;
         }
@@ -725,13 +1366,41 @@ fn point_in_ring(p: Vec2, ring: &[Vec2]) -> bool {
         let (Some(&a), Some(&b)) = (ring.get(i), ring.get((i + 1) % n)) else {
             continue;
         };
-        if ((a.1 > p.1) != (b.1 > p.1))
-            && (p.0 < (b.0 - a.0) * (p.1 - a.1) / (b.1 - a.1 + 1e-30) + a.0)
-        {
-            inside = !inside;
+        if (a.1 > p.1) != (b.1 > p.1) {
+            let x_int = a.0 + (p.1 - a.1) * (b.0 - a.0) / (b.1 - a.1);
+            if p.0 < x_int {
+                inside = !inside;
+            }
         }
     }
     inside
+}
+
+/// Find a sample point strictly inside a CW hole ring (robust even if a hole vertex touches outer).
+fn sample_point_inside_hole(hole: &[Vec2]) -> Option<Vec2> {
+    let n = hole.len();
+    if n < 3 {
+        return None;
+    }
+    // Try nudging midpoint of first valid edge slightly to the right (inside the CW hole).
+    for i in 0..n {
+        let (Some(&a), Some(&b)) = (hole.get(i), hole.get((i + 1) % n)) else {
+            continue;
+        };
+        let dx = b.0 - a.0;
+        let dy = b.1 - a.1;
+        let len = dx.hypot(dy);
+        if len < 1e-8 {
+            continue;
+        }
+        let mid = Vec2(0.5 * (a.0 + b.0), 0.5 * (a.1 + b.1));
+        let step = (len * 1e-2).clamp(1e-6, 1e-3);
+        let cand = Vec2(mid.0 + (dy / len) * step, mid.1 - (dx / len) * step);
+        if point_in_ring(cand, hole) {
+            return Some(cand);
+        }
+    }
+    hole.first().copied()
 }
 
 /// Classify CCW outer rings and CW hole rings into [`Geometry2D`].
@@ -758,7 +1427,7 @@ fn classify_rings_to_geometry(rings: Vec<Vec<Vec2>>) -> Geometry2D {
     outers.sort_by(|a, b| a.0.total_cmp(&b.0));
 
     for hole in holes {
-        let Some(&sample) = hole.first() else {
+        let Some(sample) = sample_point_inside_hole(&hole) else {
             continue;
         };
         for (_, poly) in &mut outers {

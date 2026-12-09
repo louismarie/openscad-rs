@@ -412,6 +412,106 @@
       "id": "82_adversarial_degenerate_zero_thickness_boolean",
       "description": "adversarial degenerate zero-thickness cube/cylinder cutters in CSG difference() staying watertight",
       "fixture": "fixtures/82_adversarial_degenerate_zero_thickness_boolean.json"
+    },
+    {
+      "id": "83_extrude_twisted_hollow_helical_gear",
+      "description": "twisted hollow helical gear using linear_extrude(twist, slices) with 2D difference() bore and keyway",
+      "fixture": "fixtures/83_extrude_twisted_hollow_helical_gear.json"
+    },
+    {
+      "id": "84_extrude_nonuniform_tapered_duct",
+      "description": "non-uniform scale=[sx, sy] tapered hollow square-to-rectangle duct with linear_extrude",
+      "fixture": "fixtures/84_extrude_nonuniform_tapered_duct.json"
+    },
+    {
+      "id": "85_extrude_twisted_star_column",
+      "description": "twisted 5-point star column with non-uniform scale=[0.7, 1.2] and central bore",
+      "fixture": "fixtures/85_extrude_twisted_star_column.json"
+    },
+    {
+      "id": "86_extrude_hollow_twisted_vase",
+      "description": "hollow twisted flared vase with linear_extrude(twist, scale) and solid base floor",
+      "fixture": "fixtures/86_extrude_hollow_twisted_vase.json"
+    },
+    {
+      "id": "87_rotate_extrude_90_hollow_pipe_bend",
+      "description": "partial-angle rotate_extrude(angle=90) hollow 90-degree annular pipe bend",
+      "fixture": "fixtures/87_rotate_extrude_90_hollow_pipe_bend.json"
+    },
+    {
+      "id": "88_rotate_extrude_270_c_clamp",
+      "description": "partial-angle rotate_extrude(angle=270) ribbed C-clamp ring with T-section profile",
+      "fixture": "fixtures/88_rotate_extrude_270_c_clamp.json"
+    },
+    {
+      "id": "89_rotate_extrude_neg_x_180_arch",
+      "description": "partial-angle rotate_extrude(angle=180) on negative-X offset profile",
+      "fixture": "fixtures/89_rotate_extrude_neg_x_180_arch.json"
+    },
+    {
+      "id": "90_offset_pos_neg_rounded_frame",
+      "description": "positive offset(r=3) outer and negative offset(r=-3) inner hollow rounded frame",
+      "fixture": "fixtures/90_offset_pos_neg_rounded_frame.json"
+    },
+    {
+      "id": "91_offset_chamfer_pos_neg_u_frame",
+      "description": "positive and negative offset(delta, chamfer=true) on concave U-shaped flange frame",
+      "fixture": "fixtures/91_offset_chamfer_pos_neg_u_frame.json"
+    },
+    {
+      "id": "92_offset_neg_pinch_split_and_2d_intersect",
+      "description": "negative offset(delta=-2) pinch-off split combined with 2D intersection() lens extrusion",
+      "fixture": "fixtures/92_offset_neg_pinch_split_and_2d_intersect.json"
+    },
+    {
+      "id": "93_hull_2d_belt_tensioner_slot",
+      "description": "2D hull() belt tensioner plate with rounded adjustment slot and mounting bore",
+      "fixture": "fixtures/93_hull_2d_belt_tensioner_slot.json"
+    },
+    {
+      "id": "94_hull_2d_multi_circle_flanged_bracket",
+      "description": "2D hull() over mixed multi-circle and square cluster forming a flanged servo bracket",
+      "fixture": "fixtures/94_hull_2d_multi_circle_flanged_bracket.json"
+    },
+    {
+      "id": "95_hull_3d_coplanar_stepped_wedge",
+      "description": "3D hull() over multi-cube and cylinder cluster with coplanar face merging and chi=2 check",
+      "fixture": "fixtures/95_hull_3d_coplanar_stepped_wedge.json"
+    },
+    {
+      "id": "96_mech_planetary_carrier_plate",
+      "description": "real-world 3D-printable 3-arm planetary gear carrier plate with planet pin bosses",
+      "fixture": "fixtures/96_mech_planetary_carrier_plate.json"
+    },
+    {
+      "id": "97_mech_din_rail_clip",
+      "description": "real-world 3D-printable 35mm DIN-rail snap clip with retention hooks and mounting holes",
+      "fixture": "fixtures/97_mech_din_rail_clip.json"
+    },
+    {
+      "id": "98_mech_parametric_hinge_leaf",
+      "description": "real-world 3D-printable parametric hinge leaf with 3 knuckles, pin bore, and screw holes",
+      "fixture": "fixtures/98_mech_parametric_hinge_leaf.json"
+    },
+    {
+      "id": "99_mech_cable_chain_link",
+      "description": "real-world 3D-printable drag cable chain link with rounded hull cheeks and pivot bores",
+      "fixture": "fixtures/99_mech_cable_chain_link.json"
+    },
+    {
+      "id": "100_mech_sbc_board_tray_standoffs_vents",
+      "description": "real-world 3D-printable SBC board tray with rounded offset base, 4 corner standoffs, and vent slots",
+      "fixture": "fixtures/100_mech_sbc_board_tray_standoffs_vents.json"
+    },
+    {
+      "id": "101_mech_vase_mode_ribbed_cup",
+      "description": "real-world 3D-printable twisted ribbed cup with sinusoidal polar wall and solid floor",
+      "fixture": "fixtures/101_mech_vase_mode_ribbed_cup.json"
+    },
+    {
+      "id": "102_customizer_annotated_enclosure_plate",
+      "description": "OpenSCAD Customizer annotated parametric plate with tabs, sliders, dropdowns, and -D overrides",
+      "fixture": "fixtures/102_customizer_annotated_enclosure_plate.json"
     }
   ]
 }

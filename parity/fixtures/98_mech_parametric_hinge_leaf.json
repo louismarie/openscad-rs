@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 24;\nleaf_l = 36;\nleaf_w = 18;\nleaf_t = 3.5;\nknuckle_r = 4.2;\ndifference() {\n    union() {\n        translate([0, 0, 0]) cube([leaf_l, leaf_w, leaf_t]);\n        for (x = [0, 14, 28])\n            translate([x, 0, knuckle_r])\n                rotate([0, 90, 0])\n                    cylinder(h = 8, r = knuckle_r);\n        for (x = [0, 14, 28])\n            translate([x, 0, 0])\n                cube([8, knuckle_r, knuckle_r]);\n    }\n    translate([-1, 0, knuckle_r])\n        rotate([0, 90, 0])\n            cylinder(h = leaf_l + 2, r = 2.0);\n    for (x = [9, 27])\n        translate([x, 11, -1])\n            cylinder(h = leaf_t + 2, r = 2.2);\n}\n",
+  "expected_min": [
+    0.0,
+    -4.2,
+    0.0
+  ],
+  "expected_max": [
+    36.0,
+    18.0,
+    8.4
+  ],
+  "expected_volume": 2900.426,
+  "volume_tol": 43.506,
+  "bbox_tol": 0.05,
+  "expected_watertight": true,
+  "expected_euler": -8
+}

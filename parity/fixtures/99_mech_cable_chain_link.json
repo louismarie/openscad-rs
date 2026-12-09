@@ -1,0 +1,17 @@
+{
+  "scad": "$fn = 20;\nlink_l = 28;\ninner_w = 14;\nwall = 2.5;\nh = 12;\nmodule side_cheek() {\n    linear_extrude(height = wall)\n        difference() {\n            hull() {\n                circle(r = h / 2);\n                translate([link_l, 0]) circle(r = h / 2);\n            }\n            circle(r = 2.2);\n            translate([link_l, 0]) circle(r = 2.2);\n        }\n}\nunion() {\n    rotate([90, 0, 0]) side_cheek();\n    translate([0, inner_w + wall, 0]) rotate([90, 0, 0]) side_cheek();\n    translate([6, -wall, -h / 2]) cube([16, inner_w + 2 * wall, 2.2]);\n    translate([6, -wall, h / 2 - 2.2]) cube([16, inner_w + 2 * wall, 2.2]);\n}\n",
+  "expected_min": [
+    -6.0,
+    -2.5,
+    -6.0
+  ],
+  "expected_max": [
+    34.0,
+    16.5,
+    6.0
+  ],
+  "expected_volume": 3072.266,
+  "volume_tol": 46.084,
+  "bbox_tol": 0.05,
+  "expected_watertight": true
+}

@@ -1,0 +1,18 @@
+{
+  "scad": "linear_extrude(height = 4)\n    difference() {\n        hull() {\n            translate([-16, -8]) circle(r = 5, $fn = 20);\n            translate([16, -8]) circle(r = 5, $fn = 20);\n            translate([0, 14]) circle(r = 6, $fn = 20);\n            translate([0, 0]) square([12, 8], center = true);\n        }\n        translate([-16, -8]) circle(r = 2.2, $fn = 16);\n        translate([16, -8]) circle(r = 2.2, $fn = 16);\n        translate([0, 14]) circle(r = 2.5, $fn = 16);\n        circle(r = 4.5, $fn = 20);\n    }\n",
+  "expected_min": [
+    -21.0,
+    -13.0,
+    0.0
+  ],
+  "expected_max": [
+    21.0,
+    20.0,
+    4.0
+  ],
+  "expected_volume": 3149.36,
+  "volume_tol": 47.24,
+  "bbox_tol": 0.05,
+  "expected_watertight": true,
+  "expected_euler": -6
+}

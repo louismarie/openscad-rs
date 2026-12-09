@@ -1,0 +1,18 @@
+{
+  "scad": "profile = [\n    [0, 0], [45, 0], [45, 11], [41, 11], [41, 6], [39.5, 6],\n    [39.5, 8], [36, 8], [36, 4.5], [9, 4.5], [9, 8], [5.5, 8],\n    [5.5, 6], [4, 6], [4, 11], [0, 11]\n];\ndifference() {\n    linear_extrude(height = 14) polygon(points = profile);\n    translate([15, -1, 7]) rotate([-90, 0, 0]) cylinder(h = 8, r = 2.1, $fn = 16);\n    translate([30, -1, 7]) rotate([-90, 0, 0]) cylinder(h = 8, r = 2.1, $fn = 16);\n}\n",
+  "expected_min": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "expected_max": [
+    45.0,
+    11.0,
+    14.0
+  ],
+  "expected_volume": 3847.493,
+  "volume_tol": 57.712,
+  "bbox_tol": 0.05,
+  "expected_watertight": true,
+  "expected_euler": -2
+}

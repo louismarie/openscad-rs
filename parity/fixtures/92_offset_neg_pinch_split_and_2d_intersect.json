@@ -1,0 +1,18 @@
+{
+  "scad": "union() {\n    linear_extrude(height = 4)\n        offset(delta = -2)\n            union() {\n                square([12, 12]);\n                translate([12, 4.5]) square([6, 3]);\n                translate([18, 0]) square([12, 12]);\n            }\n    translate([15, 20, 0])\n        linear_extrude(height = 4)\n            intersection() {\n                translate([-4, 0]) circle(r = 8, $fn = 24);\n                translate([4, 0]) circle(r = 8, $fn = 24);\n            }\n}\n",
+  "expected_min": [
+    2.0,
+    2.0,
+    0.0
+  ],
+  "expected_max": [
+    28.0,
+    26.9282,
+    4.0
+  ],
+  "expected_volume": 820.356,
+  "volume_tol": 12.305,
+  "bbox_tol": 0.05,
+  "expected_watertight": true,
+  "expected_euler": 6
+}

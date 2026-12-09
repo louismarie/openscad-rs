@@ -3,7 +3,10 @@ use crate::csg::{csg_difference_many, csg_intersection_many, csg_union_many};
 use crate::error::{ScadError, ScadResult};
 use crate::export::{import_obj, import_off, import_stl};
 use crate::extrude::{linear_extrude, rotate_extrude};
-use crate::geom2d::{offset_2d, project_mesh_to_2d, union_2d_polygons};
+use crate::geom2d::{
+    difference_2d_polygons, intersection_2d_polygons, offset_2d, project_mesh_to_2d,
+    union_2d_if_overlapping,
+};
 use crate::hull::{convex_hull_2d, convex_hull_3d};
 use crate::import2d::{center_geometry_2d, import_dxf, import_svg};
 use crate::math::{deg_to_rad, rad_to_deg, Aabb, Mat4, Vec2, Vec3};
@@ -1690,6 +1693,7 @@ impl Evaluator {
                         combined_2d.extend(g);
                     }
                 }
+                let combined_2d = union_2d_if_overlapping(&combined_2d);
                 let mesh = linear_extrude(&combined_2d, height, center, twist, scale, slices);
                 Ok(vec![GeomNode::Solid(mesh)])
             }
@@ -1709,6 +1713,7 @@ impl Evaluator {
                         combined_2d.extend(g);
                     }
                 }
+                let combined_2d = union_2d_if_overlapping(&combined_2d);
                 let mesh = rotate_extrude(&combined_2d, angle, fn_val, fa, fs);
                 Ok(vec![GeomNode::Solid(mesh)])
             }
@@ -1949,11 +1954,7 @@ impl Evaluator {
                     out.push(GeomNode::Solid(csg_union_many(solids)));
                 }
                 if !shapes2d.is_empty() {
-                    let merged_2d = if shapes2d.polygons.len() > 1 {
-                        union_2d_polygons(&shapes2d)
-                    } else {
-                        shapes2d
-                    };
+                    let merged_2d = union_2d_if_overlapping(&shapes2d);
                     out.push(GeomNode::Shape2D(merged_2d));
                 }
                 Ok(out)
@@ -1961,36 +1962,54 @@ impl Evaluator {
 
             "difference" => {
                 let child_nodes = self.eval_children_grouped(children)?;
-                let solids: Vec<TriangleMesh> = child_nodes
-                    .into_iter()
-                    .filter_map(|n| match n {
-                        GeomNode::Solid(m) => Some(m),
-                        GeomNode::Shape2D(_) => None,
-                    })
-                    .collect();
-                let res = csg_difference_many(solids);
-                if res.is_empty() {
-                    Ok(Vec::new())
-                } else {
-                    Ok(vec![GeomNode::Solid(res)])
+                let mut solids = Vec::new();
+                let mut shapes2d = Vec::new();
+                for n in child_nodes {
+                    match n {
+                        GeomNode::Solid(m) => solids.push(m),
+                        GeomNode::Shape2D(g) => shapes2d.push(g),
+                    }
                 }
+                let mut out = Vec::new();
+                if !solids.is_empty() {
+                    let res = csg_difference_many(solids);
+                    if !res.is_empty() {
+                        out.push(GeomNode::Solid(res));
+                    }
+                }
+                if let Some((first, rest)) = shapes2d.split_first() {
+                    let res2d = difference_2d_polygons(first, rest);
+                    if !res2d.is_empty() {
+                        out.push(GeomNode::Shape2D(res2d));
+                    }
+                }
+                Ok(out)
             }
 
             "intersection" => {
                 let child_nodes = self.eval_children_grouped(children)?;
-                let solids: Vec<TriangleMesh> = child_nodes
-                    .into_iter()
-                    .filter_map(|n| match n {
-                        GeomNode::Solid(m) => Some(m),
-                        GeomNode::Shape2D(_) => None,
-                    })
-                    .collect();
-                let res = csg_intersection_many(solids);
-                if res.is_empty() {
-                    Ok(Vec::new())
-                } else {
-                    Ok(vec![GeomNode::Solid(res)])
+                let mut solids = Vec::new();
+                let mut shapes2d = Vec::new();
+                for n in child_nodes {
+                    match n {
+                        GeomNode::Solid(m) => solids.push(m),
+                        GeomNode::Shape2D(g) => shapes2d.push(g),
+                    }
                 }
+                let mut out = Vec::new();
+                if !solids.is_empty() {
+                    let res = csg_intersection_many(solids);
+                    if !res.is_empty() {
+                        out.push(GeomNode::Solid(res));
+                    }
+                }
+                if !shapes2d.is_empty() {
+                    let res2d = intersection_2d_polygons(&shapes2d);
+                    if !res2d.is_empty() {
+                        out.push(GeomNode::Shape2D(res2d));
+                    }
+                }
+                Ok(out)
             }
 
             unknown => Err(ScadError::EvalError(format!("unknown module '{unknown}'"))),

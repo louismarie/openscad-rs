@@ -301,21 +301,6 @@ impl BspNode {
         kept
     }
 
-    fn all_polygons(&self) -> Vec<Polygon> {
-        let mut out = Vec::new();
-        let mut stack: Vec<&BspNode> = vec![self];
-        while let Some(node) = stack.pop() {
-            out.extend(node.polygons.iter().cloned());
-            if let Some(ref b) = node.back {
-                stack.push(b);
-            }
-            if let Some(ref f) = node.front {
-                stack.push(f);
-            }
-        }
-        out
-    }
-
     fn build(&mut self, polygons: Vec<Polygon>, start_depth: usize) {
         let mut stack: Vec<(&mut BspNode, Vec<Polygon>, usize)> =
             vec![(self, polygons, start_depth)];
@@ -521,13 +506,14 @@ pub fn csg_union(a: TriangleMesh, b: TriangleMesh) -> TriangleMesh {
 
     let a_polys = mesh_to_polygons(&a);
     let b_polys = mesh_to_polygons(&b);
-    let bsp_a = BspNode::from_polygons(a_polys);
-    let bsp_b = BspNode::from_polygons(b_polys);
+    let bsp_a = BspNode::from_polygons(a_polys.clone());
+    let bsp_b = BspNode::from_polygons(b_polys.clone());
 
+    // Keep original unshattered polygons so faces of A/B are never split against themselves.
     // Polygons strictly outside the other solid's AABB cannot intersect it and bypass clipping.
     let mut a_far = Vec::new();
     let mut a_near = Vec::new();
-    for p in bsp_a.all_polygons() {
+    for p in a_polys {
         if p.aabb().overlaps(&b_aabb, EPS) {
             a_near.push(p);
         } else {
@@ -536,7 +522,7 @@ pub fn csg_union(a: TriangleMesh, b: TriangleMesh) -> TriangleMesh {
     }
     let mut b_far = Vec::new();
     let mut b_near = Vec::new();
-    for p in bsp_b.all_polygons() {
+    for p in b_polys {
         if p.aabb().overlaps(&a_aabb, EPS) {
             b_near.push(p);
         } else {
@@ -574,14 +560,17 @@ pub fn csg_difference(a: TriangleMesh, b: TriangleMesh) -> TriangleMesh {
         return a;
     }
 
-    let mut bsp_a = BspNode::from_polygons(mesh_to_polygons(&a));
-    let bsp_b = BspNode::from_polygons(mesh_to_polygons(&b));
+    let a_polys = mesh_to_polygons(&a);
+    let b_polys = mesh_to_polygons(&b);
+    let mut bsp_a = BspNode::from_polygons(a_polys.clone());
+    let bsp_b = BspNode::from_polygons(b_polys.clone());
 
     // Invert A so `clip_polygons` keeps faces of A outside B (which become inverted back at end).
     bsp_a.invert();
     let mut a_far = Vec::new();
     let mut a_near = Vec::new();
-    for p in bsp_a.all_polygons() {
+    for mut p in a_polys {
+        p.flip();
         if p.aabb().overlaps(&b_aabb, EPS) {
             a_near.push(p);
         } else {
@@ -591,8 +580,7 @@ pub fn csg_difference(a: TriangleMesh, b: TriangleMesh) -> TriangleMesh {
     let mut kept_a = a_far;
     kept_a.extend(bsp_b.clip_polygons(a_near));
 
-    let b_near: Vec<Polygon> = bsp_b
-        .all_polygons()
+    let b_near: Vec<Polygon> = b_polys
         .into_iter()
         .filter(|p| p.aabb().overlaps(&a_aabb, EPS))
         .collect();
@@ -623,21 +611,24 @@ pub fn csg_intersection(a: TriangleMesh, b: TriangleMesh) -> TriangleMesh {
         return TriangleMesh::empty();
     }
 
-    let mut bsp_a = BspNode::from_polygons(mesh_to_polygons(&a));
-    let mut bsp_b = BspNode::from_polygons(mesh_to_polygons(&b));
+    let a_polys = mesh_to_polygons(&a);
+    let b_polys = mesh_to_polygons(&b);
+    let mut bsp_a = BspNode::from_polygons(a_polys.clone());
+    let mut bsp_b = BspNode::from_polygons(b_polys.clone());
 
     bsp_a.invert();
-    let b_near: Vec<Polygon> = bsp_b
-        .all_polygons()
+    let b_near: Vec<Polygon> = b_polys
         .into_iter()
         .filter(|p| p.aabb().overlaps(&a_aabb, EPS))
         .collect();
     let mut kept_b = bsp_a.clip_polygons(b_near);
     bsp_b.invert();
-    let a_near: Vec<Polygon> = bsp_a
-        .all_polygons()
+    let a_near: Vec<Polygon> = a_polys
         .into_iter()
-        .filter(|p| p.aabb().overlaps(&b_aabb, EPS))
+        .filter_map(|mut p| {
+            p.flip();
+            p.aabb().overlaps(&b_aabb, EPS).then_some(p)
+        })
         .collect();
     let mut kept_a = bsp_b.clip_polygons(a_near);
     for p in &mut kept_b {
