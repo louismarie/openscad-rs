@@ -12,6 +12,86 @@
       "id": "02_centered_cube_scaled",
       "description": "scale([2, 1, 0.5]) cube(10, center=true)",
       "fixture": "fixtures/02_centered_cube_scaled.json"
+    },
+    {
+      "id": "03_sphere_fn32",
+      "description": "sphere(r=10, $fn=32) watertight UV mesh",
+      "fixture": "fixtures/03_sphere_fn32.json"
+    },
+    {
+      "id": "04_cylinder_frustum_centered",
+      "description": "centered tapered cylinder frustum (r1=10, r2=5, h=20, $fn=32)",
+      "fixture": "fixtures/04_cylinder_frustum_centered.json"
+    },
+    {
+      "id": "05_nested_transforms",
+      "description": "nested color + translate + rotate + mirror + scale on cube",
+      "fixture": "fixtures/05_nested_transforms.json"
+    },
+    {
+      "id": "06_for_loop_bolt_circle",
+      "description": "for-loop 6-bolt circular cylinder array",
+      "fixture": "fixtures/06_for_loop_bolt_circle.json"
+    },
+    {
+      "id": "07_for_loop_linear_array",
+      "description": "stepped range [0:12:48] linear array of cubes",
+      "fixture": "fixtures/07_for_loop_linear_array.json"
+    },
+    {
+      "id": "08_if_else_let_math",
+      "description": "if/else, let(), degree trig, and math builtins",
+      "fixture": "fixtures/08_if_else_let_math.json"
+    },
+    {
+      "id": "09_user_modules_functions",
+      "description": "recursive user function and user module with children()",
+      "fixture": "fixtures/09_user_modules_functions.json"
+    },
+    {
+      "id": "10_linear_extrude_2d",
+      "description": "linear_extrude of 2D square and circle primitives",
+      "fixture": "fixtures/10_linear_extrude_2d.json"
+    },
+    {
+      "id": "11_linear_extrude_twist_scale",
+      "description": "linear_extrude with twist=90, scale=0.5, slices=24 on polygon",
+      "fixture": "fixtures/11_linear_extrude_twist_scale.json"
+    },
+    {
+      "id": "12_union_overlapping_cubes",
+      "description": "BSP union() of overlapping cubes verifying exact merged volume",
+      "fixture": "fixtures/12_union_overlapping_cubes.json"
+    },
+    {
+      "id": "13_difference_drilled_block",
+      "description": "BSP difference() drilled block verifying V_outer - V_hole and genus 1",
+      "fixture": "fixtures/13_difference_drilled_block.json"
+    },
+    {
+      "id": "14_difference_hollow_tube",
+      "description": "BSP difference() hollow cylindrical tube verifying V_outer - V_inner",
+      "fixture": "fixtures/14_difference_hollow_tube.json"
+    },
+    {
+      "id": "15_intersection_overlapping_cubes",
+      "description": "BSP intersection() verifying exact overlap box volume",
+      "fixture": "fixtures/15_intersection_overlapping_cubes.json"
+    },
+    {
+      "id": "16_polyhedron_pyramid",
+      "description": "polyhedron() square pyramid verifying exact base*h/3 volume",
+      "fixture": "fixtures/16_polyhedron_pyramid.json"
+    },
+    {
+      "id": "17_csg_mounting_plate",
+      "description": "parametric 4-hole mounting plate (module + for + difference, genus 4)",
+      "fixture": "fixtures/17_csg_mounting_plate.json"
+    },
+    {
+      "id": "18_stress_grid_500_objects",
+      "description": "500-object parametric grid stress benchmark (6,000 triangles)",
+      "fixture": "fixtures/18_stress_grid_500_objects.json"
     }
   ]
 }

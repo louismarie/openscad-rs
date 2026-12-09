@@ -1,0 +1,8 @@
+{
+  "scad": "union() {\n    cube([10, 10, 10]);\n    translate([5, 0, 0]) cube([10, 10, 10]);\n}\n",
+  "expected_min": [0.0, 0.0, 0.0],
+  "expected_max": [15.0, 10.0, 10.0],
+  "expected_volume": 1500.0,
+  "expected_euler": 2,
+  "expected_watertight": true
+}

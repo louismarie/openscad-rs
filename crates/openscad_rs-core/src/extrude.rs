@@ -1,0 +1,415 @@
+use crate::math::{deg_to_rad, Vec2, Vec3};
+use crate::mesh::{merge_many_meshes, weld_mesh, TriangleMesh};
+use crate::primitives::{ring_signed_area, Geometry2D, Polygon2D};
+
+/// Triangulate a 2D polygon (CCW outer ring + optional CW hole rings).
+///
+/// Returned indices refer to the concatenated vertex buffer `[outer..., holes[0]..., holes[1]...]`.
+pub fn triangulate_polygon_2d(outer: &[Vec2], holes: &[Vec<Vec2>]) -> Vec<[usize; 3]> {
+    if outer.len() < 3 {
+        return Vec::new();
+    }
+
+    // Build flat vertex list preserving original indices.
+    let mut all_pts: Vec<Vec2> =
+        Vec::with_capacity(outer.len() + holes.iter().map(Vec::len).sum::<usize>());
+    all_pts.extend_from_slice(outer);
+
+    let mut outer_indices: Vec<usize> = (0..outer.len()).collect();
+    if ring_signed_area(outer) < 0.0 {
+        outer_indices.reverse();
+    }
+
+    // Collect holes with their starting indices in `all_pts`.
+    let mut hole_rings: Vec<Vec<usize>> = Vec::with_capacity(holes.len());
+    for hole in holes {
+        if hole.len() < 3 {
+            continue;
+        }
+        let start = all_pts.len();
+        all_pts.extend_from_slice(hole);
+        let mut indices: Vec<usize> = (start..(start + hole.len())).collect();
+        // Holes must be CW (negative signed area)
+        if ring_signed_area(hole) > 0.0 {
+            indices.reverse();
+        }
+        hole_rings.push(indices);
+    }
+
+    // Sort holes by their rightmost X coordinate descending for deterministic bridging.
+    hole_rings.sort_by(|a, b| {
+        let max_x_a = a
+            .iter()
+            .filter_map(|&i| all_pts.get(i).map(|p| p.0))
+            .fold(f64::NEG_INFINITY, f64::max);
+        let max_x_b = b
+            .iter()
+            .filter_map(|&i| all_pts.get(i).map(|p| p.0))
+            .fold(f64::NEG_INFINITY, f64::max);
+        max_x_b.total_cmp(&max_x_a)
+    });
+
+    // Bridge each hole into the outer polygon.
+    let mut merged = outer_indices;
+    for hole in hole_rings {
+        merged = bridge_hole(&all_pts, merged, &hole);
+    }
+
+    ear_clip(&all_pts, merged)
+}
+
+fn bridge_hole(pts: &[Vec2], outer: Vec<usize>, hole: &[usize]) -> Vec<usize> {
+    if hole.is_empty() || outer.is_empty() {
+        return outer;
+    }
+
+    // Find rightmost vertex in hole.
+    let mut best_hole_pos = 0usize;
+    let mut best_x = f64::NEG_INFINITY;
+    for (pos, &idx) in hole.iter().enumerate() {
+        if let Some(&p) = pts.get(idx) {
+            if p.0 > best_x {
+                best_x = p.0;
+                best_hole_pos = pos;
+            }
+        }
+    }
+    let Some(&hole_vert_idx) = hole.get(best_hole_pos) else {
+        return outer;
+    };
+    let Some(&m_pt) = pts.get(hole_vert_idx) else {
+        return outer;
+    };
+
+    // Find closest visible vertex on `outer` to the right of `m_pt` (or closest overall fallback).
+    let n = outer.len();
+    let mut best_outer_pos = 0usize;
+    let mut best_dist = f64::INFINITY;
+    let mut found_right = false;
+
+    for (pos, &o_idx) in outer.iter().enumerate() {
+        let Some(&o_pt) = pts.get(o_idx) else {
+            continue;
+        };
+        let dx = o_pt.0 - m_pt.0;
+        let dy = o_pt.1 - m_pt.1;
+        let dist = dx * dx + dy * dy;
+        let is_right = dx >= -1e-9;
+
+        // Check that the bridge segment (m_pt -> o_pt) does not cross any outer edge.
+        let mut intersects = false;
+        for i in 0..n {
+            let (Some(&a_idx), Some(&b_idx)) = (outer.get(i), outer.get((i + 1) % n)) else {
+                continue;
+            };
+            if a_idx == o_idx || b_idx == o_idx {
+                continue;
+            }
+            if let (Some(&a), Some(&b)) = (pts.get(a_idx), pts.get(b_idx)) {
+                if segments_properly_intersect(m_pt, o_pt, a, b) {
+                    intersects = true;
+                    break;
+                }
+            }
+        }
+        if intersects {
+            continue;
+        }
+
+        if is_right && (!found_right || dist < best_dist) {
+            found_right = true;
+            best_dist = dist;
+            best_outer_pos = pos;
+        } else if !found_right && dist < best_dist {
+            best_dist = dist;
+            best_outer_pos = pos;
+        }
+    }
+
+    // Splice hole into outer at `best_outer_pos`.
+    let mut out = Vec::with_capacity(outer.len() + hole.len() + 2);
+    for &idx in outer.iter().take(best_outer_pos + 1) {
+        out.push(idx);
+    }
+    for k in 0..hole.len() {
+        if let Some(&idx) = hole.get((best_hole_pos + k) % hole.len()) {
+            out.push(idx);
+        }
+    }
+    out.push(hole_vert_idx);
+    if let Some(&bridge_outer) = outer.get(best_outer_pos) {
+        out.push(bridge_outer);
+    }
+    for &idx in outer.iter().skip(best_outer_pos + 1) {
+        out.push(idx);
+    }
+    out
+}
+
+fn orient2d(a: Vec2, b: Vec2, c: Vec2) -> f64 {
+    (b - a).cross(c - a)
+}
+
+fn segments_properly_intersect(a: Vec2, b: Vec2, c: Vec2, d: Vec2) -> bool {
+    let o1 = orient2d(a, b, c);
+    let o2 = orient2d(a, b, d);
+    let o3 = orient2d(c, d, a);
+    let o4 = orient2d(c, d, b);
+    const EPS: f64 = 1e-10;
+    ((o1 > EPS && o2 < -EPS) || (o1 < -EPS && o2 > EPS))
+        && ((o3 > EPS && o4 < -EPS) || (o3 < -EPS && o4 > EPS))
+}
+
+fn point_in_triangle_2d(p: Vec2, a: Vec2, b: Vec2, c: Vec2) -> bool {
+    let c1 = orient2d(a, b, p);
+    let c2 = orient2d(b, c, p);
+    let c3 = orient2d(c, a, p);
+    c1 >= -1e-10 && c2 >= -1e-10 && c3 >= -1e-10
+}
+
+fn ear_clip(pts: &[Vec2], mut poly: Vec<usize>) -> Vec<[usize; 3]> {
+    let mut tris = Vec::new();
+    let max_iters = poly.len().saturating_mul(poly.len()).max(16);
+    let mut iter = 0usize;
+
+    while poly.len() > 3 && iter < max_iters {
+        iter += 1;
+        let n = poly.len();
+        let mut clipped = false;
+
+        for i in 0..n {
+            let prev = (i + n - 1) % n;
+            let next = (i + 1) % n;
+            let (Some(&ia), Some(&ib), Some(&ic)) = (poly.get(prev), poly.get(i), poly.get(next))
+            else {
+                continue;
+            };
+            let (Some(&a), Some(&b), Some(&c)) = (pts.get(ia), pts.get(ib), pts.get(ic)) else {
+                continue;
+            };
+            if orient2d(a, b, c) <= 1e-11 {
+                continue;
+            }
+            let mut contains_any = false;
+            for (j, &idx) in poly.iter().enumerate() {
+                if j == prev || j == i || j == next || idx == ia || idx == ib || idx == ic {
+                    continue;
+                }
+                if let Some(&p) = pts.get(idx) {
+                    if point_in_triangle_2d(p, a, b, c) {
+                        contains_any = true;
+                        break;
+                    }
+                }
+            }
+            if !contains_any {
+                tris.push([ia, ib, ic]);
+                poly.remove(i);
+                clipped = true;
+                break;
+            }
+        }
+
+        if !clipped {
+            // Degenerate / collinear fallback: remove smallest-angle convex/collinear vertex.
+            let mut removed = false;
+            for i in 0..n {
+                let prev = (i + n - 1) % n;
+                let next = (i + 1) % n;
+                if let (Some(&ia), Some(&ib), Some(&ic)) =
+                    (poly.get(prev), poly.get(i), poly.get(next))
+                {
+                    if let (Some(&a), Some(&b), Some(&c)) = (pts.get(ia), pts.get(ib), pts.get(ic))
+                    {
+                        if orient2d(a, b, c) >= -1e-11 {
+                            if orient2d(a, b, c) > 1e-12 {
+                                tris.push([ia, ib, ic]);
+                            }
+                            poly.remove(i);
+                            removed = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            if !removed {
+                break;
+            }
+        }
+    }
+
+    if poly.len() == 3 {
+        if let (Some(&ia), Some(&ib), Some(&ic)) = (poly.first(), poly.get(1), poly.get(2)) {
+            if ia != ib && ib != ic && ic != ia {
+                if let (Some(&a), Some(&b), Some(&c)) = (pts.get(ia), pts.get(ib), pts.get(ic)) {
+                    if orient2d(a, b, c).abs() > 1e-12 {
+                        tris.push([ia, ib, ic]);
+                    }
+                }
+            }
+        }
+    }
+
+    tris
+}
+
+/// Linearly extrude 2D geometry along +Z (`linear_extrude`).
+pub fn linear_extrude(
+    geom: &Geometry2D,
+    height: f64,
+    center: bool,
+    twist_deg: f64,
+    scale: [f64; 2],
+    slices: usize,
+) -> TriangleMesh {
+    if geom.is_empty()
+        || !height.is_finite()
+        || height <= 0.0
+        || !twist_deg.is_finite()
+        || !scale[0].is_finite()
+        || !scale[1].is_finite()
+    {
+        return TriangleMesh::empty();
+    }
+    let sx_end = scale[0].max(0.0);
+    let sy_end = scale[1].max(0.0);
+    let num_slices = slices.clamp(1, 512);
+    let z0 = if center { -height / 2.0 } else { 0.0 };
+
+    let mut parts = Vec::with_capacity(geom.polygons.len());
+    for poly in &geom.polygons {
+        let part =
+            extrude_single_polygon(poly, height, z0, twist_deg, [sx_end, sy_end], num_slices);
+        if !part.is_empty() {
+            parts.push(part);
+        }
+    }
+    merge_many_meshes(parts)
+}
+
+fn extrude_single_polygon(
+    poly: &Polygon2D,
+    height: f64,
+    z0: f64,
+    twist_deg: f64,
+    scale_end: [f64; 2],
+    slices: usize,
+) -> TriangleMesh {
+    if poly.outer.len() < 3 {
+        return TriangleMesh::empty();
+    }
+
+    // Collect all rings in deterministic order: outer (CCW) followed by holes (CW).
+    let mut base_pts: Vec<Vec2> = Vec::new();
+    let mut ring_ranges: Vec<(usize, usize)> = Vec::new();
+
+    let mut outer = poly.outer.clone();
+    if ring_signed_area(&outer) < 0.0 {
+        outer.reverse();
+    }
+    let outer_start = base_pts.len();
+    base_pts.extend_from_slice(&outer);
+    ring_ranges.push((outer_start, outer.len()));
+
+    let mut normalized_holes: Vec<Vec<Vec2>> = Vec::new();
+    for h in &poly.holes {
+        if h.len() < 3 {
+            continue;
+        }
+        let mut hr = h.clone();
+        if ring_signed_area(&hr) > 0.0 {
+            hr.reverse();
+        }
+        let start = base_pts.len();
+        base_pts.extend_from_slice(&hr);
+        ring_ranges.push((start, hr.len()));
+        normalized_holes.push(hr);
+    }
+
+    let pts_per_slice = base_pts.len();
+    let cap_tris = triangulate_polygon_2d(&outer, &normalized_holes);
+    if cap_tris.is_empty() {
+        return TriangleMesh::empty();
+    }
+
+    let top_collapsed = scale_end[0] <= 1e-9 && scale_end[1] <= 1e-9;
+
+    let mut vertices = Vec::with_capacity(pts_per_slice * (slices + 1));
+    for k in 0..=slices {
+        let t = (k as f64) / (slices as f64);
+        let z = z0 + t * height;
+        let sx = 1.0 + (scale_end[0] - 1.0) * t;
+        let sy = 1.0 + (scale_end[1] - 1.0) * t;
+        // OpenSCAD twist is clockwise around +Z as z increases.
+        let angle = -deg_to_rad(twist_deg * t);
+        let (sa, ca) = angle.sin_cos();
+
+        for &p in &base_pts {
+            let px = p.0 * sx;
+            let py = p.1 * sy;
+            let rx = px * ca - py * sa;
+            let ry = px * sa + py * ca;
+            vertices.push(Vec3(rx, ry, z));
+        }
+    }
+
+    let mut triangles = Vec::new();
+
+    // Bottom cap (at slice 0): flip to face -Z.
+    for &[a, b, c] in &cap_tris {
+        triangles.push([a, c, b]);
+    }
+
+    // Side walls between slice k and k+1.
+    let use_quad_center = twist_deg.abs() > 1e-9;
+    for k in 0..slices {
+        let off0 = k * pts_per_slice;
+        let off1 = (k + 1) * pts_per_slice;
+        for &(start, len) in &ring_ranges {
+            for i in 0..len {
+                let next = (i + 1) % len;
+                let u0 = off0 + start + i;
+                let v0 = off0 + start + next;
+                let u1 = off1 + start + i;
+                let v1 = off1 + start + next;
+                if use_quad_center {
+                    if let (Some(&pu0), Some(&pv0), Some(&pu1), Some(&pv1)) = (
+                        vertices.get(u0),
+                        vertices.get(v0),
+                        vertices.get(u1),
+                        vertices.get(v1),
+                    ) {
+                        let mid = (pu0 + pv0 + pu1 + pv1).scale(0.25);
+                        let m_idx = vertices.len();
+                        vertices.push(mid);
+                        triangles.push([u0, v0, m_idx]);
+                        triangles.push([v0, v1, m_idx]);
+                        triangles.push([v1, u1, m_idx]);
+                        triangles.push([u1, u0, m_idx]);
+                    }
+                } else {
+                    triangles.push([u0, v0, v1]);
+                    triangles.push([u0, v1, u1]);
+                }
+            }
+        }
+    }
+
+    // Top cap (at slice `slices`): faces +Z (omit if scaled to zero).
+    if !top_collapsed {
+        let top_off = slices * pts_per_slice;
+        for &[a, b, c] in &cap_tris {
+            triangles.push([top_off + a, top_off + b, top_off + c]);
+        }
+    }
+
+    let mesh = TriangleMesh {
+        vertices,
+        triangles,
+    };
+    if top_collapsed {
+        weld_mesh(&mesh)
+    } else {
+        mesh
+    }
+}

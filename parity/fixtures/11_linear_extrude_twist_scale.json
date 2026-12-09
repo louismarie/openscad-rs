@@ -1,0 +1,9 @@
+{
+  "scad": "linear_extrude(height=18, twist=90, scale=0.5, slices=24)\n    polygon(points=[[-6, -6], [6, -6], [6, 6], [-6, 6]]);\n",
+  "expected_min": [-6.863202, -6.863202, 0.0],
+  "expected_max": [6.863202, 6.863202, 18.0],
+  "expected_volume": 1512.0,
+  "volume_tol": 2.0,
+  "expected_euler": 2,
+  "expected_watertight": true
+}

@@ -1,8 +1,8 @@
 {
   "repo": "openscad-rs",
   "upstream": "openscad/openscad (C++/CGAL)",
-  "passed": 2,
-  "total": 2,
+  "passed": 18,
+  "total": 18,
   "pass_rate_pct": 100.0,
   "live_oracle": false,
   "cases": [
@@ -10,15 +10,199 @@
       "id": "01_cube_and_translate",
       "description": "cube([10, 20, 30]) translated by [5, 0, 0]",
       "passed": true,
-      "elapsed_us": 25,
-      "detail": "vol=6000.000 bbox=[5.0, 0.0, 0.0]..[15.0, 20.0, 30.0]"
+      "elapsed_us": 389,
+      "triangles": 12,
+      "volume": 6000.0,
+      "watertight": true,
+      "euler": 2,
+      "detail": "vol=6000.000 (exp 6000.000) tris=12 wt=true chi=2 bbox=[5.00,0.00,0.00]..[15.00,20.00,30.00]"
     },
     {
       "id": "02_centered_cube_scaled",
       "description": "scale([2, 1, 0.5]) cube(10, center=true)",
       "passed": true,
-      "elapsed_us": 15,
-      "detail": "vol=1000.000 bbox=[-10.0, -5.0, -2.5]..[10.0, 5.0, 2.5]"
+      "elapsed_us": 216,
+      "triangles": 12,
+      "volume": 1000.0,
+      "watertight": true,
+      "euler": 2,
+      "detail": "vol=1000.000 (exp 1000.000) tris=12 wt=true chi=2 bbox=[-10.00,-5.00,-2.50]..[10.00,5.00,2.50]"
+    },
+    {
+      "id": "03_sphere_fn32",
+      "description": "sphere(r=10, $fn=32) watertight UV mesh",
+      "passed": true,
+      "elapsed_us": 12342,
+      "triangles": 960,
+      "volume": 4121.941740785882,
+      "watertight": true,
+      "euler": 2,
+      "detail": "vol=4121.942 (exp 4121.942) tris=960 wt=true chi=2 bbox=[-10.00,-10.00,-10.00]..[10.00,10.00,10.00]"
+    },
+    {
+      "id": "04_cylinder_frustum_centered",
+      "description": "centered tapered cylinder frustum (r1=10, r2=5, h=20, $fn=32)",
+      "passed": true,
+      "elapsed_us": 1378,
+      "triangles": 128,
+      "volume": 3641.686010967726,
+      "watertight": true,
+      "euler": 2,
+      "detail": "vol=3641.686 (exp 3641.686) tris=128 wt=true chi=2 bbox=[-10.00,-10.00,-10.00]..[10.00,10.00,10.00]"
+    },
+    {
+      "id": "05_nested_transforms",
+      "description": "nested color + translate + rotate + mirror + scale on cube",
+      "passed": true,
+      "elapsed_us": 315,
+      "triangles": 12,
+      "volume": 192.0,
+      "watertight": true,
+      "euler": 2,
+      "detail": "vol=192.000 (exp 192.000) tris=12 wt=true chi=2 bbox=[4.00,-3.00,0.00]..[10.00,5.00,4.00]"
+    },
+    {
+      "id": "06_for_loop_bolt_circle",
+      "description": "for-loop 6-bolt circular cylinder array",
+      "passed": true,
+      "elapsed_us": 7637,
+      "triangles": 576,
+      "volume": 745.3988498952581,
+      "watertight": true,
+      "euler": 12,
+      "detail": "vol=745.399 (exp 745.399) tris=576 wt=true chi=12 bbox=[-22.00,-19.32,-5.00]..[22.00,19.32,5.00]"
+    },
+    {
+      "id": "07_for_loop_linear_array",
+      "description": "stepped range [0:12:48] linear array of cubes",
+      "passed": true,
+      "elapsed_us": 779,
+      "triangles": 60,
+      "volume": 360.0,
+      "watertight": true,
+      "euler": 10,
+      "detail": "vol=360.000 (exp 360.000) tris=60 wt=true chi=10 bbox=[0.00,0.00,0.00]..[54.00,4.00,3.00]"
+    },
+    {
+      "id": "08_if_else_let_math",
+      "description": "if/else, let(), degree trig, and math builtins",
+      "passed": true,
+      "elapsed_us": 407,
+      "triangles": 12,
+      "volume": 1200.0,
+      "watertight": true,
+      "euler": 2,
+      "detail": "vol=1200.000 (exp 1200.000) tris=12 wt=true chi=2 bbox=[0.00,0.00,0.00]..[5.00,10.00,24.00]"
+    },
+    {
+      "id": "09_user_modules_functions",
+      "description": "recursive user function and user module with children()",
+      "passed": true,
+      "elapsed_us": 577,
+      "triangles": 24,
+      "volume": 160.0,
+      "watertight": true,
+      "euler": 4,
+      "detail": "vol=160.000 (exp 160.000) tris=24 wt=true chi=4 bbox=[-25.00,0.00,0.00]..[25.00,4.00,2.00]"
+    },
+    {
+      "id": "10_linear_extrude_2d",
+      "description": "linear_extrude of 2D square and circle primitives",
+      "passed": true,
+      "elapsed_us": 1739,
+      "triangles": 136,
+      "volume": 979.4312243612886,
+      "watertight": true,
+      "euler": 4,
+      "detail": "vol=979.431 (exp 979.431) tris=136 wt=true chi=4 bbox=[-4.00,-4.00,-5.00]..[24.00,4.00,5.00]"
+    },
+    {
+      "id": "11_linear_extrude_twist_scale",
+      "description": "linear_extrude with twist=90, scale=0.5, slices=24 on polygon",
+      "passed": true,
+      "elapsed_us": 4747,
+      "triangles": 388,
+      "volume": 1510.9211649468507,
+      "watertight": true,
+      "euler": 2,
+      "detail": "vol=1510.921 (exp 1512.000) tris=388 wt=true chi=2 bbox=[-6.86,-6.86,0.00]..[6.86,6.86,18.00]"
+    },
+    {
+      "id": "12_union_overlapping_cubes",
+      "description": "BSP union() of overlapping cubes verifying exact merged volume",
+      "passed": true,
+      "elapsed_us": 1109,
+      "triangles": 28,
+      "volume": 1500.0,
+      "watertight": true,
+      "euler": 2,
+      "detail": "vol=1500.000 (exp 1500.000) tris=28 wt=true chi=2 bbox=[0.00,0.00,0.00]..[15.00,10.00,10.00]"
+    },
+    {
+      "id": "13_difference_drilled_block",
+      "description": "BSP difference() drilled block verifying V_outer - V_hole and genus 1",
+      "passed": true,
+      "elapsed_us": 23134,
+      "triangles": 478,
+      "volume": 3500.5687756387356,
+      "watertight": true,
+      "euler": 0,
+      "detail": "vol=3500.569 (exp 3500.569) tris=478 wt=true chi=0 bbox=[-10.00,-10.00,-5.00]..[10.00,10.00,5.00]"
+    },
+    {
+      "id": "14_difference_hollow_tube",
+      "description": "BSP difference() hollow cylindrical tube verifying V_outer - V_inner",
+      "passed": true,
+      "elapsed_us": 43888,
+      "triangles": 976,
+      "volume": 5993.174692335472,
+      "watertight": true,
+      "euler": 0,
+      "detail": "vol=5993.175 (exp 5993.175) tris=976 wt=true chi=0 bbox=[-10.00,-10.00,-15.00]..[10.00,10.00,15.00]"
+    },
+    {
+      "id": "15_intersection_overlapping_cubes",
+      "description": "BSP intersection() verifying exact overlap box volume",
+      "passed": true,
+      "elapsed_us": 891,
+      "triangles": 26,
+      "volume": 336.0,
+      "watertight": true,
+      "euler": 2,
+      "detail": "vol=336.000 (exp 336.000) tris=26 wt=true chi=2 bbox=[4.00,3.00,2.00]..[10.00,10.00,10.00]"
+    },
+    {
+      "id": "16_polyhedron_pyramid",
+      "description": "polyhedron() square pyramid verifying exact base*h/3 volume",
+      "passed": true,
+      "elapsed_us": 225,
+      "triangles": 6,
+      "volume": 2000.0,
+      "watertight": true,
+      "euler": 2,
+      "detail": "vol=2000.000 (exp 2000.000) tris=6 wt=true chi=2 bbox=[-10.00,-10.00,0.00]..[10.00,10.00,15.00]"
+    },
+    {
+      "id": "17_csg_mounting_plate",
+      "description": "parametric 4-hole mounting plate (module + for + difference, genus 4)",
+      "passed": true,
+      "elapsed_us": 86618,
+      "triangles": 1320,
+      "volume": 13729.141035094302,
+      "watertight": true,
+      "euler": -6,
+      "detail": "vol=13729.141 (exp 13729.141) tris=1320 wt=true chi=-6 bbox=[-30.00,-20.00,-3.00]..[30.00,20.00,3.00]"
+    },
+    {
+      "id": "18_stress_grid_500_objects",
+      "description": "500-object parametric grid stress benchmark (6,000 triangles)",
+      "passed": true,
+      "elapsed_us": 104619,
+      "triangles": 6000,
+      "volume": 32000.0,
+      "watertight": true,
+      "euler": 1000,
+      "detail": "vol=32000.000 (exp 32000.000) tris=6000 wt=true chi=1000 bbox=[0.00,0.00,0.00]..[244.00,194.00,4.00]"
     }
   ]
 }

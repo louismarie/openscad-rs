@@ -1,0 +1,8 @@
+{
+  "scad": "cylinder(h=20, r1=10, r2=5, center=true, $fn=32);\n",
+  "expected_min": [-10.0, -10.0, -10.0],
+  "expected_max": [10.0, 10.0, 10.0],
+  "expected_volume": 3641.686011,
+  "expected_euler": 2,
+  "expected_watertight": true
+}

@@ -1,0 +1,8 @@
+{
+  "scad": "linear_extrude(height=10, center=true) square([8, 6], center=true);\ntranslate([20, 0, 0])\n    linear_extrude(height=10, center=true) circle(r=4, $fn=32);\n",
+  "expected_min": [-4.0, -4.0, -5.0],
+  "expected_max": [24.0, 4.0, 5.0],
+  "expected_volume": 979.431224,
+  "expected_euler": 4,
+  "expected_watertight": true
+}

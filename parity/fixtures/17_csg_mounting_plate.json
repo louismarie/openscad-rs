@@ -1,0 +1,8 @@
+{
+  "scad": "module mounting_plate(w=60, d=40, t=6, hole_r=3, inset=8) {\n    difference() {\n        cube([w, d, t], center=true);\n        for (sx = [-1, 1], sy = [-1, 1]) {\n            translate([sx * (w/2 - inset), sy * (d/2 - inset), 0])\n                cylinder(h=t + 4, r=hole_r, center=true, $fn=24);\n        }\n    }\n}\nmounting_plate();\n",
+  "expected_min": [-30.0, -20.0, -3.0],
+  "expected_max": [30.0, 20.0, 3.0],
+  "expected_volume": 13729.141035,
+  "expected_euler": -6,
+  "expected_watertight": true
+}

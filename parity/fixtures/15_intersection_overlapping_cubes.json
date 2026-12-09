@@ -1,0 +1,8 @@
+{
+  "scad": "intersection() {\n    cube([10, 10, 10]);\n    translate([4, 3, 2]) cube([10, 10, 10]);\n}\n",
+  "expected_min": [4.0, 3.0, 2.0],
+  "expected_max": [10.0, 10.0, 10.0],
+  "expected_volume": 336.0,
+  "expected_euler": 2,
+  "expected_watertight": true
+}

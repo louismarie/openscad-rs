@@ -1,0 +1,9 @@
+{
+  "scad": "cols = 25;\nrows = 20;\npitch = 10;\nsize = 4;\nfor (x = [0 : cols - 1], y = [0 : rows - 1]) {\n    translate([x * pitch, y * pitch, 0])\n        cube([size, size, size]);\n}\n",
+  "expected_min": [0.0, 0.0, 0.0],
+  "expected_max": [244.0, 194.0, 4.0],
+  "expected_volume": 32000.0,
+  "expected_euler": 1000,
+  "expected_watertight": true,
+  "expected_min_triangles": 6000
+}

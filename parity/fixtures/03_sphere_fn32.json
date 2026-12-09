@@ -1,0 +1,8 @@
+{
+  "scad": "sphere(r=10, $fn=32);\n",
+  "expected_min": [-10.0, -10.0, -10.0],
+  "expected_max": [10.0, 10.0, 10.0],
+  "expected_volume": 4121.941741,
+  "expected_euler": 2,
+  "expected_watertight": true
+}

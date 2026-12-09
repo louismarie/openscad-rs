@@ -1,0 +1,8 @@
+{
+  "scad": "base = let (a = 3, b = 4) sqrt(pow(a, 2) + pow(b, 2));\nh = round(sin(90) * 10 + cos(180) * 2 + abs(-4) + floor(2.9) + ceil(1.1) + min(3, 7) + max([1, 2]) + len([1, 2, 3]));\nif (h > 20 && base == 5) {\n    cube([base, base * 2, h]);\n} else {\n    cube(1);\n}\n",
+  "expected_min": [0.0, 0.0, 0.0],
+  "expected_max": [5.0, 10.0, 24.0],
+  "expected_volume": 1200.0,
+  "expected_euler": 2,
+  "expected_watertight": true
+}

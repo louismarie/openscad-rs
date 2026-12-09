@@ -1,0 +1,8 @@
+{
+  "scad": "difference() {\n    cylinder(h=30, r=10, center=true, $fn=32);\n    cylinder(h=34, r=6, center=true, $fn=32);\n}\n",
+  "expected_min": [-10.0, -10.0, -15.0],
+  "expected_max": [10.0, 10.0, 15.0],
+  "expected_volume": 5993.174692,
+  "expected_euler": 0,
+  "expected_watertight": true
+}

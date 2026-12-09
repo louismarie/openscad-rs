@@ -1,0 +1,8 @@
+{
+  "scad": "color([0.2, 0.6, 0.9])\ntranslate([10, 5, 0])\nrotate([0, 0, 90])\nmirror([1, 0, 0])\nscale([2, 1, 0.5])\ncube([4, 6, 8]);\n",
+  "expected_min": [4.0, -3.0, 0.0],
+  "expected_max": [10.0, 5.0, 4.0],
+  "expected_volume": 192.0,
+  "expected_euler": 2,
+  "expected_watertight": true
+}

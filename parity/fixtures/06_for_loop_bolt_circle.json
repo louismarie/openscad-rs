@@ -1,0 +1,8 @@
+{
+  "scad": "for (i = [0:5]) {\n    rotate([0, 0, i * 60])\n    translate([20, 0, 0])\n    cylinder(h=10, r=2, center=true, $fn=24);\n}\n",
+  "expected_min": [-22.0, -19.320508, -5.0],
+  "expected_max": [22.0, 19.320508, 5.0],
+  "expected_volume": 745.39885,
+  "expected_euler": 12,
+  "expected_watertight": true
+}

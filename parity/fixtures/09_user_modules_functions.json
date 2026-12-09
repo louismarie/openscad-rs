@@ -1,0 +1,8 @@
+{
+  "scad": "function sum_to(n) = (n <= 0) ? 0 : n + sum_to(n - 1);\nmodule mirror_pair(offset = 10) {\n    translate([offset, 0, 0]) children();\n    mirror([1, 0, 0]) translate([offset, 0, 0]) children();\n}\nw = sum_to(4);\nmirror_pair(15) cube([w, 4, 2]);\n",
+  "expected_min": [-25.0, 0.0, 0.0],
+  "expected_max": [25.0, 4.0, 2.0],
+  "expected_volume": 160.0,
+  "expected_euler": 4,
+  "expected_watertight": true
+}
