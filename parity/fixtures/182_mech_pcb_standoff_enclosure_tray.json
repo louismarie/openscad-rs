@@ -1,0 +1,19 @@
+{
+  "scad": "$fn = 20;\ndifference() {\n    union() {\n        // Outer shell\n        difference() {\n            cube([70, 50, 18]);\n            translate([2.5, 2.5, 2.5]) cube([65, 45, 17]);\n        }\n        // 4 internal PCB standoff bosses\n        for (x = [9, 61], y = [9, 41])\n            translate([x, y, 2.0]) cylinder(r=3.5, h=6);\n    }\n    // M3 pilot holes in standoffs\n    for (x = [9, 61], y = [9, 41])\n        translate([x, y, 3.0]) cylinder(r=1.4, h=6, $fn=14);\n    // Side USB-C port cutout\n    translate([-1, 18, 7]) cube([5, 11, 5.5]);\n    // Opposite barrel power jack bore\n    translate([66, 25, 10]) rotate([0, 90, 0]) cylinder(r=4.2, h=6);\n}",
+  "expected_watertight": true,
+  "expected_min_triangles": 300,
+  "expected_volume": 18088.72,
+  "volume_tol": 180.89,
+  "expected_euler": -2,
+  "expected_min": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "expected_max": [
+    70.0,
+    50.0,
+    18.0
+  ],
+  "bbox_tol": 0.05
+}

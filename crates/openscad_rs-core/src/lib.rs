@@ -17,6 +17,7 @@ pub mod mesh;
 pub mod minkowski;
 pub mod parser;
 pub mod primitives;
+pub mod render;
 pub mod roof;
 pub mod surface;
 pub mod text;
@@ -58,6 +59,11 @@ pub use minkowski::{
 pub use primitives::{
     fragments_for_radius, make_box, make_circle, make_cylinder, make_cylinder_full, make_polygon,
     make_polyhedron, make_sphere, make_square, Geometry2D, Polygon2D,
+};
+pub use render::{
+    encode_png_rgb, inspect_png, parse_camera, parse_imgsize, parse_projection, parse_shading,
+    render_mesh_png, CameraSpec, PngInfo, ProjectionMode, RenderOptions, RenderOutput, ShadingMode,
+    OPENSCAD_DEFAULT_BG, OPENSCAD_DEFAULT_COLOR,
 };
 pub use roof::{roof_extrude, RoofMethod};
 pub use surface::make_surface_from_dat;
@@ -2935,5 +2941,246 @@ COFF 12 8 0
             let exp_vol = (nx * ny) as f64 * 12.0;
             prop_assert!((m.volume - exp_vol).abs() < 1e-3);
         }
+
+        #[test]
+        fn prop_parse_imgsize_and_camera_never_panic(raw in ".*") {
+            let _ = parse_imgsize(&raw);
+            let _ = parse_camera(&raw);
+            let _ = parse_projection(&raw);
+            let _ = parse_shading(&raw);
+        }
+
+        #[test]
+        fn prop_render_png_valid_and_deterministic(
+            sx in 4.0f64..30.0,
+            sy in 4.0f64..30.0,
+            sz in 4.0f64..30.0,
+            rx in 15.0f64..85.0,
+            rz in 0.0f64..359.0,
+            ortho in proptest::bool::ANY,
+            edges in proptest::bool::ANY,
+        ) {
+            let mesh = make_box(sx, sy, sz, true);
+            let opts = RenderOptions {
+                width: 96,
+                height: 72,
+                camera: CameraSpec::Gimbal {
+                    target: Vec3::ZERO,
+                    rot_deg: Vec3(rx, 0.0, rz),
+                    distance: 0.0,
+                },
+                projection: if ortho {
+                    ProjectionMode::Orthographic
+                } else {
+                    ProjectionMode::Perspective
+                },
+                shading: ShadingMode::Phong,
+                draw_edges: edges,
+                ..RenderOptions::default()
+            };
+            let r1 = render_mesh_png(&mesh, &opts).unwrap();
+            let r2 = render_mesh_png(&mesh, &opts).unwrap();
+            prop_assert_eq!(&r1.png_bytes, &r2.png_bytes);
+            let info = inspect_png(&r1.png_bytes, OPENSCAD_DEFAULT_BG).unwrap();
+            prop_assert_eq!(info.width, 96);
+            prop_assert_eq!(info.height, 72);
+            prop_assert!(info.non_background_pixels > 50);
+        }
+
+        #[test]
+        fn prop_bvh_multi_hole_difference_exact_volume_and_genus(
+            nx in 2usize..=3,
+            ny in 1usize..=2,
+            r_raw in 1.2f64..2.2,
+        ) {
+            let r = (r_raw * 1000.0).round() / 1000.0;
+            let pitch = 8.0;
+            let w = (nx as f64) * pitch + 8.0;
+            let h = (ny as f64) * pitch + 8.0;
+            let t = 4.0;
+            let scad = format!(
+                "difference() {{\n\
+                    cube([{w:.3}, {h:.3}, {t:.3}]);\n\
+                    for (ix = [0:{}], iy = [0:{}])\n\
+                        translate([8.0 + ix * {pitch:.3}, 8.0 + iy * {pitch:.3}, -1])\n\
+                            cylinder(r={r:.3}, h={:.3}, $fn=12);\n\
+                }}",
+                nx - 1,
+                ny - 1,
+                t + 2.0
+            );
+            let mesh = compile_scad(&scad).unwrap();
+            let m = analyze_mesh(&mesh);
+            let holes = nx * ny;
+            // Exact polygon cylinder area for $fn=12: (12/2) * r^2 * sin(2*pi/12) = 3 * r^2
+            let hole_area = 6.0 * r * r * (2.0 * PI / 12.0).sin();
+            let expected_vol = w * h * t - (holes as f64) * hole_area * t;
+            prop_assert!(m.all_vertices_finite);
+            prop_assert!(m.is_watertight);
+            prop_assert!(m.is_manifold);
+            prop_assert!(m.is_outward_winding);
+            prop_assert_eq!(m.euler_characteristic, 2 * (1 - holes as i64));
+            prop_assert!((m.volume - expected_vol).abs() <= 0.05);
+        }
+    }
+
+    #[test]
+    fn test_99_render_png_auto_camera_phong_colored_and_wireframe() {
+        let scad = r#"
+            color([0.9, 0.2, 0.2, 1.0]) translate([-14, 0, 0]) cube([10, 10, 10], center=true);
+            color([0.2, 0.75, 0.3, 1.0]) cylinder(r=6, h=14, center=true, $fn=24);
+            color([0.2, 0.4, 0.95, 0.65]) translate([14, 0, 0]) sphere(r=6, $fn=20);
+        "#;
+        let mesh = compile_scad(scad).unwrap();
+
+        // 1. Default 800x600 auto-framed Phong render
+        let out_default = render_mesh_png(&mesh, &RenderOptions::default()).unwrap();
+        let info_default = inspect_png(&out_default.png_bytes, OPENSCAD_DEFAULT_BG).unwrap();
+        assert_eq!(info_default.width, 800);
+        assert_eq!(info_default.height, 600);
+        assert!(info_default.non_background_pixels > 20_000);
+        assert!(info_default.distinct_colors > 40);
+        assert_eq!(
+            out_default.png_bytes,
+            render_mesh_png(&mesh, &RenderOptions::default())
+                .unwrap()
+                .png_bytes
+        );
+
+        // 2. Custom LookAt camera + Orthographic + Flat + Edges
+        let opts_ortho = RenderOptions {
+            width: 320,
+            height: 240,
+            camera: parse_camera("35,-40,28,0,0,0").unwrap(),
+            projection: ProjectionMode::Orthographic,
+            shading: ShadingMode::Flat,
+            draw_edges: true,
+            ..RenderOptions::default()
+        };
+        let out_ortho = render_mesh_png(&mesh, &opts_ortho).unwrap();
+        let info_ortho = inspect_png(&out_ortho.png_bytes, OPENSCAD_DEFAULT_BG).unwrap();
+        assert_eq!(info_ortho.width, 320);
+        assert_eq!(info_ortho.height, 240);
+        assert!(info_ortho.non_background_pixels > 2_000);
+
+        // 3. Wireframe mode
+        let opts_wire = RenderOptions {
+            width: 320,
+            height: 240,
+            shading: ShadingMode::Wireframe,
+            ..RenderOptions::default()
+        };
+        let out_wire = render_mesh_png(&mesh, &opts_wire).unwrap();
+        let info_wire = inspect_png(&out_wire.png_bytes, OPENSCAD_DEFAULT_BG).unwrap();
+        assert!(info_wire.non_background_pixels > 1_000);
+
+        // 4. Empty mesh yields valid background-only PNG
+        let out_empty = render_mesh_png(
+            &TriangleMesh::empty(),
+            &RenderOptions {
+                width: 64,
+                height: 48,
+                ..RenderOptions::default()
+            },
+        )
+        .unwrap();
+        let info_empty = inspect_png(&out_empty.png_bytes, OPENSCAD_DEFAULT_BG).unwrap();
+        assert_eq!(info_empty.non_background_pixels, 0);
+
+        // 5. Reject corrupted CRC / invalid imgsize / invalid camera
+        let mut corrupt = out_empty.png_bytes;
+        if let Some(last) = corrupt.last_mut() {
+            *last ^= 0xFF;
+        }
+        assert!(inspect_png(&corrupt, OPENSCAD_DEFAULT_BG).is_err());
+        assert!(parse_imgsize("0,100").is_err());
+        assert!(parse_imgsize("8192,8192").is_err());
+        assert!(parse_camera("1,2,3").is_err());
+        assert!(parse_camera("1,2,3,NaN,0,0").is_err());
+    }
+
+    #[test]
+    fn test_100_bvh_100_hole_perforated_plate_exact_manifold() {
+        let scad = r#"
+            difference() {
+                cube([110, 110, 4]);
+                for (ix = [0:9], iy = [0:9])
+                    translate([10 + ix * 10, 10 + iy * 10, -1])
+                        cylinder(r=2.0, h=6, $fn=16);
+            }
+        "#;
+        let mesh = compile_scad(scad).unwrap();
+        let m = analyze_mesh(&mesh);
+        let hole_area = 8.0 * 4.0 * (2.0 * PI / 16.0).sin();
+        let expected_vol = 110.0 * 110.0 * 4.0 - 100.0 * hole_area * 4.0;
+        assert!(m.all_vertices_finite);
+        assert!(m.is_watertight);
+        assert!(m.is_manifold);
+        assert!(m.is_outward_winding);
+        assert_eq!(m.connected_components, 1);
+        assert_eq!(m.euler_characteristic, 2 * (1 - 100));
+        assert_eq!(m.genus, Some(100));
+        assert_close(m.volume, expected_vol, 0.25);
+
+        // Determinism check across repeated runs
+        let mesh2 = compile_scad(scad).unwrap();
+        assert_eq!(export_stl_binary(&mesh), export_stl_binary(&mesh2));
+    }
+
+    #[test]
+    fn test_101_bvh_difference_preserves_cavities_and_flush_coplanar_cutters() {
+        // Cutter with overlapping + disjoint + flush coplanar + edge-notched geometry
+        let scad = r#"
+            difference() {
+                cube([40, 20, 6]);
+                // Flush coplanar pocket on top face
+                translate([4, 4, 3]) cube([8, 12, 3]);
+                // Disjoint through-hole
+                translate([22, 10, -1]) cylinder(r=3, h=8, $fn=20);
+                // Edge notch breaking through +X wall
+                translate([36, 6, -1]) cube([8, 8, 8]);
+            }
+        "#;
+        let mesh = compile_scad(scad).unwrap();
+        let m = analyze_mesh(&mesh);
+        let hole_area = 10.0 * 9.0 * (2.0 * PI / 20.0).sin();
+        let expected_vol =
+            40.0 * 20.0 * 6.0 - (8.0 * 12.0 * 3.0) - (hole_area * 6.0) - (4.0 * 8.0 * 6.0);
+        assert!(m.is_watertight);
+        assert!(m.is_manifold);
+        assert!(m.is_outward_winding);
+        assert_close(m.volume, expected_vol, 0.1);
+    }
+
+    #[test]
+    fn test_102_compile_scad_file_tracks_include_and_use_dependencies() {
+        let dir =
+            std::env::temp_dir().join(format!("openscad_rs_dep_track_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let inc_path = dir.join("constants.scad");
+        let use_path = dir.join("helpers.scad");
+        let main_path = dir.join("main.scad");
+        std::fs::write(&inc_path, "SIZE = 12;\n").unwrap();
+        std::fs::write(&use_path, "module blk(s) { cube([s, s, s]); }\n").unwrap();
+        std::fs::write(
+            &main_path,
+            "include <constants.scad>\nuse <helpers.scad>\nblk(SIZE);\n",
+        )
+        .unwrap();
+
+        let out = compile_scad_file(&main_path, &BTreeMap::new()).unwrap();
+        let m = analyze_mesh(&out.mesh);
+        assert_close(m.volume, 1728.0, 1e-3);
+        assert!(out
+            .dependencies
+            .contains(&std::fs::canonicalize(&main_path).unwrap()));
+        assert!(out
+            .dependencies
+            .contains(&std::fs::canonicalize(&inc_path).unwrap()));
+        assert!(out
+            .dependencies
+            .contains(&std::fs::canonicalize(&use_path).unwrap()));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

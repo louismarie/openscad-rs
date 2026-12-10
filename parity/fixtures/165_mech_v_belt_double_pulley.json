@@ -1,0 +1,19 @@
+{
+  "scad": "$fn = 32;\ndifference() {\n    rotate_extrude()\n        polygon(points=[\n            [5, 0], [12, 0], [12, 4], [22, 4],\n            [22, 6], [16, 9], [22, 12],\n            [22, 14], [16, 17], [22, 20],\n            [22, 22], [12, 22], [12, 26], [5, 26]\n        ]);\n    // Radial M4 set-screw cross-bore in lower hub\n    translate([0, 0, 2]) rotate([0, 90, 0]) cylinder(r=1.6, h=14);\n}",
+  "expected_watertight": true,
+  "expected_min_triangles": 400,
+  "expected_volume": 24210.03,
+  "volume_tol": 242.1,
+  "expected_euler": -2,
+  "expected_min": [
+    -22.0,
+    -22.0,
+    0.0
+  ],
+  "expected_max": [
+    22.0,
+    22.0,
+    26.0
+  ],
+  "bbox_tol": 0.05
+}

@@ -3,8 +3,8 @@
 > **Independent clean-room Rust reimplementation targeting compatibility with openscad/openscad (C++/CGAL).**
 > Not affiliated with or endorsed by the upstream project or trademark holders.
 
-Parallel pure-Rust `.scad` compiler, CSG mesh engine, and Customizer metadata extractor compatible with OpenSCAD scripts (`#![forbid(unsafe_code)]`, zero `.unwrap()`/`.expect()` in library code, 100% deterministic outputs).
-**Why:** OpenSCAD CSG rendering and previewing stalls on complex parametric models, loops, and high-`$fn` meshes.
+Parallel pure-Rust `.scad` compiler, BVH-accelerated CSG mesh engine, headless 3D PNG preview renderer (zero GPU / zero X11), live file watcher, and Customizer metadata extractor compatible with OpenSCAD scripts (`#![forbid(unsafe_code)]`, zero `.unwrap()`/`.expect()` in library code, 100% deterministic outputs).
+**Why:** OpenSCAD CSG rendering stalls on complex parametric models, multi-hole boolean differences, loops, and high-`$fn` meshes — and headless Linux CI/servers require `xvfb-run` + Mesa OpenGL just to render a PNG preview thumbnail.
 
 ---
 
@@ -29,67 +29,76 @@ Clone and work on https://github.com/louismarie/openscad-rs.
 
 ## Live Upstream Oracle & Benchmarks
 
-Verified side-by-side against **real upstream `openscad/openscad:latest` (OpenSCAD 2021.01, C++/CGAL)** across all **161/161 (100.0%)** differential parity fixtures (**151 individually verified LIVE against Docker C++/CGAL**, plus `roof()` straight-skeleton extrusion, OBJ concave N-gon & adversarial security/DoS checks — comparing exact STL AABB min/max, signed volume, surface area, watertightness, 2-manifoldness & Euler-Poincaré genus `V - E + F = 2(1 - g)`, outward winding, zero NaN/Inf vertices, deterministic `rayon` parallel multi-body/lattice evaluation, `roof()` 45° pitched skeleton extrusion, 3D & 2D `minkowski()` with convex/non-convex decomposition, exact `projection(cut=true|false)` SVG/DXF cross-sections & silhouettes, full TrueType `text()` alignment/spacing/`ltr`/`rtl`/`ttb`/`btt` & `textmetrics()`, 2D booleans, positive & negative `offset()` with round/chamfer joins, twisted/non-uniformly scaled `linear_extrude` with holes, partial-angle & negative-X `rotate_extrude`, coplanar-merged 3D & 2D `hull()`, complete 4-format STL/OBJ/OFF/3MF (STORE+DEFLATE+ZIP64+COFF N-gon) round-trip & 2D DXF/SVG imports, Customizer parameter metadata extraction, ordered `-D` overrides, and zip-bomb/path-confinement security rejections):
+Verified side-by-side against **real upstream `openscad/openscad:latest` (OpenSCAD 2021.01, C++/CGAL)** across all **186/186 (100.0%)** differential parity fixtures (**176 individually verified LIVE against Docker C++/CGAL**, plus `roof()` straight-skeleton extrusion, OBJ concave N-gon & adversarial security/DoS checks — comparing exact STL AABB min/max, signed volume, surface area, watertightness, 2-manifoldness & Euler-Poincaré genus `V - E + F = 2(1 - g)`, outward winding, zero NaN/Inf vertices, **BVH-accelerated CSG booleans** with gap-plane pre-splitting and spatial T-junction resolution, **pure-Rust headless 800×600 PNG software rendering in `11.36 ms/frame`** with Phong/Flat/Wireframe shading, `color()` RGBA alpha blending, and OpenSCAD `--camera`/`--imgsize`/`--projection` compatibility, deterministic `rayon` parallel multi-body/lattice evaluation, `roof()` 45° pitched skeleton extrusion, 3D & 2D `minkowski()` with convex/non-convex decomposition, exact `projection(cut=true|false)` SVG/DXF cross-sections & silhouettes, full TrueType `text()` alignment/spacing/`ltr`/`rtl`/`ttb`/`btt` & `textmetrics()`, 2D booleans, positive & negative `offset()` with round/chamfer joins, twisted/non-uniformly scaled `linear_extrude` with holes, partial-angle & negative-X `rotate_extrude`, coplanar-merged 3D & 2D `hull()`, complete 4-format STL/OBJ/OFF/3MF (STORE+DEFLATE+ZIP64+COFF N-gon) round-trip & 2D DXF/SVG imports, Customizer parameter metadata extraction, live incremental `watch` mode, ordered `-D` overrides, and zip-bomb/path-confinement security rejections):
 
 | Fixture | Triangles | `openscad-rs` (Rust) | `openscad` (C++/CGAL) | Speedup | Volume Parity |
 |---|---:|---:|---:|---:|---|
-| `13_difference_drilled_block` | 436 | 2.75 ms | 167.30 ms | **60.9x** | `3500.569` vs `3500.57` |
-| `17_csg_mounting_plate` | 1,264 | 10.77 ms | 527.40 ms | **49.0x** | `13729.141` vs `13729.14` |
-| `18_stress_grid_500_objects` | 6,000 | 1.88 ms | >10,000 ms (CGAL stall) | **>5,318x** | `32000.000` (exact) |
-| `20_rotate_extrude_torus` | 256 | 0.20 ms | 69.12 ms | **350.8x** | `1498.294` vs `1498.30` |
-| `34_stress_grid_2000_objects` | 24,000 | 3.86 ms | >10,000 ms (CGAL stall) | **>2,598x** | `54000.000` (exact) |
-| `45_stress_2000_objects_parallel_grid` | 24,000 | 8.77 ms | >10,000 ms (CGAL stall) | **>1,140x** | `63000.000` (exact) |
-| `104_minkowski_rounded_pcb_enclosure_lip` | 2,238 | 55.64 ms | 836.16 ms | **15.0x** | `10675.422` vs `10675.42` |
-| `106_minkowski_nonconvex_l_bracket_fillet` | 336 | 6.11 ms | 350.74 ms | **57.4x** | `2677.844` vs `2677.84` |
-| `128_mech_dovetail_slide_rail_carriage` | 1,988 | 32.16 ms | 646.77 ms | **20.1x** | `7562.370` vs `7562.37` |
-| `129_mech_planetary_gearset` | 7,974 | 117.28 ms | 1,334.20 ms | **11.4x** | `4047.921` vs `4047.92` |
-| `130_mech_bevelled_electronics_housing` | 1,818 | 34.21 ms | 868.22 ms | **25.4x** | `17241.489` vs `17241.49` |
-| `131_mech_tslot_2020_extrusion_profile` | 240 | 0.49 ms | 30.99 ms | **63.0x** | `13333.761` vs `13333.77` |
-| `132_mech_2020_corner_gusset_bracket` | 810 | 7.65 ms | 228.24 ms | **29.8x** | `4839.943` vs `4839.94` |
-| `133_mech_articulated_ball_socket_link` | 7,704 | 316.40 ms | 2,762.43 ms | **8.7x** | `2361.327` vs `2361.37` |
-| `134_mech_parametric_funnel_with_handle` | 1,540 | 13.37 ms | 581.03 ms | **43.5x** | `5479.743` vs `5479.74` |
-| `135_mech_ribbed_cooling_fan_shroud` | 5,174 | 72.81 ms | 1,130.05 ms | **15.5x** | `7977.527` vs `7977.50` |
-| `136_mech_multi_bay_battery_holder` | 3,710 | 57.90 ms | 925.53 ms | **16.0x** | `17291.732` vs `17291.72` |
-| `137_mech_slotted_optical_encoder_wheel` | 3,648 | 47.11 ms | 1,024.44 ms | **21.7x** | `4035.668` vs `4035.67` |
-| `138_mech_spiral_torsion_spring` | 5,422 | 146.72 ms | 8,409.34 ms | **57.3x** | `1219.698` vs `1219.70` |
-| `139_mech_bookshelf_l_bracket_gussets` | 2,200 | 27.71 ms | 1,480.63 ms | **53.4x** | `22353.175` vs `22353.18` |
-| `140_mech_multi_tier_stepped_pulley` | 1,480 | 22.68 ms | 540.17 ms | **23.8x** | `21123.961` vs `21123.97` |
-| `141_mech_cable_gland_nut` | 1,704 | 17.94 ms | 642.53 ms | **35.8x** | `3983.124` vs `3983.11` |
-| `142_mech_flanged_pipe_tee_joint` | 13,726 | 211.96 ms | 3,459.70 ms | **16.3x** | `13049.844` vs `13049.86` |
-| `143_arch_hex_grid_acoustic_diffuser` | 4,892 | 90.44 ms | 1,812.10 ms | **20.0x** | `24523.804` vs `24523.73` |
-| `144_stress_1000_cell_parallel_lattice` | 12,000 | 5.71 ms | >10,000 ms (CGAL stall) | **>1,752x** | `8000.000` (exact) |
-| `146_import_off_coff_ngon_4format_csg` | 1,492 | 18.02 ms | 383.23 ms | **21.3x** | `2236.322` vs `2236.32` |
-| `147_import_3mf_gear_hub_4format_csg` | 2,518 | 29.41 ms | 832.30 ms | **28.3x** | `3413.303` vs `3413.32` |
-| `150_mech_nema17_stepper_mount_plate` | 2,398 | 30.80 ms | 982.41 ms | **31.9x** | `16230.732` vs `16230.73` |
-| `152_mech_din_rail_mounting_clip` | 478 | 3.55 ms | 246.62 ms | **69.4x** | `3661.379` vs `3661.38` |
-| `159_mech_pcb_edge_card_guide_rail` | 330 | 1.85 ms | 168.06 ms | **90.7x** | `4153.295` vs `4153.30` |
-| `161_mech_hex_socket_flange_coupling` | 8,404 | 138.12 ms | 2,220.53 ms | **16.1x** | `13116.047` vs `13116.06` |
-| **All 161 fixtures (`verify --live-oracle`)** | **281,332** | **3,811.73 ms** | **141,075.75 ms** | **37.0x** | **161/161 PASS (100.0%)** |
-| **All 161 fixtures (`bench` head-to-head)** | **281,332** | **4,354.33 ms** | **173,681.23 ms** | **39.9x** | **161/161 PASS (100.0%)** |
+| `13_difference_drilled_block` | 436 | 1.53 ms | 87.80 ms | **57.2x** | `3500.569` vs `3500.57` |
+| `17_csg_mounting_plate` | 1,284 | 9.44 ms | 338.51 ms | **35.9x** | `13729.141` vs `13729.14` |
+| `18_stress_grid_500_objects` | 6,000 | 4.57 ms | >10,000 ms (CGAL stall) | **>2,191.6x** | `32000.000` (exact) |
+| `20_rotate_extrude_torus` | 256 | 0.04 ms | 33.74 ms | **911.8x** | `1498.294` vs `1498.30` |
+| `34_stress_grid_2000_objects` | 24,000 | 6.59 ms | >10,000 ms (CGAL stall) | **>1,522.0x** | `54000.000` (exact) |
+| `45_stress_2000_objects_parallel_grid` | 24,000 | 3.29 ms | >10,000 ms (CGAL stall) | **>3,042.8x** | `63000.000` (exact) |
+| `104_minkowski_rounded_pcb_enclosure_lip` | 1,990 | 28.62 ms | 943.78 ms | **33.0x** | `10675.422` vs `10675.42` |
+| `129_mech_planetary_gearset` | 7,974 | 67.18 ms | 2,183.70 ms | **32.5x** | `4047.921` vs `4047.92` |
+| `138_mech_spiral_torsion_spring` | 5,422 | 88.66 ms | 8,132.91 ms | **91.7x** | `1219.698` vs `1219.70` |
+| `142_mech_flanged_pipe_tee_joint` | 10,000 | 49.51 ms | 2,118.49 ms | **42.8x** | `13049.844` vs `13049.86` |
+| `144_stress_1000_cell_parallel_lattice` | 12,000 | 1.92 ms | >10,000 ms (CGAL stall) | **>5,223.9x** | `8000.000` (exact) |
+| `162_mech_perforated_100_hole_pcb_plate` | 17,056 | 61.02 ms | 9,771.58 ms | **160.2x** | `43600.000` vs `43600.06` |
+| `163_mech_parametric_helical_worm_gear` | 7,430 | 85.42 ms | 2,028.02 ms | **23.7x** | `5714.876` vs `5714.86` |
+| `164_mech_gopro_3prong_camera_mount` | 4,178 | 20.16 ms | 1,157.02 ms | **57.4x** | `5290.008` vs `5290.01` |
+| `165_mech_v_belt_double_pulley` | 1,636 | 8.51 ms | 519.31 ms | **61.0x** | `24210.066` vs `24210.03` |
+| `166_mech_four_bolt_flange_adapter` | 4,300 | 21.79 ms | 1,044.50 ms | **47.9x** | `14954.208` vs `14954.21` |
+| `167_mech_dovetail_rail_clamp` | 1,460 | 12.80 ms | 203.89 ms | **15.9x** | `11310.711` vs `11310.72` |
+| `168_mech_battery_box_sliding_lid` | 770 | 8.51 ms | 123.91 ms | **14.6x** | `13507.700` vs `13507.70` |
+| `169_mech_608_bearing_wheel_hub` | 5,972 | 35.52 ms | 913.86 ms | **25.7x** | `15931.240` vs `15931.24` |
+| `170_mech_slotted_screwdriver_handle` | 1,586 | 8.21 ms | 753.94 ms | **91.8x** | `20390.251` vs `20390.24` |
+| `171_mech_desk_cable_organizer` | 2,306 | 9.19 ms | 916.89 ms | **99.7x** | `16247.860` vs `16247.84` |
+| `172_mech_din_rail_terminal_mount` | 3,100 | 23.52 ms | 695.77 ms | **29.6x** | `19809.868` vs `19809.87` |
+| `173_math_twisted_mobius_ribbon_loft` | 7,670 | 34.20 ms | 819.70 ms | **24.0x** | `6107.840` vs `6107.83` |
+| `174_arch_hollow_vaulted_archway` | 708 | 4.10 ms | 234.79 ms | **57.3x** | `23770.495` vs `23770.50` |
+| `175_mech_parametric_hex_wrench_holder` | 1,388 | 7.80 ms | 387.91 ms | **49.7x** | `24399.515` vs `24399.52` |
+| `176_mech_honeycomb_vent_plate_bvh` | 4,076 | 13.39 ms | 1,877.59 ms | **140.2x** | `16319.725` vs `16319.73` |
+| `177_mech_nema23_motor_spacer_plate` | 2,904 | 10.05 ms | 732.98 ms | **73.0x** | `15384.805` vs `15384.78` |
+| `178_mech_linear_bearing_pillow_block` | 1,916 | 7.44 ms | 478.87 ms | **64.4x** | `15881.104` vs `15881.13` |
+| `179_mech_universal_joint_yoke` | 2,194 | 12.54 ms | 453.07 ms | **36.1x** | `6694.231` vs `6694.23` |
+| `180_mech_extruder_filament_guide` | 2,440 | 19.46 ms | 819.63 ms | **42.1x** | `9222.342` vs `9222.35` |
+| `181_mech_knurled_thumbwheel_knob` | 3,838 | 20.60 ms | 2,124.45 ms | **103.1x** | `8501.762` vs `8501.77` |
+| `182_mech_pcb_standoff_enclosure_tray` | 2,042 | 9.58 ms | 977.81 ms | **102.0x** | `18088.717` vs `18088.72` |
+| `183_preview_png_default_auto_camera` | 2,358 | 8.42 ms | 630.99 ms | **74.9x** | `10145.632` vs `10145.63` + 800×600 PNG |
+| `184_preview_png_custom_camera_ortho` | 2,928 | 10.21 ms | 822.02 ms | **80.5x** | `7305.071` vs `7305.06` + ortho PNG |
+| `185_preview_png_colored_assembly` | 760 | 1.08 ms | 424.82 ms | **393.4x** | `6318.928` vs `6318.97` + RGBA PNG |
+| `186_preview_png_wireframe_edges` | 806 | 3.74 ms | 201.44 ms | **53.9x** | `5974.347` vs `5974.34` + edges PNG |
+| **Headless 800×600 PNG Preview (`bench`)** | **2,028** | **11.36 ms/frame** | requires `xvfb-run` + Mesa OpenGL | **Zero GPU/X11** | **42.7 KB PNG, 20.6% cov, 94 shaded colors** |
+| **All 186 fixtures (`verify --live-oracle`)** | **353,368** | **2,174.55 ms** | **149,303.13 ms** | **68.7x** | **186/186 PASS (100.0%)** |
+| **All 186 fixtures (`bench` head-to-head)** | **353,368** | **2,223.28 ms** | **155,863.35 ms** | **70.1x** | **186/186 PASS (100.0%)** |
 
 ---
 
 ## Parity & Stability Verification Harness
 
-Every feature in this repository is gated by a **differential parity harness** (`crates/openscad_rs-parity`) and **property-based stability tests** (`proptest`, 102 tests across workspace — verified at `PROPTEST_CASES=1000` — covering `.scad`, `.stl`, `.obj`, `.off`/`COFF`, `.3mf` STORE/DEFLATE/ZIP64, `.dxf`, `.svg`, Customizer metadata, `-D` CLI override fuzzing, deterministic `rayon` parallel grids, `roof()` straight-skeleton extrusion, strict `heal_mesh()` self-healing & Euler-Poincaré genus invariants, 3D `minkowski()` cube+sphere & non-convex fillets, `projection(cut=true|false)` slices & silhouettes, full `text()` alignments/spacing/directions, twisted hollow extrusions, partial/negative-X revolutions, positive/negative `offset()`, concave polyhedra, deep convex BSP booleans, zip-bomb guards, and path-confinement invariants):
+Every feature in this repository is gated by a **differential parity harness** (`crates/openscad_rs-parity`) and **property-based stability tests** (`proptest`, **112 tests** across workspace — verified at `PROPTEST_CASES=1000` — covering `.scad`, `.stl`, `.obj`, `.off`/`COFF`, `.3mf` STORE/DEFLATE/ZIP64, `.dxf`, `.svg`, pure-Rust `.png` encoding/CRC32/Adler-32/pixel-coverage & camera/imgsize fuzzing, BVH multi-hole CSG volume/genus invariants, live `watch` dependency tracking, Customizer metadata, `-D` CLI override fuzzing, deterministic `rayon` parallel grids, `roof()` straight-skeleton extrusion, strict `heal_mesh()` self-healing & Euler-Poincaré genus invariants, 3D `minkowski()` cube+sphere & non-convex fillets, `projection(cut=true|false)` slices & silhouettes, full `text()` alignments/spacing/directions, twisted hollow extrusions, partial/negative-X revolutions, positive/negative `offset()`, concave polyhedra, deep convex BSP booleans, zip-bomb guards, and path-confinement invariants):
 
 - **Oracle:** Official `openscad` CLI or Docker (`openscad/openscad:latest`) comparing compiled STL/SVG outputs (bounding box, signed volume, surface area, watertightness, 2-manifoldness, outward winding, finite vertices, Euler-Poincaré genus invariants `V - E + F = 2(1 - g)`, and exact AST/expression evaluation)
 - **Modes:**
-  - `cargo run -p openscad_rs-parity -- verify` — runs the Rust engine against all 161 recorded fixtures & invariants, regenerates `PARITY.md` and `parity/parity-report.json`.
+  - `cargo run -p openscad_rs-parity -- verify` — runs the Rust engine against all 186 recorded fixtures & invariants, regenerates `PARITY.md` and `parity/parity-report.json`.
   - `cargo run -p openscad_rs-parity -- verify --live-oracle` — runs both upstream `openscad` (host CLI or `openscad/openscad:latest` Docker image) and `openscad-rs` side-by-side and diffs geometry + latency directly.
   - `./scripts/verify-parity.sh` — full local & CI quality gate (`fmt`, `clippy -D warnings`, unit tests, `proptest` fuzzing, parity harness, release build).
-  - `./scripts/bench.sh` — reproducible throughput and head-to-head upstream benchmark.
+  - `./scripts/bench.sh` — reproducible throughput, headless PNG preview latency, and head-to-head upstream benchmark.
 
 ### Parity Matrix Targets
 
-- [x] Full `.scad` lexer, parser, and evaluator: variables, functions, anonymous function literals & lexical closures (`function(x, y) ...`, currying, self/mutual recursion, higher-order `map`/`filter`/`fold`, lexical shadowing), modules, `$children` & `children(index / [start:end])`, `$preview`, `$parent_modules` & `parent_module(n)`, `for`/`intersection_for`/`if`/`let` statements & expressions, full list comprehensions (`let`, `each`, nested `for`, C-style `for (init; cond; update)`, `if`/`else`), `include`/`use` (with strict path confinement, depth cap & cycle guard), `echo`/`assert`, `rands()` (exact MT19937 parity), `textmetrics()` object metrics & `.field`/`["field"]` access, `is_undef`/`is_bool`/`is_num`/`is_string`/`is_list`/`is_function`/`is_object`, `version()`/`version_num()`, `lookup`/`search`/`norm`/`cross`/`concat`/`str`/`chr`/`ord`/`min`/`max`, string indexing, `$fn`/`$fa`/`$fs` (with DoS safety cap), ordered typed CLI `-D` overrides
+- [x] Full `.scad` lexer, parser, and evaluator: variables, functions, anonymous function literals & lexical closures (`function(x, y) ...`, currying, self/mutual recursion, higher-order `map`/`filter`/`fold`, lexical shadowing), modules, `$children` & `children(index / [start:end])`, `$preview`, `$parent_modules` & `parent_module(n)`, `for`/`intersection_for`/`if`/`let` statements & expressions, full list comprehensions (`let`, `each`, nested `for`, C-style `for (init; cond; update)`, `if`/`else`), `include`/`use` (with strict path confinement, depth cap, dependency tracking & cycle guard), `echo`/`assert`, `rands()` (exact MT19937 parity), `textmetrics()` object metrics & `.field`/`["field"]` access, `is_undef`/`is_bool`/`is_num`/`is_string`/`is_list`/`is_function`/`is_object`, `version()`/`version_num()`, `lookup`/`search`/`norm`/`cross`/`concat`/`str`/`chr`/`ord`/`min`/`max`, string indexing, `$fn`/`$fa`/`$fs` (with DoS safety cap), ordered typed CLI `-D` overrides
+- [x] Pure-Rust headless 3D software PNG preview renderer (`openscad-rs preview <in.scad> -o <out.png>` & `-o <out.png>`): zero GPU, zero X11, `#![forbid(unsafe_code)]`, perspective & orthographic projection, auto-framing bounding-sphere isometric camera, OpenSCAD 6-value look-at & 7-value gimbal `--camera`, `--imgsize W,H`, z-buffer depth testing, crease-angle Blinn-Phong / Flat / Wireframe shading, `--edges` wireframe overlay, OpenSCAD-classic `#f9d72c` yellow/gold default material + per-triangle `color()` RGBA alpha blending, and RFC 1950/1951 Sub-filtered Fixed-Huffman RLE PNG encoding (`11.36 ms/frame` at 800×600)
+- [x] BVH / AABB spatial acceleration for CSG booleans (`csg.rs`) & spatial `fix_t_junctions`: deterministic `SolidBvh` over pairwise AABB-disjoint cutter clusters with gap-centered pre-splitting, parallel per-cutter BSP builds & polygon clipping (100-hole PCB mounting plate genus-100 manifold in `61.02 ms` vs `9,771.58 ms` in OpenSCAD C++/CGAL = **160.2x speedup**)
+- [x] Live incremental file watcher (`openscad-rs watch <in.scad> -o <out.stl|obj|off|3mf|svg|dxf|png>`): tracks `<in.scad>` plus every transitive `include`/`use`/`import`/`surface` dependency with atomic output writes and automatic recovery on syntax edits
 - [x] OpenSCAD / Thingiverse Customizer metadata extractor (`openscad-rs params <file.scad> --json`): tabs (`/* [Dimensions] */`, `/* [Hidden] */`, `/* [Global] */`), slider ranges (`// [10:5:100]`, `// [0:100]`), spinbox steps (`// [0.5]`), unlabeled & labeled dropdowns (`// [round, hex, square]`, `// [0:Small, 1:Medium, 2:Large]`), max string lengths (`// 16`), vector ranges, and multi-line tooltips
 - [x] 3D primitives (`cube`, `sphere`, `cylinder`, concave N-gon `polyhedron` with ear-clipping & per-component outward winding repair, `surface(file="heightmap.dat")`, `import("*.stl" | "*.off" | "*.obj" | "*.3mf")` with concave N-gon OBJ/OFF/COFF ear-clipping, OFF per-face RGBA colors, and pure-Rust OPC ZIP/DEFLATE/ZIP64 3MF parser with `<components>`/`transform`/`<basematerials>`) & 2D primitives (`square`, `circle`, `polygon`, TrueType `text()` & `textmetrics()` via `ttf-parser` with full `halign`/`valign`/`spacing`/`direction`=`ltr`/`rtl`/`ttb`/`btt` FreeType/HarfBuzz parity, ASCII DXF `import("*.dxf")` with `LINE`/`LWPOLYLINE`/`POLYLINE`/`CIRCLE`/`ARC`/`RECT` contour chaining, SVG `import("*.svg")` with `<rect>`/`<circle>`/`<ellipse>`/`<polygon>`/`<polyline>`/`<path d="M L H V C S Q T A Z">`) + exact `linear_extrude` (multi-slice twist, non-uniform `scale=[sx, sy]`, inner polygon holes, exact CGAL helical diagonal ruling), `rotate_extrude` (full 360° & partial angles `90°`/`180°`/`270°` with watertight caps, hollow annular profiles, axis-touching & negative-X profiles), and `roof(method="voronoi"|"straight")` (45° constant-slope straight-skeleton pitched extrusion for convex, concave L/T, and hollow genus-1 2D polygons)
 - [x] Transforms & 2D/3D operators: `translate`, `rotate`, `scale`, `resize` (`auto=true`/`[...]` exact min-scale parity), `mirror` (exact triangle winding flip), `multmatrix`, `color`, `render`, 3D `hull` (pure-Rust Quickhull with conflict-list acceleration, coplanar face merging & manifold `chi == 2` check) & 2D `hull` (Andrew's Monotone Chain on multi-polygon/circle/square clusters), 3D & 2D `minkowski()` (convex sum + 3D reflex-plane BSP & 2D Hertel-Mehlhorn non-convex decomposition + union distribution), exact self-intersection-free positive & negative 2D `offset()` (`r`, `delta`, `chamfer=true|false` via Minkowski sum/erosion duality), exact 2D booleans (`union`, `difference`, `intersection`), `projection(cut=true|false)` (exact `z=0` coplanar/stepped cross-sections & edge-normalized XY orthographic silhouettes exported to SVG & DXF)
-- [x] Deterministic `rayon` parallel multi-body evaluation & iterative CSG booleans (work-stealing parallel `for`/grid loops, parallel independent union/group children, parallel BSP construction/clipping & balanced binary-tree cluster reduction, strict `heal_mesh()` self-healing & 2-manifold/Euler-Poincaré genus verification `V - E + F = 2(1 - g)`): `union`, `difference`, `intersection` producing byte-deterministic, watertight, finite, outward-winding 2-manifold meshes
-- [x] Security & DoS hardening: strict project-root path confinement on `include`/`use`/`import`/`surface` (blocks `/etc/passwd`, `../` traversal & symlink escapes), 3MF ZIP/OPC zip-bomb guards (streaming DEFLATE cap, compression-ratio cap, CRC32 verification & internal ZIP `../` traversal rejection), OFF/OBJ vertex/face/file-size caps, cycle/recursion/loop/step limits (infinite C-style `for` cap, recursive closure depth cap), `$fn`/`$fa`/`$fs` upper-bound safety caps, `#![forbid(unsafe_code)]`, zero `.unwrap()`/`.expect()` in library crates
-- [x] Complete 4-format 3D round-trip & 2D export parity: Binary & ASCII STL, Wavefront OBJ, Geomview OFF/COFF, 3MF (valid ZIP/XML archive with `<basematerials>` RGBA color preservation & verified 4-format round-trip volume/watertightness/Euler preservation), 2D SVG, and 2D ASCII DXF + CLI flags (`-o`, repeatable ordered `-D`, `--export-format`, `--stats`, `--info`, `params --json`)
-- [x] Live differential geometric gate against upstream `openscad` C++/CGAL oracle (`161/161` fixtures, `151` individually verified LIVE against Docker C++/CGAL, AABB, signed volume, surface area, finite vertices, outward winding, 2-manifold & Euler-Poincaré genus checks)
+- [x] Deterministic `rayon` parallel multi-body evaluation & iterative BVH/BSP CSG booleans (work-stealing parallel `for`/grid loops, parallel independent union/group children, parallel BSP construction/clipping & balanced binary-tree cluster reduction, strict `heal_mesh()` self-healing & 2-manifold/Euler-Poincaré genus verification `V - E + F = 2(1 - g)`): `union`, `difference`, `intersection` producing byte-deterministic, watertight, finite, outward-winding 2-manifold meshes
+- [x] Security & DoS hardening: strict project-root path confinement on `include`/`use`/`import`/`surface` (blocks `/etc/passwd`, `../` traversal & symlink escapes), 3MF ZIP/OPC zip-bomb guards (streaming DEFLATE cap, compression-ratio cap, CRC32 verification & internal ZIP `../` traversal rejection), OFF/OBJ vertex/face/file-size caps, PNG dimension/pixel DoS caps, cycle/recursion/loop/step limits (infinite C-style `for` cap, recursive closure depth cap), `$fn`/`$fa`/`$fs` upper-bound safety caps, `#![forbid(unsafe_code)]`, zero `.unwrap()`/`.expect()` in library crates
+- [x] Complete 4-format 3D round-trip, headless PNG preview & 2D export parity: Binary & ASCII STL, Wavefront OBJ, Geomview OFF/COFF, 3MF (valid ZIP/XML archive with `<basematerials>` RGBA color preservation & verified 4-format round-trip volume/watertightness/Euler preservation), headless PNG preview, 2D SVG, and 2D ASCII DXF + CLI flags (`-o`, repeatable ordered `-D`, `--export-format`, `--imgsize`, `--camera`, `--projection`, `--shading`, `--edges`, `--stats`, `--info`, `preview`, `watch`, `params --json`)
+- [x] Live differential geometric gate against upstream `openscad` C++/CGAL oracle (`186/186` fixtures, `176` individually verified LIVE against Docker C++/CGAL, AABB, signed volume, surface area, finite vertices, outward winding, 2-manifold, Euler-Poincaré genus & headless PNG verification checks)
 - [ ] Remaining advanced operations: PNG `surface()` heightmaps, AMF export
 
 See [PARITY.md](./PARITY.md) for the live auto-generated scoreboard.
@@ -99,15 +108,15 @@ See [PARITY.md](./PARITY.md) for the live auto-generated scoreboard.
 ```text
 openscad-rs/
 ├── crates/
-│   ├── openscad_rs-core/     # Pure Rust engine + Customizer parser + 98 unit & proptest suites
-│   ├── openscad_rs-cli/      # Drop-in CLI binary (`openscad-rs`) + `params --json` subcommand
-│   └── openscad_rs-parity/   # Differential oracle runner (host CLI / Docker), PARITY.md generator
+│   ├── openscad_rs-core/     # Pure Rust engine + BVH CSG + headless PNG renderer + Customizer parser + 105 unit & proptest suites
+│   ├── openscad_rs-cli/      # Drop-in CLI binary (`openscad-rs`) + `preview`, `watch`, and `params --json` subcommands
+│   └── openscad_rs-parity/   # Differential oracle runner (host CLI / Docker), PNG verifier, PARITY.md generator
 ├── parity/
-│   ├── manifest.json          # 161-fixture registry, categories, tolerances
-│   └── fixtures/              # Real inputs, roof(), minkowski fillets, projections, text layouts, 4-format STL/OBJ/OFF/3MF, DXF/SVG, mechanical & DoS tests
+│   ├── manifest.json          # 186-fixture registry, categories, tolerances
+│   └── fixtures/              # Real mechanical parts, 100-hole BVH plates, headless PNG previews, roof(), minkowski fillets, projections, text layouts, 4-format STL/OBJ/OFF/3MF, DXF/SVG & DoS tests
 ├── scripts/
 │   ├── verify-parity.sh       # Complete verification gate (used by CI & agents)
-│   └── bench.sh               # Upstream vs Rust performance benchmark
+│   └── bench.sh               # Upstream vs Rust performance & headless PNG benchmark
 ├── AGENTS.md                  # Rules & workflow for AI coding agents
 ├── PARITY.md                  # Auto-generated parity scoreboard
 └── .github/workflows/
@@ -124,6 +133,13 @@ cargo run --release -p openscad_rs-cli -- -o part.off input.scad
 cargo run --release -p openscad_rs-cli -- -o part.3mf input.scad
 cargo run --release -p openscad_rs-cli -- -o section.dxf projected.scad
 cargo run --release -p openscad_rs-cli -- -o section.svg projected.scad
+
+# Render a pure-Rust headless 3D PNG preview without GPU or X11
+cargo run --release -p openscad_rs-cli -- preview input.scad -o preview.png --imgsize 800,600 --stats
+cargo run --release -p openscad_rs-cli -- preview input.scad -o ortho.png --imgsize 800,600 --camera 0,0,0,55,0,25,120 --projection ortho --edges
+
+# Live incremental watch mode (auto-rerenders when input.scad or any include/use dependency changes)
+cargo run --release -p openscad_rs-cli -- watch input.scad -o part.stl
 
 # Extract OpenSCAD/Thingiverse Customizer parameters as structured JSON
 cargo run --release -p openscad_rs-cli -- params input.scad --json

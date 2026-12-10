@@ -1,0 +1,19 @@
+{
+  "scad": "$fn = 36;\ndifference() {\n    union() {\n        cylinder(r=18, h=8);\n        translate([0, 0, 8]) cylinder(r=9, h=5);\n    }\n    // 18 perimeter flute notches\n    for (a = [0:20:340])\n        rotate([0, 0, a])\n            translate([18.5, 0, -1]) cylinder(r=1.8, h=10, $fn=12);\n    // M5 through-bore\n    translate([0, 0, -1]) cylinder(r=2.7, h=15, $fn=20);\n    // Recessed M5 hex nut pocket\n    translate([0, 0, 8.5]) cylinder(r=4.7, h=6, $fn=6);\n}",
+  "expected_watertight": true,
+  "expected_min_triangles": 600,
+  "expected_volume": 8501.77,
+  "volume_tol": 85.02,
+  "expected_euler": 0,
+  "expected_min": [
+    -17.86,
+    -18.0,
+    0.0
+  ],
+  "expected_max": [
+    17.86,
+    18.0,
+    13.0
+  ],
+  "bbox_tol": 0.05
+}

@@ -1,0 +1,9 @@
+{
+  "scad": "$fn = 12;\ndifference() {\n    cube([110, 110, 4]);\n    for (ix = [0:9], iy = [0:9])\n        translate([10 + ix * 10, 10 + iy * 10, -1])\n            cylinder(r=2.0, h=6);\n}",
+  "expected_min": [0.0, 0.0, 0.0],
+  "expected_max": [110.0, 110.0, 4.0],
+  "expected_volume": 43600.0,
+  "expected_euler": -198,
+  "expected_watertight": true,
+  "expected_min_triangles": 10000
+}

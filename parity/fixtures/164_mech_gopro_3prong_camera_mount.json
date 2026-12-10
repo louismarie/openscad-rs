@@ -1,0 +1,19 @@
+{
+  "scad": "$fn = 24;\ndifference() {\n    union() {\n        // Base plate\n        hull() {\n            for (x = [-14, 14], y = [-10, 10])\n                translate([x, y, 0]) cylinder(r=3, h=4);\n        }\n        // Three mounting prongs\n        for (y = [-6.2, 0, 6.2]) {\n            hull() {\n                translate([-7.5, y - 1.5, 4]) cube([15, 3, 2]);\n                translate([0, y - 1.5, 14]) rotate([-90, 0, 0]) cylinder(r=7.5, h=3);\n            }\n        }\n    }\n    // Transverse M5 bolt hole across all 3 prongs\n    translate([0, -12, 14]) rotate([-90, 0, 0]) cylinder(r=2.6, h=24);\n    // Base mounting screw holes\n    for (x = [-12, 12], y = [-7, 7])\n        translate([x, y, -1]) cylinder(r=1.8, h=6);\n}",
+  "expected_watertight": true,
+  "expected_min_triangles": 400,
+  "expected_volume": 5290.01,
+  "volume_tol": 52.9,
+  "expected_euler": -12,
+  "expected_min": [
+    -17.0,
+    -13.0,
+    0.0
+  ],
+  "expected_max": [
+    17.0,
+    13.0,
+    21.5
+  ],
+  "bbox_tol": 0.05
+}

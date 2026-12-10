@@ -807,6 +807,131 @@
       "id": "161_mech_hex_socket_flange_coupling",
       "description": "Mechanical: rigid flanged shaft coupling with 6-bolt circle, recessed pilot shoulder, and hex-key hub",
       "fixture": "fixtures/161_mech_hex_socket_flange_coupling.json"
+    },
+    {
+      "id": "162_mech_perforated_100_hole_pcb_plate",
+      "description": "Mechanical (BVH CSG): perforated 100-hole PCB mounting plate (10x10 drill grid, genus 100)",
+      "fixture": "fixtures/162_mech_perforated_100_hole_pcb_plate.json"
+    },
+    {
+      "id": "163_mech_parametric_helical_worm_gear",
+      "description": "Mechanical: parametric helical worm gear with 2-start twisted thread, end journals, and axial bore",
+      "fixture": "fixtures/163_mech_parametric_helical_worm_gear.json"
+    },
+    {
+      "id": "164_mech_gopro_3prong_camera_mount",
+      "description": "Mechanical: GoPro-style 3-prong camera mount with flanged base, bolt bores, and M5 transverse nut pocket",
+      "fixture": "fixtures/164_mech_gopro_3prong_camera_mount.json"
+    },
+    {
+      "id": "165_mech_v_belt_double_pulley",
+      "description": "Mechanical: double-groove V-belt pulley via rotate_extrude with central hub collar and set-screw cross-bore",
+      "fixture": "fixtures/165_mech_v_belt_double_pulley.json"
+    },
+    {
+      "id": "166_mech_four_bolt_flange_adapter",
+      "description": "Mechanical: 4-bolt square flange pipe adapter with stepped neck collar, central bore, and bolt circle",
+      "fixture": "fixtures/166_mech_four_bolt_flange_adapter.json"
+    },
+    {
+      "id": "167_mech_dovetail_rail_clamp",
+      "description": "Mechanical: 60-degree dovetail rail clamp with expansion pinch slot and M4 clamping screw counterbore",
+      "fixture": "fixtures/167_mech_dovetail_rail_clamp.json"
+    },
+    {
+      "id": "168_mech_battery_box_sliding_lid",
+      "description": "Mechanical: parametric dual-bay battery box with internal divider, sliding lid rail grooves, and wire notch",
+      "fixture": "fixtures/168_mech_battery_box_sliding_lid.json"
+    },
+    {
+      "id": "169_mech_608_bearing_wheel_hub",
+      "description": "Mechanical: 608-bearing press-fit wheel hub with 6 weight-reduction spokes and bearing retention lip",
+      "fixture": "fixtures/169_mech_608_bearing_wheel_hub.json"
+    },
+    {
+      "id": "170_mech_slotted_screwdriver_handle",
+      "description": "Mechanical: ergonomic fluted screwdriver handle via rotate_extrude with 6 grip grooves and shank bore",
+      "fixture": "fixtures/170_mech_slotted_screwdriver_handle.json"
+    },
+    {
+      "id": "171_mech_desk_cable_organizer",
+      "description": "Mechanical: 5-slot desk cable organizer comb with rounded retention channels and mounting ears",
+      "fixture": "fixtures/171_mech_desk_cable_organizer.json"
+    },
+    {
+      "id": "172_mech_din_rail_terminal_mount",
+      "description": "Mechanical: 6-position DIN rail terminal block mount with partitioned wire bays and vertical screw bores",
+      "fixture": "fixtures/172_mech_din_rail_terminal_mount.json"
+    },
+    {
+      "id": "173_math_twisted_mobius_ribbon_loft",
+      "description": "Math/Parametric: 180-degree twisted Mobius-like ribbon loft with flanged end caps and hub bore",
+      "fixture": "fixtures/173_math_twisted_mobius_ribbon_loft.json"
+    },
+    {
+      "id": "174_arch_hollow_vaulted_archway",
+      "description": "Architectural: hollow vaulted stone archway with stepped plinths, crown cornice, and semicircular tunnel",
+      "fixture": "fixtures/174_arch_hollow_vaulted_archway.json"
+    },
+    {
+      "id": "175_mech_parametric_hex_wrench_holder",
+      "description": "Mechanical: stepped parametric hex Allen-wrench holder rack with 7 graduated hex sockets and mounting ears",
+      "fixture": "fixtures/175_mech_parametric_hex_wrench_holder.json"
+    },
+    {
+      "id": "176_mech_honeycomb_vent_plate_bvh",
+      "description": "Mechanical (BVH CSG): staggered honeycomb hexagonal vent grille plate with 4 corner mounting holes",
+      "fixture": "fixtures/176_mech_honeycomb_vent_plate_bvh.json"
+    },
+    {
+      "id": "177_mech_nema23_motor_spacer_plate",
+      "description": "Mechanical: NEMA 23 stepper motor spacer flange with 38.1mm pilot bore, M5 bolt pattern, and cooling slots",
+      "fixture": "fixtures/177_mech_nema23_motor_spacer_plate.json"
+    },
+    {
+      "id": "178_mech_linear_bearing_pillow_block",
+      "description": "Mechanical: LM8UU linear bearing pillow block with 15mm bore, flex pinch slot, and 4 mounting bores",
+      "fixture": "fixtures/178_mech_linear_bearing_pillow_block.json"
+    },
+    {
+      "id": "179_mech_universal_joint_yoke",
+      "description": "Mechanical: Cardan universal joint fork yoke with shaft collar, twin rounded ears, and cross-pin bores",
+      "fixture": "fixtures/179_mech_universal_joint_yoke.json"
+    },
+    {
+      "id": "180_mech_extruder_filament_guide",
+      "description": "Mechanical: 3D printer extruder filament guide bracket with funnel cone, side loading slot, and T-slot bores",
+      "fixture": "fixtures/180_mech_extruder_filament_guide.json"
+    },
+    {
+      "id": "181_mech_knurled_thumbwheel_knob",
+      "description": "Mechanical (BVH CSG): knurled M5 thumbwheel knob with 18 perimeter grip flutes and recessed hex nut trap",
+      "fixture": "fixtures/181_mech_knurled_thumbwheel_knob.json"
+    },
+    {
+      "id": "182_mech_pcb_standoff_enclosure_tray",
+      "description": "Mechanical: walled PCB enclosure tray with 4 internal M3 standoff bosses and side USB/power cutouts",
+      "fixture": "fixtures/182_mech_pcb_standoff_enclosure_tray.json"
+    },
+    {
+      "id": "183_preview_png_default_auto_camera",
+      "description": "Headless PNG Preview: default 800x600 auto-framing Phong render of chamfered flange block",
+      "fixture": "fixtures/183_preview_png_default_auto_camera.json"
+    },
+    {
+      "id": "184_preview_png_custom_camera_ortho",
+      "description": "Headless PNG Preview: custom 7-value gimbal --camera and orthographic flat projection",
+      "fixture": "fixtures/184_preview_png_custom_camera_ortho.json"
+    },
+    {
+      "id": "185_preview_png_colored_assembly",
+      "description": "Headless PNG Preview: multi-part color() RGBA assembly with opaque and translucent components",
+      "fixture": "fixtures/185_preview_png_colored_assembly.json"
+    },
+    {
+      "id": "186_preview_png_wireframe_edges",
+      "description": "Headless PNG Preview: look-at --camera with wireframe edge overlay on mechanical bracket",
+      "fixture": "fixtures/186_preview_png_wireframe_edges.json"
     }
   ]
 }

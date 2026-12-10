@@ -1,0 +1,19 @@
+{
+  "scad": "$fn = 20;\ndifference() {\n    union() {\n        cube([72, 20, 14]);\n        // Side mounting ears\n        translate([-10, 4, 0]) cube([10, 12, 4]);\n        translate([72, 4, 0]) cube([10, 12, 4]);\n    }\n    // 5 parallel rounded cable slots + narrower top entry necks\n    for (i = [0:4]) {\n        cx = 10 + i * 13;\n        translate([cx, -1, 8]) rotate([-90, 0, 0]) cylinder(r=3.4, h=22);\n        translate([cx - 2.1, -1, 8]) cube([4.2, 22, 8]);\n    }\n    // Mounting screw holes in ears\n    translate([-5, 10, -1]) cylinder(r=2.0, h=6);\n    translate([77, 10, -1]) cylinder(r=2.0, h=6);\n}",
+  "expected_watertight": true,
+  "expected_min_triangles": 300,
+  "expected_volume": 16247.84,
+  "volume_tol": 162.48,
+  "expected_euler": -2,
+  "expected_min": [
+    -10.0,
+    -0.0,
+    0.0
+  ],
+  "expected_max": [
+    82.0,
+    20.0,
+    14.0
+  ],
+  "bbox_tol": 0.05
+}

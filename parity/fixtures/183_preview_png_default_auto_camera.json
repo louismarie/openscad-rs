@@ -1,0 +1,23 @@
+{
+  "scad": "$fn = 24;\ndifference() {\n    union() {\n        cube([40, 30, 8], center=true);\n        translate([0, 0, 4]) cylinder(r=9, h=10);\n    }\n    translate([0, 0, -5]) cylinder(r=5, h=22);\n    for (x = [-14, 14], y = [-9, 9])\n        translate([x, y, -5]) cylinder(r=2.4, h=10);\n}",
+  "expected_watertight": true,
+  "verify_png": true,
+  "png_imgsize": "800,600",
+  "png_shading": "phong",
+  "png_min_coverage": 0.1,
+  "png_min_colors": 20,
+  "expected_volume": 10145.63,
+  "volume_tol": 101.46,
+  "expected_euler": -8,
+  "expected_min": [
+    -20.0,
+    -15.0,
+    -4.0
+  ],
+  "expected_max": [
+    20.0,
+    15.0,
+    14.0
+  ],
+  "bbox_tol": 0.05
+}

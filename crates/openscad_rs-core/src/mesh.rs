@@ -319,7 +319,13 @@ pub fn fix_t_junctions(mesh: TriangleMesh) -> TriangleMesh {
         }
 
         let keep_colors = current.has_colors();
-        let cand_list: Vec<usize> = candidate_verts.into_iter().collect();
+        // Sort candidate vertices by X so each unmatched edge only scans vertices within its X span.
+        let mut cand_by_x: Vec<(f64, usize)> = candidate_verts
+            .into_iter()
+            .filter_map(|w| current.vertices.get(w).map(|p| (p.0, w)))
+            .collect();
+        cand_by_x.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+        const BOUND_EPS: f64 = 1e-4;
         let mut next_tris: Vec<[usize; 3]> = Vec::with_capacity(current.triangles.len());
         let mut next_colors: Vec<Option<[u8; 4]>> = if keep_colors {
             Vec::with_capacity(current.triangles.len())
@@ -351,14 +357,28 @@ pub fn fix_t_junctions(mesh: TriangleMesh) -> TriangleMesh {
                     continue;
                 }
 
+                let min_x = pu.0.min(pv.0) - BOUND_EPS;
+                let max_x = pu.0.max(pv.0) + BOUND_EPS;
+                let min_y = pu.1.min(pv.1) - BOUND_EPS;
+                let max_y = pu.1.max(pv.1) + BOUND_EPS;
+                let min_z = pu.2.min(pv.2) - BOUND_EPS;
+                let max_z = pu.2.max(pv.2) + BOUND_EPS;
+
+                let lo = cand_by_x.partition_point(|&(x, _)| x < min_x);
                 let mut splits: Vec<(f64, usize)> = Vec::new();
-                for &w in &cand_list {
+                for &(wx, w) in cand_by_x.get(lo..).unwrap_or(&[]) {
+                    if wx > max_x {
+                        break;
+                    }
                     if w == u || w == v || w == opp {
                         continue;
                     }
                     let Some(&pw) = current.vertices.get(w) else {
                         continue;
                     };
+                    if pw.1 < min_y || pw.1 > max_y || pw.2 < min_z || pw.2 > max_z {
+                        continue;
+                    }
                     let t = (pw - pu).dot(ab) / len_sq;
                     if t > T_EPS && t < 1.0 - T_EPS {
                         let proj = pu + ab.scale(t);

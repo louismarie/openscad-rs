@@ -1,0 +1,19 @@
+{
+  "scad": "$fn = 24;\nmodule worm_profile() {\n    union() {\n        circle(r=7.5);\n        for (a = [0, 180])\n            rotate([0, 0, a])\n                polygon(points=[[6.5, -2.0], [11.0, -1.0], [11.0, 1.0], [6.5, 2.0]]);\n    }\n}\ndifference() {\n    union() {\n        linear_extrude(height=28, twist=720, slices=36)\n            worm_profile();\n        translate([0, 0, -5]) cylinder(r=6.5, h=5.5);\n        translate([0, 0, 27.5]) cylinder(r=6.5, h=5.5);\n    }\n    translate([0, 0, -6]) cylinder(r=3.0, h=40);\n}",
+  "expected_watertight": true,
+  "expected_min_triangles": 1000,
+  "expected_volume": 5714.86,
+  "volume_tol": 57.15,
+  "expected_euler": 0,
+  "expected_min": [
+    -11.0,
+    -11.01,
+    -5.0
+  ],
+  "expected_max": [
+    11.0,
+    11.01,
+    33.0
+  ],
+  "bbox_tol": 0.05
+}

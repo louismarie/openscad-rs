@@ -1,0 +1,19 @@
+{
+  "scad": "$fn = 24;\ndifference() {\n    rotate_extrude()\n        polygon(points=[\n            [0, 0], [9, 0], [12, 12], [11.5, 28],\n            [9.5, 42], [11, 52], [8, 60], [0, 60]\n        ]);\n    // 6 longitudinal finger-grip flutes\n    for (a = [0:60:300])\n        rotate([0, 0, a])\n            translate([12.8, 0, 6]) cylinder(r=2.4, h=46, $fn=14);\n    // Axial screwdriver steel shank socket\n    translate([0, 0, 44]) cylinder(r=3.2, h=18, $fn=16);\n}",
+  "expected_watertight": true,
+  "expected_min_triangles": 400,
+  "expected_volume": 20390.24,
+  "volume_tol": 203.9,
+  "expected_euler": 2,
+  "expected_min": [
+    -11.73,
+    -12.0,
+    0.0
+  ],
+  "expected_max": [
+    11.73,
+    12.0,
+    60.0
+  ],
+  "bbox_tol": 0.05
+}

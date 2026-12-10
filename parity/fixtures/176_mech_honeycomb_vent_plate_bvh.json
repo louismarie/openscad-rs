@@ -1,0 +1,19 @@
+{
+  "scad": "$fn = 16;\ndifference() {\n    cube([88, 64, 4]);\n    // Staggered 7x5 honeycomb hex cutout grid (35 disjoint hex cells)\n    for (row = [0:4], col = [0:6]) {\n        hx = 12 + col * 10.5 + (row % 2) * 5.25;\n        hy = 10 + row * 11.0;\n        if (hx < 78)\n            translate([hx, hy, -1]) cylinder(r=4.2, h=6, $fn=6);\n    }\n    // 4 corner M3 mounting holes\n    for (x = [4, 84], y = [4, 60])\n        translate([x, y, -1]) cylinder(r=1.8, h=6);\n}",
+  "expected_watertight": true,
+  "expected_min_triangles": 400,
+  "expected_volume": 16319.73,
+  "volume_tol": 163.2,
+  "expected_euler": -72,
+  "expected_min": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "expected_max": [
+    88.0,
+    64.0,
+    4.0
+  ],
+  "bbox_tol": 0.05
+}

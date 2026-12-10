@@ -1,0 +1,26 @@
+{
+  "scad": "$fn = 20;\ndifference() {\n    union() {\n        cube([36, 20, 5]);\n        cube([6, 20, 24]);\n        translate([6, 8, 5])\n            rotate([90, 0, 0])\n                linear_extrude(height=4)\n                    polygon(points=[[0, 0], [16, 0], [0, 16]]);\n    }\n    translate([24, 10, -1]) cylinder(r=4, h=7);\n    translate([-1, 10, 16]) rotate([0, 90, 0]) cylinder(r=3, h=8);\n}",
+  "expected_watertight": true,
+  "verify_png": true,
+  "png_imgsize": "640,480",
+  "png_camera": "55,-45,40,14,10,10",
+  "png_projection": "perspective",
+  "png_shading": "phong",
+  "png_edges": true,
+  "png_min_coverage": 0.08,
+  "png_min_colors": 20,
+  "expected_volume": 5974.34,
+  "volume_tol": 59.74,
+  "expected_euler": -2,
+  "expected_min": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "expected_max": [
+    36.0,
+    20.0,
+    24.0
+  ],
+  "bbox_tol": 0.05
+}

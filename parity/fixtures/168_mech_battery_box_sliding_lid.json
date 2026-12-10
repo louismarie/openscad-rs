@@ -1,0 +1,19 @@
+{
+  "scad": "$fn = 16;\ndifference() {\n    cube([56, 36, 20]);\n    // Dual battery bays\n    translate([2.5, 2.5, 2.5]) cube([51, 14.5, 19]);\n    translate([2.5, 19.0, 2.5]) cube([51, 14.5, 19]);\n    // Side sliding lid rail slots near top\n    translate([2.0, 1.2, 16.5]) cube([55, 33.6, 2.0]);\n    // Finger grip notch at front wall\n    translate([52, 14, 13]) cube([6, 8, 8]);\n    // Wire exit slot at back wall\n    translate([-1, 15, 6]) cube([5, 6, 8]);\n}",
+  "expected_watertight": true,
+  "expected_min_triangles": 60,
+  "expected_volume": 13507.7,
+  "volume_tol": 135.08,
+  "expected_euler": -2,
+  "expected_min": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "expected_max": [
+    56.0,
+    36.0,
+    20.0
+  ],
+  "bbox_tol": 0.05
+}

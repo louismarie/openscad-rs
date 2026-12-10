@@ -1,0 +1,19 @@
+{
+  "scad": "$fn = 32;\ndifference() {\n    union() {\n        cylinder(r=26, h=10);\n        translate([0, 0, -1]) cylinder(r=14, h=12);\n    }\n    // 608 bearing outer seat (OD 22mm, depth 7.5mm)\n    translate([0, 0, 2.5]) cylinder(r=11.0, h=9);\n    // Inner axle clearance bore through retention lip\n    translate([0, 0, -2]) cylinder(r=8.5, h=14);\n    // 6 circular spoke cutouts\n    for (a = [0:60:300])\n        rotate([0, 0, a])\n            translate([19, 0, -1]) cylinder(r=3.6, h=12, $fn=18);\n}",
+  "expected_watertight": true,
+  "expected_min_triangles": 400,
+  "expected_volume": 15931.24,
+  "volume_tol": 159.31,
+  "expected_euler": -12,
+  "expected_min": [
+    -26.0,
+    -26.0,
+    -1.0
+  ],
+  "expected_max": [
+    26.0,
+    26.0,
+    11.0
+  ],
+  "bbox_tol": 0.05
+}

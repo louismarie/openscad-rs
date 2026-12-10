@@ -1,0 +1,19 @@
+{
+  "scad": "$fn = 24;\ndifference() {\n    union() {\n        linear_extrude(height=40, twist=180, slices=32)\n            square([24, 4], center=true);\n        translate([0, 0, -3]) cylinder(r=13, h=3.5);\n        translate([0, 0, 39.5]) cylinder(r=13, h=3.5);\n    }\n    translate([0, 0, -4]) cylinder(r=4, h=48);\n}",
+  "expected_watertight": true,
+  "expected_min_triangles": 300,
+  "expected_volume": 6107.83,
+  "volume_tol": 61.08,
+  "expected_euler": -4,
+  "expected_min": [
+    -13.0,
+    -13.0,
+    -3.0
+  ],
+  "expected_max": [
+    13.0,
+    13.0,
+    43.0
+  ],
+  "bbox_tol": 0.05
+}

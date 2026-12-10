@@ -1,0 +1,19 @@
+{
+  "scad": "$fn = 16;\ndifference() {\n    union() {\n        // Main terminal block deck\n        cube([66, 26, 18]);\n        // Lower DIN rail clip feet\n        translate([0, 0, -6]) cube([66, 6, 6]);\n        translate([0, 20, -6]) cube([66, 6, 6]);\n    }\n    // 6 terminal wire-clamp bays\n    for (i = [0:5]) {\n        bx = 3 + i * 10.2;\n        translate([bx, -1, 6]) cube([7.4, 28, 13]);\n        // Vertical M3 terminal clamping bore\n        translate([bx + 3.7, 13, -1]) cylinder(r=1.8, h=8);\n    }\n    // Transverse DIN rail undercut notch\n    translate([-1, 4, -4]) cube([68, 18, 4.5]);\n}",
+  "expected_watertight": true,
+  "expected_min_triangles": 200,
+  "expected_volume": 19809.87,
+  "volume_tol": 198.1,
+  "expected_euler": -10,
+  "expected_min": [
+    -0.0,
+    0.0,
+    -6.0
+  ],
+  "expected_max": [
+    66.0,
+    26.0,
+    18.0
+  ],
+  "bbox_tol": 0.05
+}

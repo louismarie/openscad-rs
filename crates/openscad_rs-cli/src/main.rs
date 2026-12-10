@@ -3,13 +3,16 @@
 use clap::{Parser, Subcommand, ValueEnum};
 use openscad_rs_core::{
     analyze_mesh, compile_scad_file_ordered, export_3mf, export_dxf, export_obj, export_off,
-    export_stl_ascii, export_stl_binary, export_svg, extract_customizer_params, parse_define_arg,
-    ParamType, ParamValue,
+    export_stl_ascii, export_stl_binary, export_svg, extract_customizer_params, parse_camera,
+    parse_define_arg, parse_imgsize, parse_projection, parse_shading, render_mesh_png, CameraSpec,
+    CompileOutput, ParamType, ParamValue, ProjectionMode, RenderOptions, ShadingMode,
 };
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::Instant;
+use std::thread;
+use std::time::{Duration, Instant, SystemTime};
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum ExportFormat {
@@ -22,6 +25,7 @@ enum ExportFormat {
     Threemf,
     Svg,
     Dxf,
+    Png,
 }
 
 #[derive(Debug, Subcommand)]
@@ -36,20 +40,110 @@ enum Command {
         #[arg(long = "json")]
         json: bool,
     },
+
+    /// Render a pure-Rust headless 3D PNG preview without GPU or X11
+    Preview {
+        /// Input .scad script file
+        #[arg(value_name = "INPUT.scad")]
+        input: PathBuf,
+
+        /// Output PNG file path
+        #[arg(short = 'o', long = "output", value_name = "OUT.png")]
+        output: PathBuf,
+
+        /// Image dimensions WIDTH,HEIGHT (default: 800,600)
+        #[arg(long = "imgsize", default_value = "800,600", value_name = "W,H")]
+        imgsize: String,
+
+        /// OpenSCAD camera: 6 values (eyex,eyey,eyez,cx,cy,cz) or 7 values (tx,ty,tz,rx,ry,rz,dist)
+        #[arg(long = "camera", value_name = "SPEC")]
+        camera: Option<String>,
+
+        /// Projection mode: perspective (p) or ortho (o)
+        #[arg(long = "projection", default_value = "perspective")]
+        projection: String,
+
+        /// Surface shading mode: phong, flat, or wireframe
+        #[arg(long = "shading", default_value = "phong")]
+        shading: String,
+
+        /// Overlay triangle edges / wireframe lines on top of shaded surface
+        #[arg(long = "edges")]
+        edges: bool,
+
+        /// Override top-level variables (`-D var=val`), repeatable in order
+        #[arg(short = 'D', long = "define", value_name = "VAR=VAL")]
+        defines: Vec<String>,
+
+        /// Print compile + PNG render metrics as JSON
+        #[arg(long = "stats")]
+        stats: bool,
+    },
+
+    /// Watch a .scad file and all its include/use/import dependencies, re-rendering on changes
+    Watch {
+        /// Input .scad script file
+        #[arg(value_name = "INPUT.scad")]
+        input: PathBuf,
+
+        /// Output file path (.stl, .obj, .off, .3mf, .svg, .dxf, or .png)
+        #[arg(short = 'o', long = "output", value_name = "FILE")]
+        output: PathBuf,
+
+        /// Explicit export format (defaults to output extension)
+        #[arg(long = "export-format", value_enum)]
+        export_format: Option<ExportFormat>,
+
+        /// Override top-level variables (`-D var=val`), repeatable in order
+        #[arg(short = 'D', long = "define", value_name = "VAR=VAL")]
+        defines: Vec<String>,
+
+        /// Polling interval in milliseconds (default: 200)
+        #[arg(long = "interval-ms", default_value_t = 200)]
+        interval_ms: u64,
+
+        /// Optional PNG image size when watching to .png output (default: 800,600)
+        #[arg(long = "imgsize", default_value = "800,600", value_name = "W,H")]
+        imgsize: String,
+
+        /// Optional OpenSCAD camera spec when watching to .png output
+        #[arg(long = "camera", value_name = "SPEC")]
+        camera: Option<String>,
+
+        /// Projection mode for .png output: perspective (p) or ortho (o)
+        #[arg(long = "projection", default_value = "perspective")]
+        projection: String,
+
+        /// Surface shading mode for .png output: phong, flat, or wireframe
+        #[arg(long = "shading", default_value = "phong")]
+        shading: String,
+
+        /// Overlay wireframe edges for .png output
+        #[arg(long = "edges")]
+        edges: bool,
+
+        /// Stop automatically after N renders (useful for scripting/testing; unlimited if omitted)
+        #[arg(long = "max-renders")]
+        max_renders: Option<usize>,
+
+        /// Print JSON stats after each successful render
+        #[arg(long = "stats")]
+        stats: bool,
+    },
 }
 
 #[derive(Debug, Parser)]
 #[command(
     name = "openscad-rs",
     version,
-    about = "Pure-Rust .scad compiler, parallel BSP CSG engine, Customizer metadata extractor, and STL/OBJ/OFF/3MF/SVG/DXF exporter compatible with OpenSCAD.",
+    about = "Pure-Rust .scad compiler, BVH-accelerated BSP CSG engine, headless 3D PNG renderer, live watcher, Customizer extractor, and STL/OBJ/OFF/3MF/SVG/DXF exporter compatible with OpenSCAD.",
     args_conflicts_with_subcommands = true
 )]
 struct Cli {
     #[command(subcommand)]
     command: Option<Command>,
 
-    /// Output file path (.stl, .obj, .off, .3mf, .svg, or .dxf)
+    /// Output file path (.stl, .obj, .off, .3mf, .svg, .dxf, or .png)
     #[arg(short = 'o', long = "output", value_name = "FILE")]
     output: Option<PathBuf>,
 
@@ -57,9 +151,29 @@ struct Cli {
     #[arg(short = 'D', long = "define", value_name = "VAR=VAL")]
     defines: Vec<String>,
 
-    /// Explicit export format (defaults to extension: .stl -> binstl, .obj -> obj, .off -> off, .3mf -> 3mf, .svg -> svg, .dxf -> dxf)
+    /// Explicit export format (defaults to extension: .stl -> binstl, .obj -> obj, .off -> off, .3mf -> 3mf, .svg -> svg, .dxf -> dxf, .png -> png)
     #[arg(long = "export-format", value_enum)]
     export_format: Option<ExportFormat>,
+
+    /// Image dimensions WIDTH,HEIGHT when exporting .png (default: 800,600)
+    #[arg(long = "imgsize", default_value = "800,600", value_name = "W,H")]
+    imgsize: String,
+
+    /// OpenSCAD camera spec when exporting .png
+    #[arg(long = "camera", value_name = "SPEC")]
+    camera: Option<String>,
+
+    /// Projection mode when exporting .png: perspective (p) or ortho (o)
+    #[arg(long = "projection", default_value = "perspective")]
+    projection: String,
+
+    /// Shading mode when exporting .png: phong, flat, or wireframe
+    #[arg(long = "shading", default_value = "phong")]
+    shading: String,
+
+    /// Overlay wireframe edges when exporting .png
+    #[arg(long = "edges")]
+    edges: bool,
 
     /// Print mesh geometry & topology metrics as JSON
     #[arg(long = "stats")]
@@ -83,7 +197,32 @@ fn parse_defines(raw: &[String]) -> Result<Vec<(String, String)>, String> {
     Ok(ordered)
 }
 
-fn infer_format(output: &std::path::Path, explicit: Option<ExportFormat>) -> ExportFormat {
+fn build_render_options(
+    imgsize: &str,
+    camera: Option<&str>,
+    projection: &str,
+    shading: &str,
+    edges: bool,
+) -> Result<RenderOptions, String> {
+    let (width, height) = parse_imgsize(imgsize).map_err(|e| e.to_string())?;
+    let camera_spec = match camera {
+        Some(spec) => parse_camera(spec).map_err(|e| e.to_string())?,
+        None => CameraSpec::Auto,
+    };
+    let proj: ProjectionMode = parse_projection(projection).map_err(|e| e.to_string())?;
+    let shade: ShadingMode = parse_shading(shading).map_err(|e| e.to_string())?;
+    Ok(RenderOptions {
+        width,
+        height,
+        camera: camera_spec,
+        projection: proj,
+        shading: shade,
+        draw_edges: edges,
+        ..RenderOptions::default()
+    })
+}
+
+fn infer_format(output: &Path, explicit: Option<ExportFormat>) -> ExportFormat {
     if let Some(fmt) = explicit {
         return fmt;
     }
@@ -98,7 +237,97 @@ fn infer_format(output: &std::path::Path, explicit: Option<ExportFormat>) -> Exp
         Some("3mf") => ExportFormat::Threemf,
         Some("svg") => ExportFormat::Svg,
         Some("dxf") => ExportFormat::Dxf,
+        Some("png") => ExportFormat::Png,
         _ => ExportFormat::Binstl,
+    }
+}
+
+fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let tmp_name = format!(
+        ".{}.tmp.{}",
+        path.file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("openscad_rs_out"),
+        std::process::id()
+    );
+    let tmp_path = path.with_file_name(tmp_name);
+    if fs::write(&tmp_path, bytes).is_ok() && fs::rename(&tmp_path, path).is_ok() {
+        return Ok(());
+    }
+    let _ = fs::remove_file(&tmp_path);
+    fs::write(path, bytes).map_err(|e| format!("failed to write '{}': {e}", path.display()))
+}
+
+fn export_compiled(
+    compiled: &CompileOutput,
+    input_path: &Path,
+    out_path: &Path,
+    fmt: ExportFormat,
+    render_opts: &RenderOptions,
+) -> Result<Option<serde_json::Value>, String> {
+    let solid_name = input_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("openscad_model");
+    match fmt {
+        ExportFormat::Binstl | ExportFormat::Stl => {
+            let bytes = export_stl_binary(&compiled.mesh);
+            write_atomic(out_path, &bytes)?;
+            Ok(None)
+        }
+        ExportFormat::Asciistl => {
+            let text = export_stl_ascii(&compiled.mesh, solid_name);
+            write_atomic(out_path, text.as_bytes())?;
+            Ok(None)
+        }
+        ExportFormat::Obj => {
+            let text = export_obj(&compiled.mesh);
+            write_atomic(out_path, text.as_bytes())?;
+            Ok(None)
+        }
+        ExportFormat::Off => {
+            let text = export_off(&compiled.mesh);
+            write_atomic(out_path, text.as_bytes())?;
+            Ok(None)
+        }
+        ExportFormat::Threemf => {
+            let bytes = export_3mf(&compiled.mesh);
+            write_atomic(out_path, &bytes)?;
+            Ok(None)
+        }
+        ExportFormat::Svg => {
+            if compiled.geometry_2d.is_empty() {
+                return Err("Current top level object is not a 2D object.".to_string());
+            }
+            let text = export_svg(&compiled.geometry_2d);
+            write_atomic(out_path, text.as_bytes())?;
+            Ok(None)
+        }
+        ExportFormat::Dxf => {
+            if compiled.geometry_2d.is_empty() {
+                return Err("Current top level object is not a 2D object.".to_string());
+            }
+            let text = export_dxf(&compiled.geometry_2d);
+            write_atomic(out_path, text.as_bytes())?;
+            Ok(None)
+        }
+        ExportFormat::Png => {
+            let t_ren = Instant::now();
+            let rendered =
+                render_mesh_png(&compiled.mesh, render_opts).map_err(|e| e.to_string())?;
+            let render_ms = t_ren.elapsed().as_secs_f64() * 1000.0;
+            write_atomic(out_path, &rendered.png_bytes)?;
+            Ok(Some(serde_json::json!({
+                "width": rendered.width,
+                "height": rendered.height,
+                "png_bytes": rendered.png_bytes.len(),
+                "render_ms": (render_ms * 1000.0).round() / 1000.0,
+                "rendered_triangles": rendered.rendered_triangles,
+                "covered_pixels": rendered.covered_pixels,
+                "coverage_pct": (rendered.coverage_ratio * 10_000.0).round() / 100.0,
+                "distinct_colors": rendered.distinct_colors,
+            })))
+        }
     }
 }
 
@@ -186,9 +415,223 @@ fn run_params(input: PathBuf, as_json: bool) -> Result<(), String> {
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
+fn run_preview(
+    input: PathBuf,
+    output: PathBuf,
+    imgsize: String,
+    camera: Option<String>,
+    projection: String,
+    shading: String,
+    edges: bool,
+    raw_defines: Vec<String>,
+    stats: bool,
+) -> Result<(), String> {
+    let defines = parse_defines(&raw_defines)?;
+    let render_opts =
+        build_render_options(&imgsize, camera.as_deref(), &projection, &shading, edges)?;
+
+    let t0 = Instant::now();
+    let compiled = compile_scad_file_ordered(&input, &defines).map_err(|e| e.to_string())?;
+    let compile_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+    for line in &compiled.echoes {
+        eprintln!("{line}");
+    }
+
+    let png_meta = export_compiled(&compiled, &input, &output, ExportFormat::Png, &render_opts)?;
+
+    if stats {
+        let metrics = analyze_mesh(&compiled.mesh);
+        let summary = serde_json::json!({
+            "input": input.display().to_string(),
+            "output": output.display().to_string(),
+            "compile_ms": (compile_ms * 1000.0).round() / 1000.0,
+            "preview": png_meta,
+            "metrics": metrics,
+        });
+        let pretty = serde_json::to_string_pretty(&summary)
+            .map_err(|e| format!("failed to format preview stats: {e}"))?;
+        println!("{pretty}");
+    }
+    Ok(())
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct FileStamp {
+    modified: Option<SystemTime>,
+    len: u64,
+    content_hash: u64,
+}
+
+fn fnv1a_64(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for &b in bytes {
+        hash ^= u64::from(b);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    hash
+}
+
+fn read_file_stamp(path: &Path) -> Option<FileStamp> {
+    let meta = fs::metadata(path).ok()?;
+    let modified = meta.modified().ok();
+    let len = meta.len();
+    let bytes = fs::read(path).ok()?;
+    Some(FileStamp {
+        modified,
+        len,
+        content_hash: fnv1a_64(&bytes),
+    })
+}
+
+fn snapshot_stamps(paths: &BTreeSet<PathBuf>) -> BTreeMap<PathBuf, Option<FileStamp>> {
+    paths
+        .iter()
+        .map(|p| (p.clone(), read_file_stamp(p)))
+        .collect()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_watch(
+    input: PathBuf,
+    output: PathBuf,
+    explicit_fmt: Option<ExportFormat>,
+    raw_defines: Vec<String>,
+    interval_ms: u64,
+    imgsize: String,
+    camera: Option<String>,
+    projection: String,
+    shading: String,
+    edges: bool,
+    max_renders: Option<usize>,
+    stats: bool,
+) -> Result<(), String> {
+    let defines = parse_defines(&raw_defines)?;
+    let fmt = infer_format(&output, explicit_fmt);
+    let render_opts =
+        build_render_options(&imgsize, camera.as_deref(), &projection, &shading, edges)?;
+    let poll_sleep = Duration::from_millis(interval_ms.max(20));
+
+    let root_canon = fs::canonicalize(&input).unwrap_or_else(|_| input.clone());
+    let mut watched: BTreeSet<PathBuf> = BTreeSet::new();
+    watched.insert(root_canon.clone());
+
+    let mut render_count = 0usize;
+    let mut last_stamps: BTreeMap<PathBuf, Option<FileStamp>> = BTreeMap::new();
+
+    loop {
+        let current_stamps = snapshot_stamps(&watched);
+        if render_count == 0 || current_stamps != last_stamps {
+            let t0 = Instant::now();
+            match compile_scad_file_ordered(&input, &defines) {
+                Ok(compiled) => {
+                    let compile_ms = t0.elapsed().as_secs_f64() * 1000.0;
+                    for line in &compiled.echoes {
+                        eprintln!("{line}");
+                    }
+                    // Refresh watched set with all resolved include/use/import dependencies.
+                    watched.clear();
+                    watched.insert(root_canon.clone());
+                    for dep in &compiled.dependencies {
+                        watched.insert(dep.clone());
+                    }
+
+                    match export_compiled(&compiled, &input, &output, fmt, &render_opts) {
+                        Ok(png_meta) => {
+                            render_count += 1;
+                            eprintln!(
+                                "[watch #{render_count}] {} -> {} ({} tris, {:.2} ms, watching {} file(s))",
+                                input.display(),
+                                output.display(),
+                                compiled.mesh.triangles.len(),
+                                compile_ms,
+                                watched.len()
+                            );
+                            if stats {
+                                let metrics = analyze_mesh(&compiled.mesh);
+                                let payload = serde_json::json!({
+                                    "render": render_count,
+                                    "input": input.display().to_string(),
+                                    "output": output.display().to_string(),
+                                    "compile_ms": (compile_ms * 1000.0).round() / 1000.0,
+                                    "watched_files": watched.len(),
+                                    "preview": png_meta,
+                                    "metrics": metrics,
+                                });
+                                if let Ok(pretty) = serde_json::to_string_pretty(&payload) {
+                                    println!("{pretty}");
+                                }
+                            }
+                        }
+                        Err(e) => {
+                            eprintln!("[watch] export error: {e}");
+                        }
+                    }
+                }
+                Err(e) => {
+                    eprintln!("[watch] compile error: {e}");
+                    if render_count == 0 && max_renders == Some(1) {
+                        return Err(e.to_string());
+                    }
+                }
+            }
+            last_stamps = snapshot_stamps(&watched);
+            if let Some(limit) = max_renders {
+                if render_count >= limit {
+                    return Ok(());
+                }
+            }
+        }
+        thread::sleep(poll_sleep);
+    }
+}
+
 fn run(cli: Cli) -> Result<(), String> {
-    if let Some(Command::Params { input, json }) = cli.command {
-        return run_params(input, json);
+    if let Some(cmd) = cli.command {
+        return match cmd {
+            Command::Params { input, json } => run_params(input, json),
+            Command::Preview {
+                input,
+                output,
+                imgsize,
+                camera,
+                projection,
+                shading,
+                edges,
+                defines,
+                stats,
+            } => run_preview(
+                input, output, imgsize, camera, projection, shading, edges, defines, stats,
+            ),
+            Command::Watch {
+                input,
+                output,
+                export_format,
+                defines,
+                interval_ms,
+                imgsize,
+                camera,
+                projection,
+                shading,
+                edges,
+                max_renders,
+                stats,
+            } => run_watch(
+                input,
+                output,
+                export_format,
+                defines,
+                interval_ms,
+                imgsize,
+                camera,
+                projection,
+                shading,
+                edges,
+                max_renders,
+                stats,
+            ),
+        };
     }
 
     if cli.info {
@@ -201,12 +644,20 @@ fn run(cli: Cli) -> Result<(), String> {
 
     let Some(input_path) = cli.input else {
         return Err(
-            "missing input .scad file (usage: openscad-rs -o out.stl input.scad [-D var=val]... [--stats] | openscad-rs params input.scad --json)"
+            "missing input .scad file (usage: openscad-rs -o out.stl input.scad [-D var=val]... | openscad-rs preview input.scad -o out.png | openscad-rs watch input.scad -o out.stl | openscad-rs params input.scad --json)"
                 .to_string(),
         );
     };
 
     let defines = parse_defines(&cli.defines)?;
+    let render_opts = build_render_options(
+        &cli.imgsize,
+        cli.camera.as_deref(),
+        &cli.projection,
+        &cli.shading,
+        cli.edges,
+    )?;
+
     let t0 = Instant::now();
     let compiled = compile_scad_file_ordered(&input_path, &defines).map_err(|e| e.to_string())?;
     let compile_ms = t0.elapsed().as_secs_f64() * 1000.0;
@@ -215,55 +666,10 @@ fn run(cli: Cli) -> Result<(), String> {
         eprintln!("{line}");
     }
 
+    let mut png_meta = None;
     if let Some(ref out_path) = cli.output {
         let fmt = infer_format(out_path, cli.export_format);
-        let solid_name = input_path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("openscad_model");
-        match fmt {
-            ExportFormat::Binstl | ExportFormat::Stl => {
-                let bytes = export_stl_binary(&compiled.mesh);
-                fs::write(out_path, bytes)
-                    .map_err(|e| format!("failed to write '{}': {e}", out_path.display()))?;
-            }
-            ExportFormat::Asciistl => {
-                let text = export_stl_ascii(&compiled.mesh, solid_name);
-                fs::write(out_path, text)
-                    .map_err(|e| format!("failed to write '{}': {e}", out_path.display()))?;
-            }
-            ExportFormat::Obj => {
-                let text = export_obj(&compiled.mesh);
-                fs::write(out_path, text)
-                    .map_err(|e| format!("failed to write '{}': {e}", out_path.display()))?;
-            }
-            ExportFormat::Off => {
-                let text = export_off(&compiled.mesh);
-                fs::write(out_path, text)
-                    .map_err(|e| format!("failed to write '{}': {e}", out_path.display()))?;
-            }
-            ExportFormat::Threemf => {
-                let bytes = export_3mf(&compiled.mesh);
-                fs::write(out_path, bytes)
-                    .map_err(|e| format!("failed to write '{}': {e}", out_path.display()))?;
-            }
-            ExportFormat::Svg => {
-                if compiled.geometry_2d.is_empty() {
-                    return Err("Current top level object is not a 2D object.".to_string());
-                }
-                let text = export_svg(&compiled.geometry_2d);
-                fs::write(out_path, text)
-                    .map_err(|e| format!("failed to write '{}': {e}", out_path.display()))?;
-            }
-            ExportFormat::Dxf => {
-                if compiled.geometry_2d.is_empty() {
-                    return Err("Current top level object is not a 2D object.".to_string());
-                }
-                let text = export_dxf(&compiled.geometry_2d);
-                fs::write(out_path, text)
-                    .map_err(|e| format!("failed to write '{}': {e}", out_path.display()))?;
-            }
-        }
+        png_meta = export_compiled(&compiled, &input_path, out_path, fmt, &render_opts)?;
     }
 
     if cli.stats || cli.output.is_none() {
@@ -274,6 +680,7 @@ fn run(cli: Cli) -> Result<(), String> {
             "compile_ms": (compile_ms * 1000.0).round() / 1000.0,
             "echoes": compiled.echoes,
             "area_2d": compiled.geometry_2d.total_area(),
+            "preview": png_meta,
             "metrics": metrics,
         });
         let pretty = serde_json::to_string_pretty(&summary)
@@ -348,35 +755,157 @@ mod tests {
                 assert_eq!(input, PathBuf::from("box.scad"));
                 assert!(json);
             }
-            None => panic!("expected params subcommand"),
+            _ => panic!("expected params subcommand"),
+        }
+    }
+
+    #[test]
+    fn test_cli_preview_subcommand() {
+        let cli = Cli::try_parse_from([
+            "openscad-rs",
+            "preview",
+            "gear.scad",
+            "-o",
+            "gear.png",
+            "--imgsize",
+            "800,600",
+            "--camera",
+            "0,0,0,55,0,25,120",
+            "--projection",
+            "ortho",
+            "--edges",
+        ])
+        .unwrap();
+        match cli.command {
+            Some(Command::Preview {
+                input,
+                output,
+                imgsize,
+                camera,
+                projection,
+                edges,
+                ..
+            }) => {
+                assert_eq!(input, PathBuf::from("gear.scad"));
+                assert_eq!(output, PathBuf::from("gear.png"));
+                assert_eq!(imgsize, "800,600");
+                assert_eq!(camera.as_deref(), Some("0,0,0,55,0,25,120"));
+                assert_eq!(projection, "ortho");
+                assert!(edges);
+            }
+            _ => panic!("expected preview subcommand"),
+        }
+    }
+
+    #[test]
+    fn test_cli_watch_subcommand() {
+        let cli = Cli::try_parse_from([
+            "openscad-rs",
+            "watch",
+            "model.scad",
+            "-o",
+            "model.stl",
+            "--interval-ms",
+            "100",
+            "--max-renders",
+            "1",
+        ])
+        .unwrap();
+        match cli.command {
+            Some(Command::Watch {
+                input,
+                output,
+                interval_ms,
+                max_renders,
+                ..
+            }) => {
+                assert_eq!(input, PathBuf::from("model.scad"));
+                assert_eq!(output, PathBuf::from("model.stl"));
+                assert_eq!(interval_ms, 100);
+                assert_eq!(max_renders, Some(1));
+            }
+            _ => panic!("expected watch subcommand"),
         }
     }
 
     #[test]
     fn test_infer_format_extensions() {
         assert!(matches!(
-            infer_format(std::path::Path::new("a.stl"), None),
+            infer_format(Path::new("a.stl"), None),
             ExportFormat::Binstl
         ));
         assert!(matches!(
-            infer_format(std::path::Path::new("a.obj"), None),
+            infer_format(Path::new("a.obj"), None),
             ExportFormat::Obj
         ));
         assert!(matches!(
-            infer_format(std::path::Path::new("a.off"), None),
+            infer_format(Path::new("a.off"), None),
             ExportFormat::Off
         ));
         assert!(matches!(
-            infer_format(std::path::Path::new("a.3mf"), None),
+            infer_format(Path::new("a.3mf"), None),
             ExportFormat::Threemf
         ));
         assert!(matches!(
-            infer_format(std::path::Path::new("a.svg"), None),
+            infer_format(Path::new("a.svg"), None),
             ExportFormat::Svg
         ));
         assert!(matches!(
-            infer_format(std::path::Path::new("a.dxf"), None),
+            infer_format(Path::new("a.dxf"), None),
             ExportFormat::Dxf
         ));
+        assert!(matches!(
+            infer_format(Path::new("a.png"), None),
+            ExportFormat::Png
+        ));
+    }
+
+    #[test]
+    fn test_watch_rerenders_on_include_dependency_change() {
+        let dir =
+            std::env::temp_dir().join(format!("openscad_rs_watch_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let lib_path = dir.join("dims.scad");
+        let main_path = dir.join("main.scad");
+        let out_path = dir.join("out.stl");
+
+        fs::write(&lib_path, "W = 10;\n").unwrap();
+        fs::write(&main_path, "include <dims.scad>\ncube([W, 10, 10]);\n").unwrap();
+
+        let lib_clone = lib_path.clone();
+        let handle = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(80));
+            fs::write(&lib_clone, "W = 25;\n").unwrap();
+        });
+
+        run_watch(
+            main_path,
+            out_path.clone(),
+            None,
+            Vec::new(),
+            25,
+            "320,240".to_string(),
+            None,
+            "perspective".to_string(),
+            "phong".to_string(),
+            false,
+            Some(2),
+            false,
+        )
+        .unwrap();
+        handle.join().unwrap();
+
+        let stl = fs::read(&out_path).unwrap();
+        let mesh = openscad_rs_core::import_stl(&stl).unwrap();
+        let metrics = analyze_mesh(&mesh);
+        assert!(
+            (metrics.volume - 2500.0).abs() < 1e-2,
+            "expected updated volume 2500 after include change, got {}",
+            metrics.volume
+        );
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

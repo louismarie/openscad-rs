@@ -1,0 +1,19 @@
+{
+  "scad": "$fn = 24;\ndifference() {\n    union() {\n        translate([-18, -14, 0]) cube([36, 28, 7]);\n        translate([-11, -14, 0]) cube([22, 28, 22]);\n        translate([0, -14, 22]) rotate([-90, 0, 0]) cylinder(r=11, h=28);\n    }\n    // 15mm axial bearing bore\n    translate([0, -15, 20]) rotate([-90, 0, 0]) cylinder(r=7.5, h=30);\n    // Top flex clamping slot\n    translate([-1.2, -15, 26]) cube([2.4, 30, 10]);\n    // 4 base mounting holes\n    for (x = [-14.5, 14.5], y = [-9, 9])\n        translate([x, y, -1]) cylinder(r=2.2, h=9, $fn=16);\n}",
+  "expected_watertight": true,
+  "expected_min_triangles": 300,
+  "expected_volume": 15881.13,
+  "volume_tol": 158.81,
+  "expected_euler": -6,
+  "expected_min": [
+    -18.0,
+    -14.0,
+    -0.0
+  ],
+  "expected_max": [
+    18.0,
+    14.0,
+    32.84
+  ],
+  "bbox_tol": 0.05
+}

@@ -1,0 +1,19 @@
+{
+  "scad": "$fn = 24;\ndifference() {\n    union() {\n        hull() {\n            for (x = [-18, 18], y = [-18, 18])\n                translate([x, y, 0]) cylinder(r=5, h=5);\n        }\n        translate([0, 0, 4.5]) cylinder(r=14, h=8);\n        translate([0, 0, 12]) cylinder(r1=12, r2=10.5, h=12);\n    }\n    translate([0, 0, -1]) cylinder(r=7.5, h=27);\n    for (x = [-16, 16], y = [-16, 16])\n        translate([x, y, -1]) cylinder(r=2.5, h=7);\n}",
+  "expected_watertight": true,
+  "expected_min_triangles": 400,
+  "expected_volume": 14954.21,
+  "volume_tol": 149.54,
+  "expected_euler": -8,
+  "expected_min": [
+    -23.0,
+    -23.0,
+    0.0
+  ],
+  "expected_max": [
+    23.0,
+    23.0,
+    24.0
+  ],
+  "bbox_tol": 0.05
+}

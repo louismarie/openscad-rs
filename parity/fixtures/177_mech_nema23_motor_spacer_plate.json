@@ -1,0 +1,19 @@
+{
+  "scad": "$fn = 28;\ndifference() {\n    hull() {\n        for (x = [-23.5, 23.5], y = [-23.5, 23.5])\n            translate([x, y, 0]) cylinder(r=5, h=8);\n    }\n    // 38.1mm central pilot bore\n    translate([0, 0, -1]) cylinder(r=19.05, h=10);\n    // 4x M5 mounting holes on 47.14mm square\n    for (x = [-23.57, 23.57], y = [-23.57, 23.57])\n        translate([x, y, -1]) cylinder(r=2.6, h=10, $fn=18);\n    // 4 radial ventilation notches\n    for (a = [0:90:270])\n        rotate([0, 0, a])\n            translate([21, -3, 2]) cube([9, 6, 4]);\n}",
+  "expected_watertight": true,
+  "expected_min_triangles": 300,
+  "expected_volume": 15384.78,
+  "volume_tol": 153.85,
+  "expected_euler": -8,
+  "expected_min": [
+    -28.5,
+    -28.5,
+    0.0
+  ],
+  "expected_max": [
+    28.5,
+    28.5,
+    8.0
+  ],
+  "bbox_tol": 0.05
+}

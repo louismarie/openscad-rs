@@ -1,0 +1,19 @@
+{
+  "scad": "$fn = 24;\ndifference() {\n    union() {\n        // Vertical 2020 extrusion mounting plate\n        cube([6, 26, 26]);\n        // Horizontal guide arm\n        cube([34, 26, 6]);\n        // Guide ring boss\n        translate([28, 13, 0]) cylinder(r=10, h=10);\n    }\n    // Filament funnel guide hole (conical + straight)\n    translate([28, 13, -1]) cylinder(r1=3.5, r2=2.2, h=6);\n    translate([28, 13, 4.5]) cylinder(r1=2.2, r2=4.5, h=6.5);\n    // Side filament loading slot\n    translate([28, 11.8, -1]) cube([12, 2.4, 12]);\n    // Dual M5 2020 mounting holes\n    for (y = [7, 19])\n        translate([-1, y, 16]) rotate([0, 90, 0]) cylinder(r=2.6, h=8, $fn=18);\n}",
+  "expected_watertight": true,
+  "expected_min_triangles": 300,
+  "expected_volume": 9222.35,
+  "volume_tol": 92.22,
+  "expected_euler": -2,
+  "expected_min": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "expected_max": [
+    37.84,
+    26.0,
+    26.0
+  ],
+  "bbox_tol": 0.05
+}

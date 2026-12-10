@@ -4,7 +4,9 @@ use clap::{Parser, Subcommand};
 use openscad_rs_core::{
     analyze_mesh, compile_scad_full, export_3mf, export_dxf, export_obj, export_off,
     export_stl_ascii, export_stl_binary, export_svg, import_3mf, import_obj, import_off,
-    import_stl, inspect_3mf_zip, parse_define_arg, CompileOptions, MeshMetrics,
+    import_stl, inspect_3mf_zip, inspect_png, parse_camera, parse_define_arg, parse_imgsize,
+    parse_projection, parse_shading, render_mesh_png, CameraSpec, CompileOptions, MeshMetrics,
+    RenderOptions, OPENSCAD_DEFAULT_BG,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -86,6 +88,22 @@ struct Fixture {
     verify_3mf: Option<bool>,
     #[serde(default)]
     verify_formats: Option<bool>,
+    #[serde(default)]
+    verify_png: Option<bool>,
+    #[serde(default)]
+    png_imgsize: Option<String>,
+    #[serde(default)]
+    png_camera: Option<String>,
+    #[serde(default)]
+    png_projection: Option<String>,
+    #[serde(default)]
+    png_shading: Option<String>,
+    #[serde(default)]
+    png_edges: Option<bool>,
+    #[serde(default)]
+    png_min_coverage: Option<f64>,
+    #[serde(default)]
+    png_min_colors: Option<usize>,
     #[serde(default)]
     expected_error: Option<String>,
     #[serde(default)]
@@ -750,6 +768,53 @@ fn eval_fixture(
         }
     }
 
+    let mut png_note = String::new();
+    if fixture.verify_png.unwrap_or(false) && !mesh.is_empty() {
+        let mut ropts = RenderOptions::default();
+        if let Some(ref sz) = fixture.png_imgsize {
+            let (w, h) = parse_imgsize(sz)?;
+            ropts.width = w;
+            ropts.height = h;
+        }
+        if let Some(ref cam) = fixture.png_camera {
+            ropts.camera = parse_camera(cam)?;
+        } else {
+            ropts.camera = CameraSpec::Auto;
+        }
+        if let Some(ref proj) = fixture.png_projection {
+            ropts.projection = parse_projection(proj)?;
+        }
+        if let Some(ref sh) = fixture.png_shading {
+            ropts.shading = parse_shading(sh)?;
+        }
+        if let Some(ed) = fixture.png_edges {
+            ropts.draw_edges = ed;
+        }
+        let t_png = Instant::now();
+        let rendered = render_mesh_png(&mesh, &ropts)?;
+        let png_ms = t_png.elapsed().as_secs_f64() * 1000.0;
+        let info = inspect_png(&rendered.png_bytes, OPENSCAD_DEFAULT_BG)?;
+        let min_cov = fixture.png_min_coverage.unwrap_or(0.05);
+        let min_cols = fixture.png_min_colors.unwrap_or(8);
+        let cov = (info.non_background_pixels as f64) / (info.total_pixels.max(1) as f64);
+        let png_ok = info.width == ropts.width
+            && info.height == ropts.height
+            && cov >= min_cov
+            && info.distinct_colors >= min_cols;
+        if !png_ok {
+            reasons.push("png_preview");
+        }
+        png_note = format!(
+            " png={}x{}({:.1}% cov, {} cols, {}B, {:.2}ms)",
+            info.width,
+            info.height,
+            cov * 100.0,
+            info.distinct_colors,
+            rendered.png_bytes.len(),
+            png_ms
+        );
+    }
+
     let bbox_tol = fixture.bbox_tol.unwrap_or(1e-3);
     let exp_vol = fixture.expected_volume.unwrap_or(m.signed_volume);
     let vol_tol = fixture
@@ -837,7 +902,7 @@ fn eval_fixture(
     };
 
     let detail = format!(
-        "vol={:.3} (exp {:.3}) tris={} wt={} chi={} bbox=[{:.2},{:.2},{:.2}]..[{:.2},{:.2},{:.2}]{}{}",
+        "vol={:.3} (exp {:.3}) tris={} wt={} chi={} bbox=[{:.2},{:.2},{:.2}]..[{:.2},{:.2},{:.2}]{}{}{}",
         m.signed_volume,
         exp_vol,
         m.triangle_count,
@@ -849,6 +914,7 @@ fn eval_fixture(
         m.bbox_max[0],
         m.bbox_max[1],
         m.bbox_max[2],
+        png_note,
         oracle_note,
         fail_suffix
     );
@@ -1025,14 +1091,42 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 avg_ms
             );
             if let Some(report) = last_report {
-                for grid in report.cases.iter().filter(|c| c.id.contains("stress")) {
+                for grid in report
+                    .cases
+                    .iter()
+                    .filter(|c| c.id.contains("stress") || c.id.contains("100_hole"))
+                {
                     println!(
-                        "Stress fixture `{}`: {} triangles in {:.2} ms",
+                        "Stress/BVH fixture `{}`: {} triangles in {:.2} ms",
                         grid.id,
                         grid.triangles,
                         (grid.elapsed_us as f64) / 1000.0
                     );
                 }
+            }
+
+            // Headless 800x600 pure-Rust PNG software renderer benchmark.
+            {
+                let sample = compile_scad_full(
+                    "difference() { cube([40, 30, 8], center=true); for (x=[-12,12], y=[-8,8]) translate([x,y,-5]) cylinder(r=2.5, h=10, $fn=24); translate([0,0,0]) cylinder(r=6, h=12, center=true, $fn=32); }",
+                    &CompileOptions::default(),
+                )?;
+                let ropts = RenderOptions::default();
+                let warmup = render_mesh_png(&sample.mesh, &ropts)?;
+                let iters = 10usize;
+                let t_png = Instant::now();
+                for _ in 0..iters {
+                    let _ = render_mesh_png(&sample.mesh, &ropts)?;
+                }
+                let avg_png_ms = t_png.elapsed().as_secs_f64() * 1000.0 / (iters as f64);
+                println!(
+                    "Headless PNG preview 800x600 ({} tris): avg {:.2} ms/frame ({} bytes, {:.1}% coverage, {} distinct shaded colors)",
+                    sample.mesh.triangles.len(),
+                    avg_png_ms,
+                    warmup.png_bytes.len(),
+                    warmup.coverage_ratio * 100.0,
+                    warmup.distinct_colors
+                );
             }
 
             // Head-to-head live oracle comparison when upstream OpenSCAD (CLI or Docker) is available.
@@ -1062,6 +1156,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         || c.id.contains("hull")
                         || c.id.contains("rotate_extrude_torus")
                         || c.id.contains("parametric_gear")
+                        || c.id.contains("100_hole")
+                        || c.id.contains("worm_gear")
+                        || c.id.contains("gopro")
+                        || c.id.contains("preview")
                     {
                         if let Some(ous) = c.oracle_elapsed_us {
                             let sp = (ous as f64) / (c.elapsed_us.max(1) as f64);

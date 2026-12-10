@@ -1,0 +1,19 @@
+{
+  "scad": "$fn = 28;\ndifference() {\n    union() {\n        // Main arch wall mass\n        translate([-22, -10, 0]) cube([44, 20, 38]);\n        // Stepped plinth bases\n        translate([-25, -12, 0]) cube([16, 24, 5]);\n        translate([9, -12, 0]) cube([16, 24, 5]);\n        // Top cornice molding\n        translate([-25, -12, 35]) cube([50, 24, 4]);\n    }\n    // Rectangular lower doorway passage\n    translate([-11, -14, -1]) cube([22, 28, 21]);\n    // Semicircular vaulted arch ceiling\n    translate([0, -14, 20]) rotate([-90, 0, 0]) cylinder(r=11, h=28);\n    // Decorative side niches\n    translate([-19, -12, 10]) cube([5, 5, 14]);\n    translate([14, -12, 10]) cube([5, 5, 14]);\n}",
+  "expected_watertight": true,
+  "expected_min_triangles": 100,
+  "expected_volume": 23770.5,
+  "volume_tol": 237.71,
+  "expected_euler": 2,
+  "expected_min": [
+    -25.0,
+    -12.0,
+    0.0
+  ],
+  "expected_max": [
+    25.0,
+    12.0,
+    39.0
+  ],
+  "bbox_tol": 0.05
+}

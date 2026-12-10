@@ -1,0 +1,19 @@
+{
+  "scad": "$fn = 20;\ndifference() {\n    // Outer rectangular clamp body\n    translate([-18, 0, 0]) cube([36, 26, 16]);\n    // 60-degree dovetail channel along Y\n    translate([0, -1, 0])\n        rotate([-90, 0, 0])\n            linear_extrude(height=28)\n                polygon(points=[[-10, -10], [10, -10], [7, -4], [-7, -4]]);\n    // Top relief slot splitting jaw for clamping flex\n    translate([-1.2, -1, 9.5]) cube([2.4, 28, 7.5]);\n    // Transverse M4 clamping screw bore + counterbore\n    translate([-19, 13, 13]) rotate([0, 90, 0]) cylinder(r=2.2, h=38);\n    translate([13, 13, 13]) rotate([0, 90, 0]) cylinder(r=3.8, h=6);\n}",
+  "expected_watertight": true,
+  "expected_min_triangles": 120,
+  "expected_volume": 11310.72,
+  "volume_tol": 113.11,
+  "expected_euler": -2,
+  "expected_min": [
+    -18.0,
+    -0.0,
+    0.0
+  ],
+  "expected_max": [
+    18.0,
+    26.0,
+    16.0
+  ],
+  "bbox_tol": 0.05
+}

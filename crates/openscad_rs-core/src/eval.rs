@@ -25,7 +25,7 @@ use rayon::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::PI;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 const MAX_CALL_DEPTH: usize = 96;
 const MAX_INCLUDE_DEPTH: usize = 32;
@@ -84,12 +84,14 @@ pub fn parse_define_arg(entry: &str) -> ScadResult<(String, String)> {
     Ok((key.to_string(), val.to_string()))
 }
 
-/// Complete compilation output containing 3D mesh, 2D geometry, and captured `echo()` messages.
+/// Complete compilation output containing 3D mesh, 2D geometry, captured `echo()` messages,
+/// and canonical disk paths of resolved `include`/`use`/`import`/`surface` dependencies.
 #[derive(Debug, Clone, Default)]
 pub struct CompileOutput {
     pub mesh: TriangleMesh,
     pub geometry_2d: Geometry2D,
     pub echoes: Vec<String>,
+    pub dependencies: BTreeSet<PathBuf>,
 }
 
 /// Captured OpenSCAD function literal (`function(x) x * 2`).
@@ -302,6 +304,7 @@ struct Evaluator {
     dir_stack: Vec<PathBuf>,
     virtual_files: Arc<BTreeMap<String, Vec<u8>>>,
     active_files: BTreeSet<String>,
+    dependencies: Arc<Mutex<BTreeSet<PathBuf>>>,
     echoes: Vec<String>,
     call_depth: usize,
     steps: usize,
@@ -330,6 +333,7 @@ impl Evaluator {
             dir_stack: Vec::new(),
             virtual_files: Arc::new(opts.virtual_files.clone()),
             active_files: BTreeSet::new(),
+            dependencies: Arc::new(Mutex::new(BTreeSet::new())),
             echoes: Vec::new(),
             call_depth: 0,
             steps: 0,
@@ -454,6 +458,9 @@ impl Evaluator {
                         )));
                     }
                     if canonical.is_file() {
+                        if let Ok(mut deps) = self.dependencies.lock() {
+                            deps.insert(canonical.clone());
+                        }
                         let bytes = std::fs::read(&canonical).map_err(|e| {
                             ScadError::ExportError(format!(
                                 "failed to read '{}': {e}",
@@ -578,6 +585,7 @@ impl Evaluator {
             };
             let mut lib_eval = Evaluator::new(&lib_opts)?;
             lib_eval.virtual_files = Arc::clone(&self.virtual_files);
+            lib_eval.dependencies = Arc::clone(&self.dependencies);
             lib_eval.active_files = self.active_files.clone();
             if let Some(ref pd) = parent_dir {
                 lib_eval.dir_stack.push(pd.clone());
@@ -4005,10 +4013,16 @@ pub fn compile_scad_full(src: &str, opts: &CompileOptions) -> ScadResult<Compile
         }
     }
     let mesh = csg_union_many(solids);
+    let dependencies = eval
+        .dependencies
+        .lock()
+        .map(|g| g.clone())
+        .unwrap_or_default();
     Ok(CompileOutput {
         mesh,
         geometry_2d: geom2d,
         echoes: eval.echoes,
+        dependencies,
     })
 }
 
@@ -4029,7 +4043,10 @@ pub fn compile_scad_file(
         base_dir,
         virtual_files: BTreeMap::new(),
     };
-    compile_scad_full(&src, &opts)
+    let mut out = compile_scad_full(&src, &opts)?;
+    let root_dep = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    out.dependencies.insert(root_dep);
+    Ok(out)
 }
 
 /// Compile an OpenSCAD `.scad` file from disk with ordered `-D` variable overrides.
@@ -4049,7 +4066,10 @@ pub fn compile_scad_file_ordered(
         base_dir,
         virtual_files: BTreeMap::new(),
     };
-    compile_scad_full(&src, &opts)
+    let mut out = compile_scad_full(&src, &opts)?;
+    let root_dep = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    out.dependencies.insert(root_dep);
+    Ok(out)
 }
 
 /// Compile an OpenSCAD `.scad` script into a 3D [`TriangleMesh`].
