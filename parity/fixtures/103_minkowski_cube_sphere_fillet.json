@@ -1,0 +1,18 @@
+{
+  "scad": "minkowski() {\n    cube([20, 10, 5]);\n    sphere(r = 2, $fn = 16);\n}\n",
+  "expected_watertight": true,
+  "expected_min": [
+    -2.0,
+    -2.0,
+    -2.0
+  ],
+  "expected_max": [
+    22.0,
+    12.0,
+    7.0
+  ],
+  "expected_volume": 2860.018,
+  "volume_tol": 42.9,
+  "bbox_tol": 0.05,
+  "expected_euler": 2
+}

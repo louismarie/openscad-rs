@@ -9,9 +9,10 @@ use crate::geom2d::{
 };
 use crate::hull::{convex_hull_2d, convex_hull_3d};
 use crate::import2d::{center_geometry_2d, import_dxf, import_svg};
+use crate::import3mf::import_3mf;
 use crate::math::{deg_to_rad, rad_to_deg, Aabb, Mat4, Vec2, Vec3};
 use crate::mesh::TriangleMesh;
-use crate::minkowski::{minkowski_2d, minkowski_3d};
+use crate::minkowski::{decompose_convex_2d, minkowski_2d, minkowski_3d};
 use crate::parser::{parse_expression, parse_program};
 use crate::primitives::{
     fragments_for_radius, make_box, make_circle, make_cylinder_full, make_polygon, make_polyhedron,
@@ -1466,6 +1467,10 @@ impl Evaluator {
                         let mesh = import_obj(&bytes)?;
                         Ok(vec![GeomNode::Solid(mesh)])
                     }
+                    Some("3mf") => {
+                        let mesh = import_3mf(&bytes)?;
+                        Ok(vec![GeomNode::Solid(mesh)])
+                    }
                     _ => {
                         let mesh = import_stl(&bytes)?;
                         Ok(vec![GeomNode::Solid(mesh)])
@@ -2107,21 +2112,151 @@ impl Evaluator {
         res
     }
 
-    /// Evaluate a single minkowski operand while keeping `union()` / `group()` sub-parts separate
-    /// so `(A ∪ B) ⊕ C = (A ⊕ C) ∪ (B ⊕ C)` stays exact for non-convex unions of convex solids.
+    /// Evaluate a single minkowski operand while keeping `union()` / `group()` sub-parts and
+    /// concave `linear_extrude()` prisms decomposed into convex pieces so
+    /// `(A ∪ B) ⊕ C = (A ⊕ C) ∪ (B ⊕ C)` stays fast and exact across transforms & non-convex shapes.
     fn eval_minkowski_operand_nodes(&mut self, stmt: &Stmt) -> ScadResult<Vec<GeomNode>> {
         if let Stmt::ModuleCall {
             modifiers,
             name,
+            args,
             children,
-            ..
         } = stmt
         {
-            if !modifiers.contains(&Modifier::Disable)
-                && (name == "union" || name == "group")
-                && self.get_module(name).is_none()
-            {
-                return self.eval_children_grouped(children);
+            if modifiers.contains(&Modifier::Disable) {
+                return Ok(Vec::new());
+            }
+            if self.get_module(name).is_none() {
+                match name.as_str() {
+                    "union" | "group" => {
+                        let mut out = Vec::new();
+                        for child in children {
+                            out.extend(self.eval_minkowski_operand_nodes(child)?);
+                        }
+                        return Ok(out);
+                    }
+                    "translate" | "rotate" | "scale" | "mirror" | "multmatrix" => {
+                        let (pos, named) = self.eval_args(args)?;
+                        let mat = match name.as_str() {
+                            "translate" => {
+                                let v = named
+                                    .get("v")
+                                    .or_else(|| pos.first())
+                                    .and_then(value_to_vec3_lenient)
+                                    .unwrap_or(Vec3::ZERO);
+                                Mat4::translate(v.0, v.1, v.2)
+                            }
+                            "rotate" => {
+                                let a_val = named.get("a").or_else(|| pos.first());
+                                let v_val = named.get("v").or_else(|| pos.get(1));
+                                match a_val {
+                                    Some(Value::Vector(angles)) => {
+                                        let ax =
+                                            angles.first().and_then(Value::as_num).unwrap_or(0.0);
+                                        let ay =
+                                            angles.get(1).and_then(Value::as_num).unwrap_or(0.0);
+                                        let az =
+                                            angles.get(2).and_then(Value::as_num).unwrap_or(0.0);
+                                        Mat4::rotate_euler_deg(ax, ay, az)
+                                    }
+                                    Some(Value::Number(deg)) => {
+                                        if let Some(axis) = v_val.and_then(value_to_vec3_lenient) {
+                                            Mat4::rotate_axis_deg(*deg, axis)
+                                        } else {
+                                            Mat4::rotate_z_deg(*deg)
+                                        }
+                                    }
+                                    _ => Mat4::identity(),
+                                }
+                            }
+                            "scale" => {
+                                let v_val = named.get("v").or_else(|| pos.first());
+                                let (sx, sy, sz) = match v_val {
+                                    Some(Value::Number(s)) => (*s, *s, *s),
+                                    Some(Value::Vector(v)) => {
+                                        let x = v.first().and_then(Value::as_num).unwrap_or(1.0);
+                                        let y = v.get(1).and_then(Value::as_num).unwrap_or(1.0);
+                                        let z = v.get(2).and_then(Value::as_num).unwrap_or(1.0);
+                                        (x, y, z)
+                                    }
+                                    _ => (1.0, 1.0, 1.0),
+                                };
+                                Mat4::scale(sx, sy, sz)
+                            }
+                            "mirror" => {
+                                let v = named
+                                    .get("v")
+                                    .or_else(|| pos.first())
+                                    .and_then(value_to_vec3_lenient)
+                                    .unwrap_or(Vec3(1.0, 0.0, 0.0));
+                                Mat4::mirror(v)
+                            }
+                            _ => named
+                                .get("m")
+                                .or_else(|| pos.first())
+                                .and_then(value_to_mat4)
+                                .unwrap_or_else(Mat4::identity),
+                        };
+                        let mut nodes = Vec::new();
+                        for child in children {
+                            nodes.extend(self.eval_minkowski_operand_nodes(child)?);
+                        }
+                        for node in &mut nodes {
+                            node.transform(&mat);
+                        }
+                        return Ok(nodes);
+                    }
+                    "linear_extrude" => {
+                        let (pos, named) = self.eval_args(args)?;
+                        let twist = named.get("twist").and_then(Value::as_num).unwrap_or(0.0);
+                        let scale = match named.get("scale") {
+                            None => [1.0, 1.0],
+                            Some(Value::Number(s)) => [*s, *s],
+                            Some(Value::Vector(v)) => [
+                                v.first().and_then(Value::as_num).unwrap_or(1.0),
+                                v.get(1).and_then(Value::as_num).unwrap_or(1.0),
+                            ],
+                            _ => [1.0, 1.0],
+                        };
+                        if twist.abs() <= 1e-9
+                            && (scale[0] - 1.0).abs() <= 1e-9
+                            && (scale[1] - 1.0).abs() <= 1e-9
+                        {
+                            let height = named
+                                .get("height")
+                                .and_then(Value::as_num)
+                                .or_else(|| pos.first().and_then(Value::as_num))
+                                .unwrap_or(100.0);
+                            let center = named
+                                .get("center")
+                                .and_then(Value::as_bool)
+                                .unwrap_or(false);
+                            let child_nodes = self.eval_children_grouped(children)?;
+                            let mut combined_2d = Geometry2D::empty();
+                            for node in child_nodes {
+                                if let GeomNode::Shape2D(g) = node {
+                                    combined_2d.extend(g);
+                                }
+                            }
+                            let combined_2d = union_2d_if_overlapping(&combined_2d);
+                            let convex_pieces = decompose_convex_2d(&combined_2d);
+                            if convex_pieces.len() > 1 {
+                                let mut solids = Vec::with_capacity(convex_pieces.len());
+                                for piece in convex_pieces {
+                                    let g = Geometry2D {
+                                        polygons: vec![piece],
+                                    };
+                                    let m = linear_extrude(&g, height, center, 0.0, [1.0, 1.0], 1);
+                                    if !m.is_empty() {
+                                        solids.push(GeomNode::Solid(m));
+                                    }
+                                }
+                                return Ok(solids);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
             }
         }
         self.eval_stmt(stmt)

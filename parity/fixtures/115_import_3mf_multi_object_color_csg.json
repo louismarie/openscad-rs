@@ -1,0 +1,22 @@
+{
+  "scad": "difference() {\n    union() {\n        import(\"dual_part.3mf\");\n        translate([10, 2, 0]) cube([8, 6, 4]);\n    }\n    translate([6, 5, -1]) cylinder(h = 8, r = 2, $fn = 16);\n    translate([21, 5, -1]) cylinder(h = 10, r = 2, $fn = 16);\n}\n",
+  "files_b64": {
+    "dual_part.3mf": "UEsDBBQAAAAIACUQil3uVq7YxwAAAEYBAAATAAAAW0NvbnRlbnRfVHlwZXNdLnhtbIWQTWrDMBCF9z6F0DbYchMopdjOoklPkB5gkMc/RBoJaRzS22ectBQKpcvH++Z9MM3+6p26YMpzoFY/VbVWSDb0M42t/ji9ly963xXN6TNiVsJSbvXEHF+NyXZCD7kKEUmaISQPLDGNJoI9w4hmW9fPxgZiJC553dBdoVRzwAEWx+p4leahTuiyVm8PdtW1GmJ0swWW3lyo/yUqvySVXN6ZPM0xbwTQ5i+JDz26fyz+Z3nXe6BlAMtLkoeUkteBb0dj7m/pihtQSwMEFAAAAAgAJRCKXdMqNku1AAAACAEAAAsAAABfcmVscy8ucmVsc2WPzQrCQAyE732KJXeb1oKIdOtFBK9SH2DZpj/Y/WF3FX17oyBYvARCMt/M1PuHmcWdQpyclVDmBQiy2nWTHSRc2uNqC/smq880q8QvcZx8FKyxUcKYkt8hRj2SUTF3nixfeheMSryGAb3SVzUQrotig+GXAU0mxAIrWhUGShKwOmDVGdfRnH8miFMngeUcrn16+nM2kw4uuj7l2pm3Vtlbr3S6Ba7B5mWFRfllAnIfXBRqshdQSwMEFAAAAAgAJRCKXaJDfifWAQAAawkAABAAAAAzRC8zZG1vZGVsLm1vZGVs7ZbfbtsgFMbv8xSIXTcYk7hNhdOLSnuBrQ9AMG2Y+BMBjpI9/bBx1rlJbKfS7nqDBfwOfOfgz4Y+HbQCe+G8tKaEeJ5BIAy3lTRvJXz5+f3uAT6tZ1TbSihQGxlKqKVSUosgHAQx+lGxhhXm7uVHO2B8Cbch7B4R8nwrNPNzLbmz3r6GObcakUozU78yHmoX90HcOoHyDC9RlsP1DADqhLe148I3vdjfMB/XiTtKpjyQVVQK01Q3CQzTooQ+CKEgqKTfKXbkVllXwm+EFMVqBdGliI1j3p9FPD+vVoScIijq7d8N2s0vwUMrJocgHHdxtbZMEOySwvg0lTiUMHsXq4XfnjqxGysf5N88/xkUB9AGgmPb/m5adIXC+S0YHuOyW7BEFdO0jWJ4jMuuYhSd15KGeGDmTX2o72kU7HG74j5vj3BPmkNDoyhJaD6ELhK6TOjHfC6hRULvJwjACV1OQDsBiyE076U1KKBD7yek1QlYTE+rW5UMobh3WoMCcK+uy/67cvZiUPTuTIqSt8+NTkaMjj9rdFxMsnB+EzZqYXwbl7CHaepGMTzG4evcl9m/zP4fzE5R7+JBN7VUVYfJIDRIaPrlo8sTXUbxzpCC417Nt2I9+wNQSwECFAMUAAAACAAlEIpd7lau2McAAABGAQAAEwAAAAAAAAAAAAAAgAEAAAAAW0NvbnRlbnRfVHlwZXNdLnhtbFBLAQIUAxQAAAAIACUQil3TKjZLtQAAAAgBAAALAAAAAAAAAAAAAACAAfgAAABfcmVscy8ucmVsc1BLAQIUAxQAAAAIACUQil2iQ34n1gEAAGsJAAAQAAAAAAAAAAAAAACAAdYBAAAzRC8zZG1vZGVsLm1vZGVsUEsFBgAAAAADAAMAuAAAANoDAAAAAA=="
+  },
+  "expected_watertight": true,
+  "verify_3mf": true,
+  "expected_min": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "expected_max": [
+    26.0,
+    10.0,
+    8.0
+  ],
+  "expected_volume": 1444.558,
+  "volume_tol": 21.668,
+  "bbox_tol": 0.05,
+  "expected_euler": -2
+}

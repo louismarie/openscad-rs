@@ -1,0 +1,13 @@
+{
+  "scad": "$fn = 24;\nprojection(cut = true)\n    translate([0, 0, -2])\n        difference() {\n            union() {\n                cylinder(h = 5, r = 20);\n                cylinder(h = 14, r = 11);\n            }\n            translate([0, 0, -1]) cylinder(h = 16, r = 7);\n            for (a = [0 : 60 : 300])\n                rotate([0, 0, a])\n                    translate([15, 0, -1])\n                        cylinder(h = 8, r = 2, $fn = 16);\n        }\n",
+  "mode": "2d",
+  "expected_bbox_2d": [
+    -20.0,
+    -20.0,
+    20.0,
+    20.0
+  ],
+  "bbox_tol": 0.05,
+  "expected_area_2d": 1016.671,
+  "volume_tol": 15.25
+}

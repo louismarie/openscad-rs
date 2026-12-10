@@ -3,8 +3,8 @@
 use clap::{Parser, Subcommand};
 use openscad_rs_core::{
     analyze_mesh, compile_scad_full, export_3mf, export_dxf, export_obj, export_off,
-    export_stl_ascii, export_stl_binary, export_svg, import_obj, import_off, import_stl,
-    inspect_3mf_zip, parse_define_arg, CompileOptions, MeshMetrics,
+    export_stl_ascii, export_stl_binary, export_svg, import_3mf, import_obj, import_off,
+    import_stl, inspect_3mf_zip, parse_define_arg, CompileOptions, MeshMetrics,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -56,6 +56,8 @@ struct Fixture {
     define_args: Vec<String>,
     #[serde(default)]
     files: BTreeMap<String, String>,
+    #[serde(default)]
+    files_b64: BTreeMap<String, String>,
     #[serde(default)]
     mode: Option<String>,
     #[serde(default)]
@@ -204,6 +206,35 @@ fn detect_oracle_backend() -> OracleBackend {
     OracleBackend::Unavailable
 }
 
+fn decode_base64(input: &str) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    let mut out = Vec::with_capacity((input.len() * 3) / 4);
+    let mut buf: u32 = 0;
+    let mut bits: u32 = 0;
+    for b in input.bytes() {
+        if b.is_ascii_whitespace() {
+            continue;
+        }
+        if b == b'=' {
+            break;
+        }
+        let val = match b {
+            b'A'..=b'Z' => u32::from(b - b'A'),
+            b'a'..=b'z' => u32::from(b - b'a') + 26,
+            b'0'..=b'9' => u32::from(b - b'0') + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return Err(format!("invalid base64 byte 0x{b:02x}").into()),
+        };
+        buf = (buf << 6) | val;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((buf >> bits) & 0xFF) as u8);
+        }
+    }
+    Ok(out)
+}
+
 fn stage_fixture_dir(
     root: &Path,
     id: &str,
@@ -217,6 +248,14 @@ fn stage_fixture_dir(
             fs::create_dir_all(parent)?;
         }
         fs::write(&p, content)?;
+    }
+    for (rel, b64) in &fixture.files_b64 {
+        let p = case_dir.join(rel);
+        if let Some(parent) = p.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let raw = decode_base64(b64)?;
+        fs::write(&p, raw)?;
     }
     let main_scad = case_dir.join("main.scad");
     fs::write(&main_scad, &fixture.scad)?;
@@ -467,6 +506,9 @@ fn eval_fixture(
     for (k, v) in &fixture.files {
         vfiles.insert(k.clone(), v.as_bytes().to_vec());
     }
+    for (k, b64) in &fixture.files_b64 {
+        vfiles.insert(k.clone(), decode_base64(b64)?);
+    }
     let mut ordered_defines = Vec::with_capacity(fixture.define_args.len());
     for raw_d in &fixture.define_args {
         ordered_defines.push(parse_define_arg(raw_d)?);
@@ -657,9 +699,19 @@ fn eval_fixture(
                 && xml.matches("<triangle ").count() == mesh.triangles.len()
                 && color_ok
         });
+        let rt_3mf_ok = if mesh.is_empty() {
+            true
+        } else {
+            import_3mf(&zbytes).is_ok_and(|rt| {
+                let rm = analyze_mesh(&rt);
+                let orig = analyze_mesh(&mesh);
+                (rm.volume - orig.volume).abs() <= (orig.volume * 1e-3).max(1e-2)
+            })
+        };
         if !entries.contains_key("[Content_Types].xml")
             || !entries.contains_key("_rels/.rels")
             || !model_ok
+            || !rt_3mf_ok
         {
             reasons.push("3mf");
         }

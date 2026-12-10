@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 16;\nw = 48;\nd = 34;\nbase_h = 4;\nfin_h = 16;\nn_fins = 9;\nfin_t = 2.0;\n\ndifference() {\n    union() {\n        // Base spreader plate with integrated mounting ears\n        translate([-w/2, -d/2, 0]) cube([w, d, base_h]);\n        translate([-(w/2 + 8), -8, 0]) cube([w + 16, 16, base_h]);\n        // Parallel fin array rooted cleanly into spreader base\n        for (i = [0 : n_fins - 1])\n            let(x = -w/2 + 2 + i * ((w - 4 - fin_t) / (n_fins - 1)))\n            translate([x, -d/2, base_h - 0.5])\n                cube([fin_t, d, fin_h + 0.5]);\n    }\n    // Cross-cut airflow channel through fins\n    translate([-w/2 - 1, -2.5, base_h + 2])\n        cube([w + 2, 5, fin_h + 2]);\n    // 2x ear mounting holes\n    for (sx = [-1, 1])\n        translate([sx * (w/2 + 4), 0, -1])\n            cylinder(h = base_h + 2, r = 2.2);\n}\n",
+  "expected_watertight": true,
+  "expected_min": [
+    -32.0,
+    -17.0,
+    0.0
+  ],
+  "expected_max": [
+    32.0,
+    17.0,
+    20.0
+  ],
+  "expected_volume": 15965.46,
+  "volume_tol": 239.482,
+  "bbox_tol": 0.05,
+  "expected_euler": -2
+}

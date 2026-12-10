@@ -712,18 +712,50 @@ fn push_2d_dedup(pts: &mut Vec<Vec2>, p: Vec2) {
 
 /// Project a 3D mesh into a 2D [`Geometry2D`] (`projection(cut=true|false)`).
 ///
-/// - `cut = true`: cross-section slice of the solid at the `z = 0` plane.
-/// - `cut = false`: orthographic shadow/silhouette projection onto the XY plane.
+/// - `cut = true`: exact cross-section slice of the solid at the `z = 0` plane (including
+///   coplanar faces resting on `z = 0` from either above or below, matching OpenSCAD/CGAL).
+/// - `cut = false`: exact orthographic shadow/silhouette projection onto the XY plane.
 pub fn project_mesh_to_2d(mesh: &TriangleMesh, cut: bool) -> Geometry2D {
     if mesh.is_empty() {
         return Geometry2D::empty();
     }
     if cut {
-        let mut geom = slice_mesh_at_z(mesh, 1e-7);
-        if geom.is_empty() {
-            geom = slice_mesh_at_z(mesh, -1e-7);
+        let has_coplanar_z0 = mesh.triangles.iter().any(|&[i0, i1, i2]| {
+            if let (Some(&a), Some(&b), Some(&c)) = (
+                mesh.vertices.get(i0),
+                mesh.vertices.get(i1),
+                mesh.vertices.get(i2),
+            ) {
+                a.2.abs() < 1e-6 && b.2.abs() < 1e-6 && c.2.abs() < 1e-6
+            } else {
+                false
+            }
+        });
+        if has_coplanar_z0 {
+            let pos = slice_mesh_at_z(mesh, 1e-7);
+            let neg = slice_mesh_at_z(mesh, -1e-7);
+            if pos.is_empty() {
+                neg
+            } else if neg.is_empty() {
+                pos
+            } else {
+                let mut combined = pos;
+                combined.extend(neg);
+                union_2d_polygons(&combined)
+            }
+        } else {
+            let geom = slice_mesh_at_z(mesh, 0.0);
+            if !geom.is_empty() {
+                geom
+            } else {
+                let pos = slice_mesh_at_z(mesh, 1e-7);
+                if !pos.is_empty() {
+                    pos
+                } else {
+                    slice_mesh_at_z(mesh, -1e-7)
+                }
+            }
         }
-        geom
     } else {
         silhouette_project_xy(mesh)
     }
@@ -796,12 +828,26 @@ fn slice_mesh_at_z(mesh: &TriangleMesh, z_plane: f64) -> Geometry2D {
     }
 
     let rings = stitch_directed_segments(&segments);
-    classify_rings_to_geometry(rings)
+    let geom = classify_rings_to_geometry(rings);
+    union_2d_if_overlapping(&geom)
+}
+
+struct PreparedTri2D {
+    a: Vec2,
+    b: Vec2,
+    c: Vec2,
+    min_x: f64,
+    max_x: f64,
+    min_y: f64,
+    max_y: f64,
+    ab_tol: f64,
+    bc_tol: f64,
+    ca_tol: f64,
 }
 
 /// Orthographic silhouette projection onto XY (`projection(cut=false)`).
 fn silhouette_project_xy(mesh: &TriangleMesh) -> Geometry2D {
-    let mut up_tris: Vec<[Vec2; 3]> = Vec::new();
+    let mut up_tris: Vec<PreparedTri2D> = Vec::new();
     let mut directed_edges: BTreeMap<EdgeKey2, (Vec2, Vec2, usize)> = BTreeMap::new();
 
     for &[i0, i1, i2] in &mesh.triangles {
@@ -813,16 +859,30 @@ fn silhouette_project_xy(mesh: &TriangleMesh) -> Geometry2D {
             continue;
         };
         let n = (b - a).cross(c - a);
-        if n.2 <= 1e-11 {
+        if n.2 <= 1e-12 {
             continue;
         }
         let p0 = Vec2(a.0, a.1);
         let p1 = Vec2(b.0, b.1);
         let p2 = Vec2(c.0, c.1);
-        if orient2d(p0, p1, p2) <= 1e-11 {
+        if orient2d(p0, p1, p2) <= 1e-12 {
             continue;
         }
-        up_tris.push([p0, p1, p2]);
+        let ab_len = (p1.0 - p0.0).hypot(p1.1 - p0.1);
+        let bc_len = (p2.0 - p1.0).hypot(p2.1 - p1.1);
+        let ca_len = (p0.0 - p2.0).hypot(p0.1 - p2.1);
+        up_tris.push(PreparedTri2D {
+            a: p0,
+            b: p1,
+            c: p2,
+            min_x: p0.0.min(p1.0).min(p2.0),
+            max_x: p0.0.max(p1.0).max(p2.0),
+            min_y: p0.1.min(p1.1).min(p2.1),
+            max_y: p0.1.max(p1.1).max(p2.1),
+            ab_tol: -1e-9 * ab_len.max(1e-6),
+            bc_tol: -1e-9 * bc_len.max(1e-6),
+            ca_tol: -1e-9 * ca_len.max(1e-6),
+        });
         for (u, v) in [(p0, p1), (p1, p2), (p2, p0)] {
             let ku = quantize_vec2(u);
             let kv = quantize_vec2(v);
@@ -1227,19 +1287,19 @@ where
     classify_rings_to_geometry(rings)
 }
 
-fn point_in_any_tri(p: Vec2, tris: &[[Vec2; 3]]) -> bool {
-    for &[a, b, c] in tris {
-        let min_x = a.0.min(b.0).min(c.0);
-        let max_x = a.0.max(b.0).max(c.0);
-        if p.0 < min_x - 1e-9 || p.0 > max_x + 1e-9 {
+fn point_in_any_tri(p: Vec2, tris: &[PreparedTri2D]) -> bool {
+    for tri in tris {
+        if p.0 < tri.min_x - 1e-9
+            || p.0 > tri.max_x + 1e-9
+            || p.1 < tri.min_y - 1e-9
+            || p.1 > tri.max_y + 1e-9
+        {
             continue;
         }
-        let min_y = a.1.min(b.1).min(c.1);
-        let max_y = a.1.max(b.1).max(c.1);
-        if p.1 < min_y - 1e-9 || p.1 > max_y + 1e-9 {
-            continue;
-        }
-        if orient2d(a, b, p) >= -1e-9 && orient2d(b, c, p) >= -1e-9 && orient2d(c, a, p) >= -1e-9 {
+        if orient2d(tri.a, tri.b, p) >= tri.ab_tol
+            && orient2d(tri.b, tri.c, p) >= tri.bc_tol
+            && orient2d(tri.c, tri.a, p) >= tri.ca_tol
+        {
             return true;
         }
     }

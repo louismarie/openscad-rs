@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 24;\ndifference() {\n    union() {\n        cylinder(h = 10, r = 14);\n        translate([0, 0, 9.5]) cylinder(h = 17.0, r = 10);\n        translate([0, 0, 26]) cylinder(h = 6, r = 12);\n    }\n    // Central shaft bore\n    translate([0, 0, -1]) cylinder(h = 34, r = 5);\n    // Broached rectangular keyway slot along full bore\n    translate([-1.5, 4.0, -1]) cube([3.0, 2.5, 34]);\n    // Radial M3 set-screw bore into keyway side\n    translate([0, 0, 18])\n        rotate([-90, 0, 0])\n            cylinder(h = 14, r = 1.6, $fn = 16);\n    // 4x flange bolt holes on bottom step\n    for (a = [0 : 90 : 270])\n        rotate([0, 0, a + 45])\n            translate([10.5, 0, -1])\n                cylinder(h = 12, r = 1.6, $fn = 16);\n}\n",
+  "expected_watertight": true,
+  "expected_min": [
+    -14.0,
+    -14.0,
+    0.0
+  ],
+  "expected_max": [
+    14.0,
+    14.0,
+    32.0
+  ],
+  "expected_volume": 10752.919,
+  "volume_tol": 161.294,
+  "bbox_tol": 0.05,
+  "expected_euler": -10
+}

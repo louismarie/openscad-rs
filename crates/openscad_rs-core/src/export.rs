@@ -1,5 +1,6 @@
 use crate::error::{ScadError, ScadResult};
-use crate::math::Vec3;
+use crate::extrude::triangulate_polygon_2d;
+use crate::math::{Vec2, Vec3};
 use crate::mesh::{weld_mesh, TriangleMesh};
 use crate::primitives::Geometry2D;
 use std::collections::BTreeMap;
@@ -270,8 +271,13 @@ pub fn import_off(bytes: &[u8]) -> ScadResult<TriangleMesh> {
 }
 
 /// Parse a Wavefront OBJ mesh byte buffer back into a welded [`TriangleMesh`].
+///
+/// Supports triangles, quads, and arbitrary concave N-gon faces via 3D Newell-plane
+/// 2D ear-clipping, positive & negative relative indices, `v/vt/vn` / `v//vn` specs,
+/// inline `#` comments, and strict vertex/triangle DoS caps.
 pub fn import_obj(bytes: &[u8]) -> ScadResult<TriangleMesh> {
     const MAX_OBJ_ITEMS: usize = 1_000_000;
+    const MAX_OBJ_FACE_VERTS: usize = 65_536;
     let text = std::str::from_utf8(bytes)
         .map_err(|_| ScadError::ExportError("OBJ file is not valid UTF-8".to_string()))?;
 
@@ -279,8 +285,12 @@ pub fn import_obj(bytes: &[u8]) -> ScadResult<TriangleMesh> {
     let mut triangles = Vec::new();
 
     for line in text.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() || trimmed.starts_with('#') {
+        let no_comment = match line.find('#') {
+            Some(pos) => line.get(..pos).unwrap_or(""),
+            None => line,
+        };
+        let trimmed = no_comment.trim();
+        if trimmed.is_empty() {
             continue;
         }
         let mut parts = trimmed.split_whitespace();
@@ -314,8 +324,13 @@ pub fn import_obj(bytes: &[u8]) -> ScadResult<TriangleMesh> {
                 vertices.push(Vec3(x, y, z));
             }
             Some("f") => {
-                let mut face = Vec::new();
+                let mut raw_face = Vec::new();
                 for spec in parts {
+                    if raw_face.len() >= MAX_OBJ_FACE_VERTS {
+                        return Err(ScadError::LimitExceeded(
+                            "OBJ face vertex count exceeds safety limit".to_string(),
+                        ));
+                    }
                     let idx_str = spec.split('/').next().unwrap_or("");
                     let raw: isize = idx_str.parse().map_err(|_| {
                         ScadError::ExportError(format!("invalid OBJ face index '{spec}'"))
@@ -339,21 +354,28 @@ pub fn import_obj(bytes: &[u8]) -> ScadResult<TriangleMesh> {
                             "OBJ face index {raw} out of bounds"
                         )));
                     }
-                    face.push(resolved);
+                    if raw_face.last().copied() != Some(resolved) {
+                        raw_face.push(resolved);
+                    }
                 }
-                if face.len() >= 3 {
-                    if let Some(&v0) = face.first() {
-                        for k in 1..(face.len() - 1) {
-                            if let (Some(&v1), Some(&v2)) = (face.get(k), face.get(k + 1)) {
-                                if triangles.len() >= MAX_OBJ_ITEMS {
-                                    return Err(ScadError::LimitExceeded(
-                                        "OBJ triangle count exceeds safety limit".to_string(),
-                                    ));
-                                }
-                                triangles.push([v0, v1, v2]);
+                while raw_face.len() > 1 && raw_face.first() == raw_face.last() {
+                    raw_face.pop();
+                }
+                if raw_face.len() == 3 {
+                    if let (Some(&v0), Some(&v1), Some(&v2)) =
+                        (raw_face.first(), raw_face.get(1), raw_face.get(2))
+                    {
+                        if v0 != v1 && v1 != v2 && v2 != v0 {
+                            if triangles.len() >= MAX_OBJ_ITEMS {
+                                return Err(ScadError::LimitExceeded(
+                                    "OBJ triangle count exceeds safety limit".to_string(),
+                                ));
                             }
+                            triangles.push([v0, v1, v2]);
                         }
                     }
+                } else if raw_face.len() > 3 {
+                    triangulate_obj_ngon(&vertices, &raw_face, &mut triangles, MAX_OBJ_ITEMS)?;
                 }
             }
             _ => {}
@@ -365,6 +387,105 @@ pub fn import_obj(bytes: &[u8]) -> ScadResult<TriangleMesh> {
         triangles,
         triangle_colors: Vec::new(),
     }))
+}
+
+/// Triangulate an arbitrary 3D quad or concave N-gon face onto its Newell projection plane
+/// using ear-clipping (`triangulate_polygon_2d`), preserving exact face winding.
+fn triangulate_obj_ngon(
+    vertices: &[Vec3],
+    face: &[usize],
+    out_tris: &mut Vec<[usize; 3]>,
+    max_tris: usize,
+) -> ScadResult<()> {
+    let n = face.len();
+    if n < 3 {
+        return Ok(());
+    }
+
+    // Newell normal determines the best-fit 2D projection plane and preserves orientation.
+    let mut normal = Vec3::ZERO;
+    for i in 0..n {
+        if let (Some(&idx0), Some(&idx1)) = (face.get(i), face.get((i + 1) % n)) {
+            if let (Some(&p0), Some(&p1)) = (vertices.get(idx0), vertices.get(idx1)) {
+                normal.0 += (p0.1 - p1.1) * (p0.2 + p1.2);
+                normal.1 += (p0.2 - p1.2) * (p0.0 + p1.0);
+                normal.2 += (p0.0 - p1.0) * (p0.1 + p1.1);
+            }
+        }
+    }
+
+    let unit_n = normal.normalize().or_else(|| {
+        let p0 = *vertices.get(*face.first()?)?;
+        for i in 1..(n.saturating_sub(1)) {
+            let p1 = *vertices.get(*face.get(i)?)?;
+            let p2 = *vertices.get(*face.get(i + 1)?)?;
+            if let Some(un) = (p1 - p0).cross(p2 - p0).normalize() {
+                return Some(un);
+            }
+        }
+        None
+    });
+
+    if let Some(un) = unit_n {
+        let ref_axis = if un.0.abs() < 0.9 {
+            Vec3(1.0, 0.0, 0.0)
+        } else {
+            Vec3(0.0, 1.0, 0.0)
+        };
+        if let Some(u_axis) = un.cross(ref_axis).normalize() {
+            let v_axis = un.cross(u_axis);
+            let mut pts_2d = Vec::with_capacity(n);
+            for &idx in face {
+                if let Some(&p) = vertices.get(idx) {
+                    pts_2d.push(Vec2(p.dot(u_axis), p.dot(v_axis)));
+                }
+            }
+            if pts_2d.len() == n {
+                let local_tris = triangulate_polygon_2d(&pts_2d, &[]);
+                for [a, b, c] in local_tris {
+                    if let (Some(&ia), Some(&ib), Some(&ic)) =
+                        (face.get(a), face.get(b), face.get(c))
+                    {
+                        if ia != ib && ib != ic && ic != ia {
+                            if out_tris.len() >= max_tris {
+                                return Err(ScadError::LimitExceeded(
+                                    "OBJ triangle count exceeds safety limit".to_string(),
+                                ));
+                            }
+                            // Ensure triangle winding matches the face's Newell normal.
+                            if let (Some(&pa), Some(&pb), Some(&pc)) =
+                                (vertices.get(ia), vertices.get(ib), vertices.get(ic))
+                            {
+                                if (pb - pa).cross(pc - pa).dot(un) < 0.0 {
+                                    out_tris.push([ia, ic, ib]);
+                                } else {
+                                    out_tris.push([ia, ib, ic]);
+                                }
+                            }
+                        }
+                    }
+                }
+                return Ok(());
+            }
+        }
+    }
+
+    // Fallback fan triangulation only for strictly degenerate faces.
+    if let Some(&v0) = face.first() {
+        for k in 1..(n - 1) {
+            if let (Some(&v1), Some(&v2)) = (face.get(k), face.get(k + 1)) {
+                if v0 != v1 && v1 != v2 && v2 != v0 {
+                    if out_tris.len() >= max_tris {
+                        return Err(ScadError::LimitExceeded(
+                            "OBJ triangle count exceeds safety limit".to_string(),
+                        ));
+                    }
+                    out_tris.push([v0, v1, v2]);
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Parse an ASCII or Binary STL byte buffer back into a welded [`TriangleMesh`].

@@ -1,0 +1,23 @@
+{
+  "scad": "difference() {\n    union() {\n        translate([0, 0, 0]) scale([1, 1, 1]) import(\"bracket.obj\");\n        translate([15, 0, 5.5]) cube([7, 7, 4.5]);\n    }\n    translate([3.5, 3.5, -1]) cylinder(h = 8, r = 1.8, $fn = 16);\n    translate([3.5, 13.5, -1]) cylinder(h = 8, r = 1.8, $fn = 16);\n}\n",
+  "files": {
+    "bracket.obj": "# Concave L-shaped bracket prism with 6-vertex N-gon top/bottom faces\nv 0 0 0\nv 22 0 0\nv 22 7 0\nv 7 7 0\nv 7 18 0\nv 0 18 0\nv 0 0 6\nv 22 0 6\nv 22 7 6\nv 7 7 6\nv 7 18 6\nv 0 18 6\nf 1 6 5 4 3 2 # concave bottom N-gon\nf 7 8 9 10 11 12 # concave top N-gon\nf 1 2 8 7\nf 2 3 9 8\nf 3 4 10 9\nf 4 5 11 10\nf 5 6 12 11\nf 6 1 7 12\n"
+  },
+  "expected_watertight": true,
+  "verify_formats": true,
+  "skip_live_oracle": true,
+  "expected_min": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "expected_max": [
+    22.0,
+    18.0,
+    10.0
+  ],
+  "expected_volume": 1462.97,
+  "volume_tol": 21.945,
+  "bbox_tol": 0.05,
+  "expected_euler": -2
+}

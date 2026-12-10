@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 24;\ndifference() {\n    union() {\n        // Tapered base skirt\n        cylinder(h = 4.5, r1 = 15, r2 = 12.5);\n        // Main grip body\n        translate([0, 0, 4]) cylinder(h = 14, r1 = 12.5, r2 = 11.0);\n        // 12 circumferential knurled grip ridges\n        for (i = [0 : 11])\n            rotate([0, 0, i * 30])\n                translate([11.4, 0, 4.2])\n                    cylinder(h = 13.3, r1 = 1.4, r2 = 1.1, $fn = 8);\n    }\n    // D-shaft bore (cylinder intersected with flat key)\n    translate([0, 0, -1])\n        difference() {\n            cylinder(h = 15, r = 3.2);\n            translate([2.2, -4, -1]) cube([4, 8, 17]);\n        }\n    // Top pointer index groove\n    translate([0, -0.8, 16.5])\n        cube([12, 1.6, 3]);\n}\n",
+  "expected_watertight": true,
+  "expected_min": [
+    -15.0,
+    -15.0,
+    0.0
+  ],
+  "expected_max": [
+    15.0,
+    15.0,
+    18.0
+  ],
+  "expected_volume": 8229.183,
+  "volume_tol": 123.438,
+  "bbox_tol": 0.05,
+  "expected_euler": 2
+}

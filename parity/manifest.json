@@ -512,6 +512,136 @@
       "id": "102_customizer_annotated_enclosure_plate",
       "description": "OpenSCAD Customizer annotated parametric plate with tabs, sliders, dropdowns, and -D overrides",
       "fixture": "fixtures/102_customizer_annotated_enclosure_plate.json"
+    },
+    {
+      "id": "103_minkowski_cube_sphere_fillet",
+      "description": "3D minkowski() rounded cube + sphere fillet matching live CGAL",
+      "fixture": "fixtures/103_minkowski_cube_sphere_fillet.json"
+    },
+    {
+      "id": "104_minkowski_rounded_pcb_enclosure_lip",
+      "description": "3D minkowski() rounded PCB enclosure with cylinder fillet, recessed lid lip, and standoffs",
+      "fixture": "fixtures/104_minkowski_rounded_pcb_enclosure_lip.json"
+    },
+    {
+      "id": "105_minkowski_bevelled_mounting_plate",
+      "description": "3D minkowski() bevelled mounting plate with frustum chamfer and bolt holes",
+      "fixture": "fixtures/105_minkowski_bevelled_mounting_plate.json"
+    },
+    {
+      "id": "106_minkowski_nonconvex_l_bracket_fillet",
+      "description": "3D minkowski() non-convex extruded L-bracket filleted with cylinder",
+      "fixture": "fixtures/106_minkowski_nonconvex_l_bracket_fillet.json"
+    },
+    {
+      "id": "107_projection_cut_tilted_cylinder_ellipse",
+      "description": "projection(cut=true) tilted hollow cylinder ellipse cross-section (SVG & DXF)",
+      "fixture": "fixtures/107_projection_cut_tilted_cylinder_ellipse.json"
+    },
+    {
+      "id": "108_projection_cut_stepped_z0_extruded",
+      "description": "linear_extrude(projection(cut=true)) stepped solid resting on & straddling z=0",
+      "fixture": "fixtures/108_projection_cut_stepped_z0_extruded.json"
+    },
+    {
+      "id": "109_projection_shadow_l_bracket",
+      "description": "projection(cut=false) L-bracket with rotated overhang shadow outline (SVG & DXF)",
+      "fixture": "fixtures/109_projection_shadow_l_bracket.json"
+    },
+    {
+      "id": "110_projection_shadow_rotated_bracket_3d",
+      "description": "linear_extrude(projection(cut=false)) rotated hollow cylinder shadow verified 3D",
+      "fixture": "fixtures/110_projection_shadow_rotated_bracket_3d.json"
+    },
+    {
+      "id": "111_text_alignment_matrix_nameplate",
+      "description": "3D embossed nameplate verifying halign/valign/spacing text() alignment matrix",
+      "fixture": "fixtures/111_text_alignment_matrix_nameplate.json"
+    },
+    {
+      "id": "112_text_directions_rtl_ttb_btt_tag",
+      "description": "3D text() layout verifying rtl, ttb, and btt directions with spacing",
+      "fixture": "fixtures/112_text_directions_rtl_ttb_btt_tag.json"
+    },
+    {
+      "id": "113_text_embossed_tag_spacing_aligned",
+      "description": "Embossed key tag with centered label, spacing=1.25, and keyring bore",
+      "fixture": "fixtures/113_text_embossed_tag_spacing_aligned.json"
+    },
+    {
+      "id": "114_import_3mf_deflate_csg_drilled",
+      "description": "import(\"*.3mf\") DEFLATE+ZIP64 mesh with translate/scale and CSG difference()",
+      "fixture": "fixtures/114_import_3mf_deflate_csg_drilled.json"
+    },
+    {
+      "id": "115_import_3mf_multi_object_color_csg",
+      "description": "import(\"*.3mf\") multi-object basematerials 3MF composed with CSG union/difference",
+      "fixture": "fixtures/115_import_3mf_multi_object_color_csg.json"
+    },
+    {
+      "id": "116_import_obj_concave_ngon_csg",
+      "description": "import(\"*.obj\") concave 6-gon ear-clipped prism with CSG union/difference/scale",
+      "fixture": "fixtures/116_import_obj_concave_ngon_csg.json"
+    },
+    {
+      "id": "117_security_3mf_zip_bomb_rejected",
+      "description": "Security: 3MF DEFLATE zip-bomb archive cleanly rejected before OOM",
+      "fixture": "fixtures/117_security_3mf_zip_bomb_rejected.json"
+    },
+    {
+      "id": "118_security_3mf_path_traversal_rejected",
+      "description": "Security: 3MF archive with ../ entry path-traversal cleanly rejected",
+      "fixture": "fixtures/118_security_3mf_path_traversal_rejected.json"
+    },
+    {
+      "id": "119_mech_flanged_pillow_block_bearing",
+      "description": "Mechanical: flanged pillow-block bearing housing with slots, saddle, and oil port",
+      "fixture": "fixtures/119_mech_flanged_pillow_block_bearing.json"
+    },
+    {
+      "id": "120_mech_parametric_heatsink_fin_array",
+      "description": "Mechanical: parametric heat-sink with fin array, mounting ears, and cross airflow slots",
+      "fixture": "fixtures/120_mech_parametric_heatsink_fin_array.json"
+    },
+    {
+      "id": "121_mech_stepped_shaft_coupler_keyway",
+      "description": "Mechanical: stepped shaft coupler with broached keyway and radial set-screw bore",
+      "fixture": "fixtures/121_mech_stepped_shaft_coupler_keyway.json"
+    },
+    {
+      "id": "122_mech_vesa_75_100_adapter_plate",
+      "description": "Mechanical: VESA 75/100 monitor adapter plate with chamfered corners and weight pockets",
+      "fixture": "fixtures/122_mech_vesa_75_100_adapter_plate.json"
+    },
+    {
+      "id": "123_mech_ergonomic_knurled_knob",
+      "description": "Mechanical: ergonomic rotary knob with tapered skirt, knurled grip ridges, D-shaft bore, and index notch",
+      "fixture": "fixtures/123_mech_ergonomic_knurled_knob.json"
+    },
+    {
+      "id": "124_minkowski_rounded_bezel_aperture",
+      "description": "3D minkowski() rounded rectangular display bezel with chamfered inner aperture",
+      "fixture": "fixtures/124_minkowski_rounded_bezel_aperture.json"
+    },
+    {
+      "id": "125_projection_cut_pipe_flange_dxf",
+      "description": "projection(cut=true) multi-bolt circular pipe flange section (SVG & DXF)",
+      "fixture": "fixtures/125_projection_cut_pipe_flange_dxf.json"
+    },
+    {
+      "id": "126_text_vertical_gauge_scale_ttb",
+      "description": "3D vertical gauge faceplate with direction=\"ttb\" labels and graduated tick marks",
+      "fixture": "fixtures/126_text_vertical_gauge_scale_ttb.json"
+    },
+    {
+      "id": "127_import_3mf_flanged_collar_csg",
+      "description": "import(\"*.3mf\") DEFLATE flanged collar with CSG bore and bolt holes",
+      "fixture": "fixtures/127_import_3mf_flanged_collar_csg.json"
+    },
+    {
+      "id": "128_mech_dovetail_slide_rail_carriage",
+      "description": "Mechanical: precision dovetail linear rail & carriage with gib slot and bolt pattern",
+      "fixture": "fixtures/128_mech_dovetail_slide_rail_carriage.json"
     }
   ]
 }

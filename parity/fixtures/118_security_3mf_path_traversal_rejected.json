@@ -1,0 +1,8 @@
+{
+  "scad": "import(\"escape.3mf\");\n",
+  "files_b64": {
+    "escape.3mf": "UEsDBBQAAAAAACUQil3PyHlWCAAAAAgAAAAQAAAALi4vLi4vZXZpbC5tb2RlbDxtb2RlbC8+UEsBAhQDFAAAAAAAJRCKXc/IeVYIAAAACAAAABAAAAAAAAAAAAAAAIABAAAAAC4uLy4uL2V2aWwubW9kZWxQSwUGAAAAAAEAAQA+AAAANgAAAAAA"
+  },
+  "expected_error": "path confinement",
+  "skip_live_oracle": true
+}

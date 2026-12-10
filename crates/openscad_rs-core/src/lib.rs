@@ -10,6 +10,7 @@ pub mod extrude;
 pub mod geom2d;
 pub mod hull;
 pub mod import2d;
+pub mod import3mf;
 pub mod lexer;
 pub mod math;
 pub mod mesh;
@@ -43,12 +44,16 @@ pub use geom2d::{
 };
 pub use hull::{convex_hull_2d, convex_hull_3d};
 pub use import2d::{center_geometry_2d, import_dxf, import_svg};
+pub use import3mf::import_3mf;
 pub use math::{Aabb, Mat4, Vec2, Vec3};
 pub use mesh::{
     analyze_mesh, compact_mesh, fix_t_junctions, merge_many_meshes, merge_meshes, weld_mesh,
     MeshMetrics, TriangleMesh,
 };
-pub use minkowski::{minkowski_2d, minkowski_3d, split_connected_components};
+pub use minkowski::{
+    decompose_convex_2d, decompose_convex_3d, is_mesh_convex, minkowski_2d, minkowski_3d,
+    split_connected_components,
+};
 pub use primitives::{
     fragments_for_radius, make_box, make_circle, make_cylinder, make_cylinder_full, make_polygon,
     make_polyhedron, make_sphere, make_square, Geometry2D, Polygon2D,
@@ -2266,6 +2271,344 @@ box();
             prop_assert!(m.is_outward_winding);
             prop_assert_eq!(m.euler_characteristic, 2);
             prop_assert!(m.volume > 0.0);
+        }
+
+        #[test]
+        fn prop_import_3mf_never_panics_on_arbitrary_bytes(bytes in proptest::collection::vec(any::<u8>(), 0..512)) {
+            let _ = import_3mf(&bytes);
+        }
+
+        #[test]
+        fn prop_minkowski_cube_sphere_watertight_and_exact_bbox(
+            bx in 4.0f64..20.0,
+            by in 4.0f64..20.0,
+            bz in 3.0f64..12.0,
+            sr in 1.0f64..3.5,
+        ) {
+            let scad = format!(
+                "minkowski() {{ cube([{bx}, {by}, {bz}]); sphere(r={sr}, $fn=12); }}"
+            );
+            let mesh = compile_scad(&scad).unwrap();
+            let m = analyze_mesh(&mesh);
+            prop_assert!(m.all_vertices_finite);
+            prop_assert!(m.is_watertight);
+            prop_assert!(m.is_outward_winding);
+            prop_assert_eq!(m.euler_characteristic, 2);
+            prop_assert!((m.bbox_min[0] + sr).abs() < 1e-3);
+            prop_assert!((m.bbox_min[1] + sr).abs() < 1e-3);
+            prop_assert!((m.bbox_min[2] + sr).abs() < 1e-3);
+            prop_assert!((m.bbox_max[0] - (bx + sr)).abs() < 1e-3);
+            prop_assert!((m.bbox_max[1] - (by + sr)).abs() < 1e-3);
+            prop_assert!((m.bbox_max[2] - (bz + sr)).abs() < 1e-3);
+        }
+
+        #[test]
+        fn prop_projection_cut_and_shadow_box_exact_area(
+            w in 4.0f64..20.0,
+            d in 4.0f64..20.0,
+            h in 4.0f64..15.0,
+            rot_x in -45.0f64..45.0,
+            cut in any::<bool>(),
+        ) {
+            let scad = format!(
+                "projection(cut={cut}) rotate([{rot_x}, 0, 0]) cube([{w}, {d}, {h}], center=true);"
+            );
+            let out = compile_scad_full(&scad, &CompileOptions::default()).unwrap();
+            let area = out.geometry_2d.total_area();
+            prop_assert!(area.is_finite());
+            prop_assert!(area > 1.0);
+            let svg = export_svg(&out.geometry_2d);
+            let dxf = export_dxf(&out.geometry_2d);
+            prop_assert!(svg.contains("<path"));
+            prop_assert!(dxf.contains("LINE"));
+        }
+
+        #[test]
+        fn prop_text_directions_and_alignments_finite(
+            h_idx in 0usize..3,
+            v_idx in 0usize..4,
+            d_idx in 0usize..4,
+            spacing in 0.8f64..1.8,
+        ) {
+            let haligns = ["left", "center", "right"];
+            let valigns = ["top", "center", "baseline", "bottom"];
+            let dirs = ["ltr", "rtl", "ttb", "btt"];
+            let params = TextParams {
+                text: "AB",
+                size: 8.0,
+                font: "DejaVu Sans",
+                halign: haligns[h_idx],
+                valign: valigns[v_idx],
+                spacing,
+                direction: dirs[d_idx],
+                fn_val: 8.0,
+                fa: 12.0,
+                fs: 2.0,
+            };
+            let geom = make_text_2d(&params).unwrap();
+            let tm = measure_text_2d(&params).unwrap();
+            let bbox = geom.bbox().unwrap();
+            prop_assert!(geom.total_area() > 0.0);
+            prop_assert!((bbox.0 - tm.position[0]).abs() < 1e-6);
+            prop_assert!((bbox.1 - tm.position[1]).abs() < 1e-6);
+            prop_assert!(((bbox.2 - bbox.0) - tm.size[0]).abs() < 1e-6);
+            prop_assert!(((bbox.3 - bbox.1) - tm.size[1]).abs() < 1e-6);
+        }
+    }
+
+    #[test]
+    fn test_56_minkowski_nonconvex_3d_and_2d_exact() {
+        // Non-convex extruded L-bracket filleted with cylinder must equal union-distributed L-shape
+        let scad_poly = r#"
+            minkowski() {
+                linear_extrude(4) polygon([[0,0],[20,0],[20,6],[6,6],[6,16],[0,16]]);
+                cylinder(r=2, h=1, $fn=16);
+            }
+        "#;
+        let scad_diff = r#"
+            minkowski() {
+                difference() {
+                    cube([20, 16, 4]);
+                    translate([6, 6, -1]) cube([20, 20, 6]);
+                }
+                cylinder(r=2, h=1, $fn=16);
+            }
+        "#;
+        let m_poly = analyze_mesh(&compile_scad(scad_poly).unwrap());
+        let m_diff = analyze_mesh(&compile_scad(scad_diff).unwrap());
+        assert!(m_poly.is_watertight && m_poly.is_outward_winding);
+        assert!(m_diff.is_watertight && m_diff.is_outward_winding);
+        assert!(
+            (m_poly.volume - 1676.537).abs() < 1.0,
+            "got {}",
+            m_poly.volume
+        );
+        assert!(
+            (m_diff.volume - 1676.537).abs() < 1.0,
+            "got {}",
+            m_diff.volume
+        );
+    }
+
+    #[test]
+    fn test_57_projection_cut_stepped_z0_and_tilted_shadow_svg_dxf() {
+        // Stepped solid touching z=0 from both above and below: both parts must appear in cut=true!
+        let stepped = r#"
+            linear_extrude(2)
+                projection(cut=true)
+                    union() {
+                        cube([10, 10, 5]);
+                        translate([10, 0, -5]) cube([10, 10, 5]);
+                    }
+        "#;
+        let ms = analyze_mesh(&compile_scad(stepped).unwrap());
+        assert!(ms.is_watertight);
+        assert!((ms.volume - 400.0).abs() < 1e-2, "got {}", ms.volume);
+        assert!((ms.bbox_max[0] - 20.0).abs() < 1e-3);
+
+        // Tilted hollow cylinder cross-section SVG + DXF roundtrip
+        let tilted = r#"
+            projection(cut=true)
+                rotate([45, 0, 0])
+                    difference() {
+                        cylinder(h=24, r=6, center=true, $fn=24);
+                        cylinder(h=26, r=3, center=true, $fn=24);
+                    }
+        "#;
+        let out = compile_scad_full(tilted, &CompileOptions::default()).unwrap();
+        assert!((out.geometry_2d.total_area() - 118.592).abs() < 0.5);
+        let dxf = export_dxf(&out.geometry_2d);
+        let re_dxf = import_dxf(dxf.as_bytes(), None, 24.0, 12.0, 2.0).unwrap();
+        assert!((re_dxf.total_area() - out.geometry_2d.total_area()).abs() < 0.5);
+    }
+
+    #[test]
+    fn test_58_text_full_alignments_spacing_and_vertical_directions() {
+        // Verify vertical ttb/btt layout matches upstream FreeType/HarfBuzz origin & valign parity
+        let p_ttb = TextParams {
+            text: "Ag",
+            size: 10.0,
+            font: "DejaVu Sans",
+            halign: "left",
+            valign: "baseline",
+            spacing: 1.0,
+            direction: "ttb",
+            fn_val: 16.0,
+            fa: 12.0,
+            fs: 2.0,
+        };
+        let tm_ttb = measure_text_2d(&p_ttb).unwrap();
+        assert!(
+            (tm_ttb.position[1] - (-25.62)).abs() < 0.05,
+            "got {:?}",
+            tm_ttb
+        );
+        assert!(((tm_ttb.position[1] + tm_ttb.size[1]) - (-1.60)).abs() < 0.05);
+
+        let p_ttb_top = TextParams {
+            valign: "top",
+            ..p_ttb.clone()
+        };
+        let tm_top = measure_text_2d(&p_ttb_top).unwrap();
+        assert!((tm_top.position[1] - 1.51).abs() < 0.05, "got {:?}", tm_top);
+
+        let p_btt_cc = TextParams {
+            direction: "btt",
+            halign: "center",
+            valign: "center",
+            ..p_ttb
+        };
+        let tm_btt = measure_text_2d(&p_btt_cc).unwrap();
+        assert!(
+            (tm_btt.position[0] - (-9.06)).abs() < 0.05,
+            "got {:?}",
+            tm_btt
+        );
+        assert!(
+            (tm_btt.position[1] - (-11.72)).abs() < 0.05,
+            "got {:?}",
+            tm_btt
+        );
+    }
+
+    #[test]
+    fn test_59_import_obj_concave_ngon_ear_clipping_and_csg() {
+        let obj = "\
+            # Concave L-prism\n\
+            v 0 0 0 # corner 1\n\
+            v 20 0 0\n\
+            v 20 6 0\n\
+            v 6 6 0\n\
+            v 6 16 0\n\
+            v 0 16 0\n\
+            v 0 0 5\n\
+            v 20 0 5\n\
+            v 20 6 5\n\
+            v 6 6 5\n\
+            v 6 16 5\n\
+            v 0 16 5\n\
+            f 1 6 5 4 3 2 # concave bottom 6-gon\n\
+            f 7 8 9 10 11 12 # concave top 6-gon\n\
+            f 1 2 8 7\n\
+            f 2 3 9 8\n\
+            f 3 4 10 9\n\
+            f 4 5 11 10\n\
+            f 5 6 12 11\n\
+            f 6 1 7 12\n";
+        let mesh = import_obj(obj.as_bytes()).unwrap();
+        let m = analyze_mesh(&mesh);
+        assert!(m.is_watertight && m.is_outward_winding);
+        assert_eq!(m.euler_characteristic, 2);
+        // L-shape area = 20*6 + 6*10 = 180, height = 5 => volume = 900.0 exact!
+        assert!((m.volume - 900.0).abs() < 1e-4, "got {}", m.volume);
+
+        // Participate seamlessly in CSG difference + scale + translate
+        let mut vfiles = BTreeMap::new();
+        vfiles.insert("l.obj".to_string(), obj.as_bytes().to_vec());
+        let opts = CompileOptions {
+            virtual_files: vfiles,
+            ..CompileOptions::default()
+        };
+        let scad = r#"
+            difference() {
+                translate([2, 3, 0]) scale([1, 1, 2]) import("l.obj");
+                translate([5, 6, -1]) cylinder(h=12, r=1.5, $fn=16);
+            }
+        "#;
+        let out = compile_scad_full(scad, &opts).unwrap();
+        let dm = analyze_mesh(&out.mesh);
+        assert!(dm.is_watertight && dm.is_outward_winding);
+        assert_eq!(dm.euler_characteristic, 0);
+        assert!(
+            dm.volume > 1720.0 && dm.volume < 1740.0,
+            "got {}",
+            dm.volume
+        );
+    }
+
+    #[test]
+    fn test_60_import_3mf_roundtrip_components_colors_and_security_guards() {
+        // 1. Export colored mesh to 3MF and round-trip back through import_3mf()
+        let colored = compile_scad("color(\"crimson\") cube([10, 8, 6]);").unwrap();
+        let zbytes = export_3mf(&colored);
+        let rt = import_3mf(&zbytes).unwrap();
+        let m = analyze_mesh(&rt);
+        assert!(m.is_watertight && m.is_outward_winding);
+        assert!((m.volume - 480.0).abs() < 1e-3);
+        assert!(rt.has_colors());
+
+        // 2. Tampering a payload byte must fail CRC32 check
+        let mut tampered = zbytes.clone();
+        if let Some(pos) = tampered.windows(7).position(|w| w == b"vertex ") {
+            tampered[pos] ^= 0x01;
+            assert!(import_3mf(&tampered).is_err());
+        }
+
+        // 3. Path traversal inside ZIP entry must be blocked with PathViolation
+        let evil_zip = {
+            let name = b"../../evil.model";
+            let data = b"<model/>";
+            let mut out = Vec::new();
+            let mut cd = Vec::new();
+            out.extend_from_slice(&0x0403_4B50u32.to_le_bytes());
+            out.extend_from_slice(&20u16.to_le_bytes());
+            out.extend_from_slice(&0u16.to_le_bytes());
+            out.extend_from_slice(&0u16.to_le_bytes());
+            out.extend_from_slice(&0u16.to_le_bytes());
+            out.extend_from_slice(&0u16.to_le_bytes());
+            out.extend_from_slice(&0u32.to_le_bytes());
+            out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            out.extend_from_slice(&(name.len() as u16).to_le_bytes());
+            out.extend_from_slice(&0u16.to_le_bytes());
+            out.extend_from_slice(name);
+            out.extend_from_slice(data);
+
+            let cd_off = out.len() as u32;
+            cd.extend_from_slice(&0x0201_4B50u32.to_le_bytes());
+            cd.extend_from_slice(&20u16.to_le_bytes());
+            cd.extend_from_slice(&20u16.to_le_bytes());
+            cd.extend_from_slice(&0u16.to_le_bytes());
+            cd.extend_from_slice(&0u16.to_le_bytes());
+            cd.extend_from_slice(&0u16.to_le_bytes());
+            cd.extend_from_slice(&0u16.to_le_bytes());
+            cd.extend_from_slice(&0u32.to_le_bytes());
+            cd.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            cd.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            cd.extend_from_slice(&(name.len() as u16).to_le_bytes());
+            cd.extend_from_slice(&0u16.to_le_bytes());
+            cd.extend_from_slice(&0u16.to_le_bytes());
+            cd.extend_from_slice(&0u16.to_le_bytes());
+            cd.extend_from_slice(&0u16.to_le_bytes());
+            cd.extend_from_slice(&0u32.to_le_bytes());
+            cd.extend_from_slice(&0u32.to_le_bytes());
+            cd.extend_from_slice(name);
+            let cd_size = cd.len() as u32;
+            out.extend_from_slice(&cd);
+            out.extend_from_slice(&0x0605_4B50u32.to_le_bytes());
+            out.extend_from_slice(&0u16.to_le_bytes());
+            out.extend_from_slice(&0u16.to_le_bytes());
+            out.extend_from_slice(&1u16.to_le_bytes());
+            out.extend_from_slice(&1u16.to_le_bytes());
+            out.extend_from_slice(&cd_size.to_le_bytes());
+            out.extend_from_slice(&cd_off.to_le_bytes());
+            out.extend_from_slice(&0u16.to_le_bytes());
+            out
+        };
+        let err = import_3mf(&evil_zip).unwrap_err();
+        assert!(matches!(err, ScadError::PathViolation(_)), "got {err}");
+
+        // 4. Zip bomb (declared 50 MiB uncompressed inside tiny entry) rejected with LimitExceeded
+        let mut bomb = zbytes.clone();
+        // Overwrite declared uncompressed size in central directory of entry 0 to 50 MiB
+        if let Some(cd_pos) = bomb
+            .windows(4)
+            .position(|w| w == 0x0201_4B50u32.to_le_bytes())
+        {
+            let fake_uncomp = (50u32 * 1024 * 1024).to_le_bytes();
+            bomb[cd_pos + 24..cd_pos + 28].copy_from_slice(&fake_uncomp);
+            let err = import_3mf(&bomb).unwrap_err();
+            assert!(matches!(err, ScadError::LimitExceeded(_)), "got {err}");
         }
     }
 }

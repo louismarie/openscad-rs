@@ -1,0 +1,13 @@
+{
+  "scad": "projection(cut = true)\n    rotate([45, 0, 0])\n        difference() {\n            cylinder(h = 26, r = 6, center = true, $fn = 24);\n            cylinder(h = 28, r = 3, center = true, $fn = 24);\n        }\n",
+  "mode": "2d",
+  "expected_bbox_2d": [
+    -6.0,
+    -8.485,
+    6.0,
+    8.485
+  ],
+  "bbox_tol": 0.05,
+  "expected_area_2d": 118.592,
+  "volume_tol": 1.779
+}

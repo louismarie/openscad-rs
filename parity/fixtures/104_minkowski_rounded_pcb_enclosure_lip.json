@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 16;\ndifference() {\n    union() {\n        difference() {\n            minkowski() {\n                cube([44, 30, 12]);\n                cylinder(r = 3, h = 1);\n            }\n            translate([2.5, 2.5, 2.5])\n                minkowski() {\n                    cube([39, 25, 11]);\n                    cylinder(r = 1.5, h = 1);\n                }\n            // Recessed lid lip around top rim\n            translate([1.2, 1.2, 11.0])\n                minkowski() {\n                    cube([41.6, 27.6, 3]);\n                    cylinder(r = 2.0, h = 1);\n                }\n        }\n        // 4 PCB corner standoffs\n        for (sx = [5, 39], sy = [5, 25])\n            translate([sx, sy, 2.0])\n                cylinder(h = 4.5, r = 2.4);\n    }\n    // Standoff screw pilot bores\n    for (sx = [5, 39], sy = [5, 25])\n        translate([sx, sy, 3.5])\n            cylinder(h = 4, r = 1.1);\n}\n",
+  "expected_watertight": true,
+  "expected_min": [
+    -3.0,
+    -3.0,
+    0.0
+  ],
+  "expected_max": [
+    47.0,
+    33.0,
+    13.0
+  ],
+  "expected_volume": 10675.422,
+  "volume_tol": 160.131,
+  "bbox_tol": 0.05,
+  "expected_euler": 2
+}

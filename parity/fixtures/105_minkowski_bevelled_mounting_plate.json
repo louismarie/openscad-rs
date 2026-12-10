@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 16;\ndifference() {\n    minkowski() {\n        cube([36, 24, 3], center = true);\n        cylinder(r1 = 2.5, r2 = 0.8, h = 2.0);\n    }\n    cylinder(h = 10, r = 5, center = true);\n    for (sx = [-14, 14], sy = [-8, 8])\n        translate([sx, sy, 0])\n            cylinder(h = 10, r = 1.8, center = true);\n}\n",
+  "expected_watertight": true,
+  "expected_min": [
+    -20.5,
+    -14.5,
+    -1.5
+  ],
+  "expected_max": [
+    20.5,
+    14.5,
+    3.5
+  ],
+  "expected_volume": 5110.48,
+  "volume_tol": 76.657,
+  "bbox_tol": 0.05,
+  "expected_euler": -8
+}

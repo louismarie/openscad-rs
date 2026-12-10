@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 20;\nlinear_extrude(height = 4)\n    difference() {\n        offset(delta = 5, chamfer = true)\n            square([110, 110], center = true);\n        // Center cable pass-through\n        circle(r = 16);\n        // 4x VESA 75x75 M4 holes\n        for (sx = [-37.5, 37.5], sy = [-37.5, 37.5])\n            translate([sx, sy]) circle(r = 2.3);\n        // 4x VESA 100x100 M4 holes\n        for (sx = [-50, 50], sy = [-50, 50])\n            translate([sx, sy]) circle(r = 2.3);\n        // 4x weight-reduction rounded slots\n        for (a = [0 : 90 : 270])\n            rotate([0, 0, a])\n                translate([34, 0])\n                    hull() {\n                        translate([0, -10]) circle(r = 4, $fn = 12);\n                        translate([0, 10]) circle(r = 4, $fn = 12);\n                    }\n    }\n",
+  "expected_watertight": true,
+  "expected_min": [
+    -60.0,
+    -60.0,
+    0.0
+  ],
+  "expected_max": [
+    60.0,
+    60.0,
+    4.0
+  ],
+  "expected_volume": 50515.933,
+  "volume_tol": 757.739,
+  "bbox_tol": 0.05,
+  "expected_euler": -24
+}

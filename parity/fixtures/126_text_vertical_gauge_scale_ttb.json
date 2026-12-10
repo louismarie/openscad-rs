@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 16;\nunion() {\n    translate([-10, -24, 0]) cube([24, 48, 2]);\n    // Graduated tick bars along right edge\n    for (i = [-2 : 2])\n        translate([6, i * 8 - 0.6, 1.6])\n            cube([6, 1.2, 1.6]);\n    // Vertical ttb text centered vertically\n    translate([-2, 0, 1.6])\n        linear_extrude(height = 1.8)\n            text(\"MM\", size = 6, font = \"DejaVu Sans\", direction = \"ttb\", halign = \"center\", valign = \"center\", spacing = 1.15);\n}\n",
+  "expected_watertight": true,
+  "expected_min": [
+    -10.0,
+    -24.0,
+    0.0
+  ],
+  "expected_max": [
+    14.0,
+    24.0,
+    3.4
+  ],
+  "expected_volume": 2392.532,
+  "volume_tol": 35.888,
+  "bbox_tol": 0.05,
+  "expected_euler": 2
+}

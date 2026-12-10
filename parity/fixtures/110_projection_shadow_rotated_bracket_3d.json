@@ -1,0 +1,18 @@
+{
+  "scad": "linear_extrude(height = 2)\n    projection(cut = false)\n        rotate([35, 20, 0])\n            difference() {\n                cylinder(h = 16, r = 6, center = true, $fn = 24);\n                cylinder(h = 18, r = 3, center = true, $fn = 24);\n            }\n",
+  "expected_watertight": true,
+  "expected_min": [
+    -7.992,
+    -9.5035,
+    0.0
+  ],
+  "expected_max": [
+    7.992,
+    9.5035,
+    2.0
+  ],
+  "expected_volume": 417.041,
+  "volume_tol": 6.256,
+  "bbox_tol": 0.05,
+  "expected_euler": 2
+}

@@ -9,6 +9,9 @@ struct HullFace {
     normal: Vec3,
     d: f64,
     alive: bool,
+    outside: Vec<usize>,
+    furthest_pt: Option<usize>,
+    furthest_dist: f64,
 }
 
 impl HullFace {
@@ -28,12 +31,26 @@ impl HullFace {
             normal: n,
             d,
             alive: true,
+            outside: Vec::new(),
+            furthest_pt: None,
+            furthest_dist: 0.0,
         })
     }
 
     #[inline]
     fn signed_dist(&self, p: Vec3) -> f64 {
         self.normal.dot(p) - self.d
+    }
+
+    #[inline]
+    fn push_outside(&mut self, pt_idx: usize, dist: f64) {
+        self.outside.push(pt_idx);
+        if dist > self.furthest_dist
+            || (dist == self.furthest_dist && self.furthest_pt.is_none_or(|cur| pt_idx < cur))
+        {
+            self.furthest_dist = dist;
+            self.furthest_pt = Some(pt_idx);
+        }
     }
 }
 
@@ -83,48 +100,56 @@ pub fn convex_hull_3d(meshes: &[TriangleMesh]) -> TriangleMesh {
         }
     }
 
-    let mut pending: Vec<usize> = (0..pts.len())
-        .filter(|&i| !used.get(i).copied().unwrap_or(true))
-        .collect();
-
     const VIS_EPS: f64 = 1e-8;
     const ADD_EPS: f64 = 1e-7;
     const COPLANAR_EPS: f64 = 1e-8;
 
+    // Assign each remaining point to its furthest strictly-visible initial tetrahedron face.
+    for (pi, &p) in pts.iter().enumerate() {
+        if used.get(pi).copied().unwrap_or(true) {
+            continue;
+        }
+        let mut best_fi: Option<usize> = None;
+        let mut best_d = ADD_EPS;
+        for (fi, f) in faces.iter().enumerate() {
+            let d = f.signed_dist(p);
+            if d > best_d {
+                best_d = d;
+                best_fi = Some(fi);
+            }
+        }
+        if let Some(fi) = best_fi {
+            if let Some(f) = faces.get_mut(fi) {
+                f.push_outside(pi, best_d);
+            }
+        }
+    }
+
     let max_iters = pts.len().saturating_mul(2).max(16);
     for _ in 0..max_iters {
-        // Find furthest outside point and prune points strictly inside.
+        // Pick the furthest outside point across all alive faces in O(F).
         let mut best_pt: Option<usize> = None;
         let mut best_dist = ADD_EPS;
-        let mut next_pending: Vec<usize> = Vec::with_capacity(pending.len());
+        let mut owner_fi: Option<usize> = None;
 
-        for &pi in &pending {
-            let Some(&p) = pts.get(pi) else {
+        for (fi, f) in faces.iter().enumerate() {
+            if !f.alive {
                 continue;
-            };
-            let mut max_d = f64::NEG_INFINITY;
-            for f in &faces {
-                if f.alive {
-                    let d = f.signed_dist(p);
-                    if d > max_d {
-                        max_d = d;
-                    }
-                }
             }
-            if max_d > ADD_EPS {
-                next_pending.push(pi);
-                if max_d > best_dist {
-                    best_dist = max_d;
+            if let Some(pi) = f.furthest_pt {
+                if f.furthest_dist > best_dist
+                    || (f.furthest_dist == best_dist && best_pt.is_none_or(|cur| pi < cur))
+                {
+                    best_dist = f.furthest_dist;
                     best_pt = Some(pi);
+                    owner_fi = Some(fi);
                 }
             }
         }
-        pending = next_pending;
 
         let Some(p_idx) = best_pt else {
             break;
         };
-        pending.retain(|&idx| idx != p_idx);
         let Some(&p) = pts.get(p_idx) else {
             break;
         };
@@ -152,6 +177,22 @@ pub fn convex_hull_3d(meshes: &[TriangleMesh]) -> TriangleMesh {
             }
         }
         if !any_visible {
+            if let Some(ofi) = owner_fi {
+                if let Some(f) = faces.get_mut(ofi) {
+                    f.outside.retain(|&idx| idx != p_idx);
+                    f.furthest_pt = None;
+                    f.furthest_dist = 0.0;
+                    for &pi in &f.outside {
+                        if let Some(&q) = pts.get(pi) {
+                            let d = f.signed_dist(q);
+                            if d > f.furthest_dist {
+                                f.furthest_dist = d;
+                                f.furthest_pt = Some(pi);
+                            }
+                        }
+                    }
+                }
+            }
             continue;
         }
 
@@ -260,6 +301,22 @@ pub fn convex_hull_3d(meshes: &[TriangleMesh]) -> TriangleMesh {
         }
 
         if horizon.len() < 3 {
+            if let Some(ofi) = owner_fi {
+                if let Some(f) = faces.get_mut(ofi) {
+                    f.outside.retain(|&idx| idx != p_idx);
+                    f.furthest_pt = None;
+                    f.furthest_dist = 0.0;
+                    for &pi in &f.outside {
+                        if let Some(&q) = pts.get(pi) {
+                            let d = f.signed_dist(q);
+                            if d > f.furthest_dist {
+                                f.furthest_dist = d;
+                                f.furthest_pt = Some(pi);
+                            }
+                        }
+                    }
+                }
+            }
             continue;
         }
 
@@ -275,16 +332,58 @@ pub fn convex_hull_3d(meshes: &[TriangleMesh]) -> TriangleMesh {
             }
         }
         if !all_valid {
+            if let Some(ofi) = owner_fi {
+                if let Some(f) = faces.get_mut(ofi) {
+                    f.outside.retain(|&idx| idx != p_idx);
+                    f.furthest_pt = None;
+                    f.furthest_dist = 0.0;
+                    for &pi in &f.outside {
+                        if let Some(&q) = pts.get(pi) {
+                            let d = f.signed_dist(q);
+                            if d > f.furthest_dist {
+                                f.furthest_dist = d;
+                                f.furthest_pt = Some(pi);
+                            }
+                        }
+                    }
+                }
+            }
             continue;
         }
 
+        // Reclaim outside points from killed faces and reassign only to newly created faces.
+        let mut orphans: Vec<usize> = Vec::new();
         for (fi, &is_vis) in visible.iter().enumerate() {
             if is_vis {
                 if let Some(f) = faces.get_mut(fi) {
                     f.alive = false;
+                    orphans.append(&mut f.outside);
                 }
             }
         }
+        for pi in orphans {
+            if pi == p_idx {
+                continue;
+            }
+            let Some(&q) = pts.get(pi) else {
+                continue;
+            };
+            let mut best_nfi: Option<usize> = None;
+            let mut best_d = ADD_EPS;
+            for (nfi, nf) in new_faces.iter().enumerate() {
+                let d = nf.signed_dist(q);
+                if d > best_d {
+                    best_d = d;
+                    best_nfi = Some(nfi);
+                }
+            }
+            if let Some(nfi) = best_nfi {
+                if let Some(nf) = new_faces.get_mut(nfi) {
+                    nf.push_outside(pi, best_d);
+                }
+            }
+        }
+
         faces.retain(|f| f.alive);
         faces.extend(new_faces);
     }

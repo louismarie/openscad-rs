@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 24;\ndifference() {\n    union() {\n        // Base mounting flange\n        translate([-28, -10, 0]) cube([56, 20, 6]);\n        // Arched bearing saddle pedestal\n        translate([-15, -10, 5]) cube([30, 20, 15]);\n        translate([0, 0, 20])\n            rotate([90, 0, 0])\n                cylinder(h = 20, r = 15, center = true);\n    }\n    // Main bearing bore\n    translate([0, 0, 20])\n        rotate([90, 0, 0])\n            cylinder(h = 24, r = 9, center = true);\n    // Bearing shoulder counterbore on front face\n    translate([0, 7, 20])\n        rotate([90, 0, 0])\n            cylinder(h = 8, r = 11.5, center = true);\n    // Top oil lubrication port\n    translate([0, 0, 26])\n        cylinder(h = 12, r = 1.8, $fn = 16);\n    // 2x slotted flange mounting holes\n    for (sx = [-21, 21])\n        translate([sx, 0, -1])\n            linear_extrude(height = 8)\n                hull() {\n                    translate([-2, 0]) circle(r = 2.6, $fn = 16);\n                    translate([2, 0]) circle(r = 2.6, $fn = 16);\n                }\n}\n",
+  "expected_watertight": true,
+  "expected_min": [
+    -28.0,
+    -10.0,
+    0.0
+  ],
+  "expected_max": [
+    28.0,
+    10.0,
+    35.0
+  ],
+  "expected_volume": 15404.995,
+  "volume_tol": 231.075,
+  "bbox_tol": 0.05,
+  "expected_euler": -6
+}

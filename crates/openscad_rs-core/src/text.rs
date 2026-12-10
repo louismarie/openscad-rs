@@ -111,12 +111,7 @@ fn build_text_layout(params: &TextParams<'_>) -> ScadResult<(Geometry2D, TextMet
 
     let font_ascent = f64::from(face.ascender()) * adv_scale;
     let font_descent = f64::from(face.descender()) * adv_scale;
-    let line_height = {
-        let asc = f64::from(face.ascender());
-        let desc = f64::from(face.descender());
-        let h = (asc - desc).max(upm);
-        h * adv_scale
-    };
+    let default_vert_adv = upm * adv_scale;
 
     let mut all_polygons: Vec<Polygon2D> = Vec::new();
     let mut pen_x = 0.0f64;
@@ -125,9 +120,9 @@ fn build_text_layout(params: &TextParams<'_>) -> ScadResult<(Geometry2D, TextMet
 
     for ch in chars {
         let Some(gid) = face.glyph_index(ch) else {
-            // Unknown character: advance by half an em if whitespace/missing
+            // Unknown character: advance by half an em (horizontal) or 1 em (vertical)
             if is_vertical {
-                pen_y -= line_height * spacing;
+                pen_y -= default_vert_adv * spacing;
             } else {
                 pen_x += params.size * 0.5 * spacing;
             }
@@ -143,10 +138,22 @@ fn build_text_layout(params: &TextParams<'_>) -> ScadResult<(Geometry2D, TextMet
         }
 
         let hor_adv = f64::from(face.glyph_hor_advance(gid).unwrap_or(0)) * adv_scale;
+        let ver_adv = face
+            .glyph_ver_advance(gid)
+            .filter(|&v| v > 0)
+            .map_or(default_vert_adv, |v| f64::from(v) * adv_scale);
 
         let (ox, oy) = if is_vertical {
+            // Match FreeType/HarfBuzz vertical glyph origin synthesis used by OpenSCAD:
+            // x origin is centered at half horizontal advance; y origin centers the glyph
+            // bbox vertically inside the em square (`(upm + y_max + y_min) / 2`).
             let x_off = -hor_adv * 0.5;
-            let y_off = pen_y - f64::from(face.ascender()) * adv_scale;
+            let v_origin_y = if let Some(bb) = face.glyph_bounding_box(gid) {
+                0.5 * (upm + f64::from(bb.y_max) + f64::from(bb.y_min))
+            } else {
+                f64::from(face.ascender())
+            };
+            let y_off = pen_y - v_origin_y * adv_scale;
             (x_off, y_off)
         } else {
             (pen_x, pen_y)
@@ -160,7 +167,7 @@ fn build_text_layout(params: &TextParams<'_>) -> ScadResult<(Geometry2D, TextMet
         }
 
         if is_vertical {
-            pen_y -= line_height * spacing;
+            pen_y -= ver_adv * spacing;
         } else {
             pen_x += hor_adv * spacing;
         }
@@ -182,17 +189,18 @@ fn build_text_layout(params: &TextParams<'_>) -> ScadResult<(Geometry2D, TextMet
 
     if let Some((min_x, min_y, max_x, max_y)) = geom.bbox() {
         let total_advance_x = pen_x;
+        let total_advance_y = (-pen_y).max(0.0);
         let dx = match params.halign.to_ascii_lowercase().as_str() {
             "center" => {
                 if is_vertical {
-                    -(min_x + max_x) * 0.5
+                    -(max_x - min_x) * 0.5 * OPENSCAD_ADVANCE_RATIO
                 } else {
                     -total_advance_x * 0.5
                 }
             }
             "right" => {
                 if is_vertical {
-                    -max_x
+                    -(max_x - min_x) * OPENSCAD_ADVANCE_RATIO
                 } else {
                     -total_advance_x
                 }
@@ -200,11 +208,19 @@ fn build_text_layout(params: &TextParams<'_>) -> ScadResult<(Geometry2D, TextMet
             _ => 0.0, // "left"
         };
 
-        let dy = match params.valign.to_ascii_lowercase().as_str() {
-            "bottom" => -min_y * OPENSCAD_ADVANCE_RATIO,
-            "center" => -(min_y + max_y) * 0.5 * OPENSCAD_ADVANCE_RATIO,
-            "top" => -max_y * OPENSCAD_ADVANCE_RATIO,
-            _ => 0.0, // "baseline"
+        let dy = if is_vertical {
+            match params.valign.to_ascii_lowercase().as_str() {
+                "top" => total_advance_y,
+                "center" => total_advance_y * 0.5,
+                _ => 0.0, // "bottom" | "baseline"
+            }
+        } else {
+            match params.valign.to_ascii_lowercase().as_str() {
+                "bottom" => -min_y * OPENSCAD_ADVANCE_RATIO,
+                "center" => -(min_y + max_y) * 0.5 * OPENSCAD_ADVANCE_RATIO,
+                "top" => -max_y * OPENSCAD_ADVANCE_RATIO,
+                _ => 0.0, // "baseline"
+            }
         };
 
         if dx.abs() > 1e-12 || dy.abs() > 1e-12 {

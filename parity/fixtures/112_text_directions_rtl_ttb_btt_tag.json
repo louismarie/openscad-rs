@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 16;\nunion() {\n    translate([-18, -28, 0]) cube([52, 42, 1.6]);\n    translate([4, 2, 1.2])\n        linear_extrude(height = 1.9)\n            text(\"LH\", size = 7, font = \"DejaVu Sans\", direction = \"rtl\");\n    translate([-8, 10, 1.2])\n        linear_extrude(height = 1.9)\n            text(\"TI\", size = 6, font = \"DejaVu Sans\", direction = \"ttb\", spacing = 1.2);\n    translate([24, -10, 1.2])\n        linear_extrude(height = 1.9)\n            text(\"HI\", size = 6, font = \"DejaVu Sans\", direction = \"btt\", halign = \"center\", valign = \"center\");\n}\n",
+  "expected_watertight": true,
+  "expected_min": [
+    -18.0,
+    -28.0,
+    0.0
+  ],
+  "expected_max": [
+    34.0,
+    14.0,
+    3.1
+  ],
+  "expected_volume": 3578.441,
+  "volume_tol": 53.677,
+  "bbox_tol": 0.05,
+  "expected_euler": 2
+}

@@ -1,0 +1,18 @@
+{
+  "scad": "minkowski() {\n    linear_extrude(height = 5)\n        polygon([[0, 0], [24, 0], [24, 7], [7, 7], [7, 20], [0, 20]]);\n    cylinder(r = 2, h = 1, $fn = 16);\n}\n",
+  "expected_watertight": true,
+  "expected_min": [
+    -2.0,
+    -2.0,
+    0.0
+  ],
+  "expected_max": [
+    26.0,
+    22.0,
+    6.0
+  ],
+  "expected_volume": 2677.844,
+  "volume_tol": 40.168,
+  "bbox_tol": 0.05,
+  "expected_euler": 2
+}

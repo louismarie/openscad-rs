@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 16;\ndifference() {\n    union() {\n        // Dovetail rail profile extruded along Y\n        rotate([90, 0, 0])\n            linear_extrude(height = 46, center = true)\n                polygon([\n                    [-12, 0], [12, 0], [12, 3], [8, 3],\n                    [10.5, 9], [-10.5, 9], [-8, 3], [-12, 3]\n                ]);\n        // End stop bumper block overlapping rail cleanly\n        translate([-12, -23, 0]) cube([24, 4.5, 11]);\n    }\n    // Center lightening & leadscrew clearance channel\n    translate([-3.5, -24, -1]) cube([7, 48, 4.5]);\n    // 6x mounting counterbores along flanges\n    for (sy = [-16, 0, 16], sx = [-10, 10])\n        translate([sx, sy, -1])\n            cylinder(h = 5, r = 1.3);\n}\n",
+  "expected_watertight": true,
+  "expected_min": [
+    -12.0,
+    -23.0,
+    -0.0
+  ],
+  "expected_max": [
+    12.0,
+    23.0,
+    11.0
+  ],
+  "expected_volume": 7562.37,
+  "volume_tol": 113.436,
+  "bbox_tol": 0.05,
+  "expected_euler": -10
+}
