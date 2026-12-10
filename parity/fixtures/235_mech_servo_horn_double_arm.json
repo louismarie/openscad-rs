@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 24;\ndifference() {\n    union() {\n        // Tapered double arm via 2D hull\n        linear_extrude(height = 3.2)\n            hull() {\n                translate([-22, 0]) circle(r = 3.5);\n                circle(r = 6.5);\n                translate([22, 0]) circle(r = 3.5);\n            }\n        // Center drive hub boss\n        cylinder(r = 5.5, h = 7.5);\n    }\n    // Center spline bore + countersink\n    translate([0, 0, -1]) cylinder(r = 2.6, h = 10);\n    translate([0, 0, 4.5]) cylinder(r = 3.8, h = 4);\n    // 6 linkage pin holes along both arms\n    for (sx = [-20, -15, -10, 10, 15, 20])\n        translate([sx, 0, -1]) cylinder(r = 1.1, h = 6, $fn = 14);\n}\n",
+  "expected_min": [
+    -25.5,
+    -6.5,
+    0.0
+  ],
+  "expected_max": [
+    25.5,
+    6.5,
+    7.5
+  ],
+  "expected_volume": 1635.872,
+  "volume_tol": 24.538,
+  "bbox_tol": 0.05,
+  "expected_watertight": true,
+  "expected_euler": -12
+}

@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 28;\ndifference() {\n    union() {\n        // Mounting feet\n        translate([-30, -9, 0]) cube([60, 18, 5]);\n        // Semi-cylindrical saddle arch\n        translate([0, 0, 5])\n            rotate([90, 0, 0])\n                cylinder(r = 18, h = 18, center = true);\n        // Dorsal reinforcing rib\n        translate([0, 0, 5])\n            rotate([90, 0, 0])\n                cylinder(r = 20.5, h = 4, center = true);\n    }\n    // 28mm pipe bore\n    translate([0, 0, 5])\n        rotate([90, 0, 0])\n            cylinder(r = 14, h = 24, center = true);\n    // Trim everything below Z=0\n    translate([-35, -15, -25]) cube([70, 30, 25]);\n    // Twin M5 mounting holes on feet\n    for (sx = [-24, 24])\n        translate([sx, 0, -1]) cylinder(r = 2.6, h = 8);\n}\n",
+  "expected_min": [
+    -30.0,
+    -9.0,
+    0.0
+  ],
+  "expected_max": [
+    30.0,
+    9.0,
+    25.5
+  ],
+  "expected_volume": 6923.789,
+  "volume_tol": 103.857,
+  "bbox_tol": 0.05,
+  "expected_watertight": true,
+  "expected_euler": -2
+}

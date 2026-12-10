@@ -1,0 +1,24 @@
+{
+  "scad": "$fn = 16;\nfor (i = [0 : 4])\n    translate([0, 0, i * 18])\n        difference() {\n            cube([44, 34, 10]);\n            translate([3, 3, 2.5]) cube([38, 28, 10]);\n        }\n",
+  "expected_min": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "expected_max": [
+    44.0,
+    34.0,
+    82.0
+  ],
+  "expected_volume": 34900.0,
+  "volume_tol": 523.5,
+  "bbox_tol": 0.05,
+  "expected_watertight": true,
+  "expected_euler": 10,
+  "verify_plate": true,
+  "plate_bed": "80x80",
+  "plate_spacing": 4.0,
+  "expected_plate_all_fit": false,
+  "expected_plate_parts": 2,
+  "expected_plate_overflows": 3
+}

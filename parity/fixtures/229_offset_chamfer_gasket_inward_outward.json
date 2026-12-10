@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 24;\nmodule base_flange() {\n    difference() {\n        union() {\n            square([44, 18], center = true);\n            square([22, 26], center = true);\n        }\n        square([12, 12], center = true);\n    }\n}\nlinear_extrude(height = 2.5)\n    difference() {\n        offset(delta = 2.0, chamfer = true) base_flange();\n        offset(delta = -1.5, chamfer = true) square([14, 14], center = true);\n        for (sx = [-17, 17])\n            translate([sx, 0]) circle(r = 2.6);\n    }\n",
+  "expected_min": [
+    -24.0,
+    -15.0,
+    0.0
+  ],
+  "expected_max": [
+    24.0,
+    15.0,
+    2.5
+  ],
+  "expected_volume": 2738.797,
+  "volume_tol": 41.082,
+  "bbox_tol": 0.05,
+  "expected_watertight": true,
+  "expected_euler": -4
+}

@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 24;\ndifference() {\n    union() {\n        cylinder(r = 22, h = 8, $fn = 36);\n        // Rear mounting collar boss\n        translate([0, 0, 7.8]) cylinder(r = 8, h = 6);\n        // Tactile index pointer rib overlapping collar cleanly\n        translate([7.0, -1.2, 7.8]) cube([12.0, 2.4, 2.0]);\n    }\n    // 12 peripheral finger grip flutes\n    for (i = [0 : 11])\n        rotate([0, 0, i * 30])\n            translate([22.5, 0, -1]) cylinder(r = 2.6, h = 10, $fn = 16);\n    // 6mm D-shaft bore\n    translate([0, 0, -1])\n        linear_extrude(height = 17)\n            difference() {\n                circle(r = 3.1);\n                translate([2.3, -4]) square([3, 8]);\n            }\n}\n",
+  "expected_min": [
+    -21.785,
+    -21.785,
+    0.0
+  ],
+  "expected_max": [
+    21.785,
+    21.785,
+    13.8
+  ],
+  "expected_volume": 12224.839,
+  "volume_tol": 183.373,
+  "bbox_tol": 0.05,
+  "expected_watertight": true,
+  "expected_euler": 0
+}

@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 32;\ndifference() {\n    union() {\n        linear_extrude(height = 18)\n            offset(r = 4, $fn = 16) square([42, 42], center = true);\n        // Tangential tubing entry block\n        translate([-18, -28, 0]) cube([36, 12, 18]);\n    }\n    // Rotor raceway cavity\n    translate([0, 0, 3]) cylinder(r = 17, h = 18);\n    // Center stepper shaft bore\n    translate([0, 0, -1]) cylinder(r = 6, h = 6);\n    // Twin tubing exit slots\n    for (sx = [-13, 13])\n        translate([sx, -24, 9]) cube([5, 18, 12], center = true);\n    // 4 NEMA17 corner bolt holes (31mm pitch)\n    for (sx = [-15.5, 15.5], sy = [-15.5, 15.5])\n        translate([sx, sy, -1]) cylinder(r = 1.7, h = 22, $fn = 16);\n}\n",
+  "expected_min": [
+    -25.0,
+    -28.0,
+    -0.0
+  ],
+  "expected_max": [
+    25.0,
+    25.0,
+    18.0
+  ],
+  "expected_volume": 30680.981,
+  "volume_tol": 460.215,
+  "bbox_tol": 0.05,
+  "expected_watertight": true,
+  "expected_euler": -12
+}

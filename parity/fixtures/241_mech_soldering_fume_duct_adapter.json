@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 28;\ndifference() {\n    union() {\n        // Fan mounting flange\n        translate([0, 0, 2]) cube([60, 60, 4], center = true);\n        // Lofted outer transition via hull\n        hull() {\n            translate([0, 0, 3.8]) cube([54, 54, 1], center = true);\n            translate([0, 0, 30]) cylinder(r = 18, h = 1);\n        }\n        // Round hose spigot collar\n        translate([0, 0, 30]) cylinder(r = 18, h = 12);\n    }\n    // Hollow lofted inner airflow passage\n    hull() {\n        translate([0, 0, -1]) cube([48, 48, 2], center = true);\n        translate([0, 0, 30]) cylinder(r = 15, h = 1);\n    }\n    translate([0, 0, 29]) cylinder(r = 15, h = 16);\n    // 4 fan corner mounting holes (50mm pitch)\n    for (sx = [-25, 25], sy = [-25, 25])\n        translate([sx, sy, -1]) cylinder(r = 2.2, h = 8, $fn = 16);\n}\n",
+  "expected_min": [
+    -30.0,
+    -30.0,
+    0.0
+  ],
+  "expected_max": [
+    30.0,
+    30.0,
+    42.0
+  ],
+  "expected_volume": 24592.156,
+  "volume_tol": 368.882,
+  "bbox_tol": 0.05,
+  "expected_watertight": true,
+  "expected_euler": -8
+}

@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 24;\ndifference() {\n    union() {\n        // Weighted stepped base\n        linear_extrude(height = 8)\n            offset(r = 3, $fn = 16) square([54, 34], center = true);\n        // Twin cradle uprights\n        for (sx = [-14, 14])\n            translate([sx, 0, 7.5]) cube([8, 22, 28], center = false);\n    }\n    // Twin V-notch cradles for micrometer frame\n    for (sx = [-10, 18])\n        translate([sx, 11, 35])\n            rotate([0, 90, 0])\n                rotate([0, 0, 45])\n                    cube([12, 12, 14], center = true);\n    // Thumb-clearance semicircular recess on base front\n    translate([0, -18, -1]) cylinder(r = 8, h = 12);\n    // 4 rubber-foot recesses underneath\n    for (sx = [-21, 21], sy = [-11, 11])\n        translate([sx, sy, -0.5]) cylinder(r = 3.5, h = 2.0);\n}\n",
+  "expected_min": [
+    -30.0,
+    -20.0,
+    0.0
+  ],
+  "expected_max": [
+    30.0,
+    22.0,
+    35.5
+  ],
+  "expected_volume": 26269.504,
+  "volume_tol": 394.043,
+  "bbox_tol": 0.05,
+  "expected_watertight": true,
+  "expected_euler": 2
+}

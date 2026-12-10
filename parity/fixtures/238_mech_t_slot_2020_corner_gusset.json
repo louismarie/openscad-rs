@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 20;\ndifference() {\n    union() {\n        // Triangular corner body\n        linear_extrude(height = 18)\n            polygon([[0, 0], [32, 0], [32, 5], [5, 32], [0, 32]]);\n        // Outer gusset side flanges\n        for (sz = [0, 15])\n            translate([0, 0, sz])\n                linear_extrude(height = 3)\n                    polygon([[0, 0], [32, 0], [0, 32]]);\n        // 5mm T-slot alignment keys\n        translate([12, -2, 6.5]) cube([10, 2.5, 5]);\n        translate([-2, 12, 6.5]) cube([2.5, 10, 5]);\n    }\n    // Twin M5 bolt bores through both legs\n    translate([17, -4, 9]) rotate([-90, 0, 0]) cylinder(r = 2.7, h = 16);\n    translate([-4, 17, 9]) rotate([0, 90, 0]) cylinder(r = 2.7, h = 16);\n    // Internal weight-reduction pocket\n    translate([0, 0, 3])\n        linear_extrude(height = 12)\n            polygon([[7, 7], [22, 7], [7, 22]]);\n}\n",
+  "expected_min": [
+    -2.0,
+    -2.0,
+    0.0
+  ],
+  "expected_max": [
+    32.0,
+    32.0,
+    18.0
+  ],
+  "expected_volume": 10291.766,
+  "volume_tol": 154.376,
+  "bbox_tol": 0.05,
+  "expected_watertight": true,
+  "expected_euler": 0
+}

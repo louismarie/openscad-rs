@@ -1,0 +1,25 @@
+{
+  "scad": "$fn = 20;\nmodule cable_comb(slots) {\n    w = slots * 8 + 6;\n    difference() {\n        cube([w, 14, 10]);\n        for (i = [0 : slots - 1]) {\n            translate([7 + i * 8, 8, -1]) cylinder(r = 2.6, h = 12);\n            translate([7 + i * 8 - 1.4, 8, -1]) cube([2.8, 8, 12]);\n        }\n    }\n}\n// 6-slot comb on bed\ncable_comb(6);\n// 4-slot comb floating at Z=18\ntranslate([0, 0, 18]) cable_comb(4);\n// Two retention lock clips floating at Z=34 and Z=46\ntranslate([0, 0, 34])\ndifference() {\n    cube([54, 10, 4]);\n    for (sx = [5, 49]) translate([sx, 5, -1]) cylinder(r = 1.8, h = 6);\n}\ntranslate([0, 0, 46])\ndifference() {\n    cube([38, 10, 4]);\n    for (sx = [5, 33]) translate([sx, 5, -1]) cylinder(r = 1.8, h = 6);\n}\n",
+  "expected_min": [
+    0.0,
+    0.0,
+    -0.0
+  ],
+  "expected_max": [
+    54.0,
+    14.0,
+    50.0
+  ],
+  "expected_volume": 13315.311,
+  "volume_tol": 199.73,
+  "bbox_tol": 0.05,
+  "expected_watertight": true,
+  "expected_euler": 0,
+  "verify_plate": true,
+  "plate_bed": "220x220",
+  "plate_spacing": 4.0,
+  "expected_plate_all_fit": true,
+  "expected_plate_parts": 4,
+  "expected_plate_overflows": 0,
+  "expected_plate_floating_eliminated": 3
+}

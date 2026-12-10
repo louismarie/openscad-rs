@@ -1,0 +1,25 @@
+{
+  "scad": "$fn = 16;\nmodule divider_rail(len) {\n    difference() {\n        union() {\n            cube([len, 4, 24]);\n            // End dovetail tenons\n            for (ex = [0, len])\n                translate([ex, 2, 0])\n                    linear_extrude(height = 24)\n                        polygon([[-2, -3], [2, -3], [1.2, 3], [-1.2, 3]]);\n        }\n        // Center cross-lap notch\n        translate([len/2 - 2.2, -1, 12]) cube([4.4, 6, 14]);\n    }\n}\nfor (i = [0 : 3])\n    translate([0, 0, i * 32])\n        divider_rail(i < 2 ? 70 : 50);\n",
+  "expected_min": [
+    -2.0,
+    -1.0,
+    0.0
+  ],
+  "expected_max": [
+    72.0,
+    5.0,
+    120.0
+  ],
+  "expected_volume": 24652.8,
+  "volume_tol": 369.792,
+  "bbox_tol": 0.05,
+  "expected_watertight": true,
+  "expected_euler": 8,
+  "verify_plate": true,
+  "plate_bed": "220x220",
+  "plate_spacing": 4.0,
+  "expected_plate_all_fit": true,
+  "expected_plate_parts": 4,
+  "expected_plate_overflows": 0,
+  "expected_plate_floating_eliminated": 3
+}

@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 24;\ndifference() {\n    union() {\n        cube([36, 30, 10], center = true);\n        // Endstop trigger flag on side\n        translate([20, 0, -1]) cube([10, 4, 8], center = true);\n    }\n    // Bottom clearance channel\n    translate([0, 0, -4]) cube([40, 14, 4], center = true);\n    // 4 MGN12H carriage M3 countersunk holes (20x20mm pitch)\n    for (sx = [-10, 10], sy = [-10, 10]) {\n        translate([sx, sy, -6]) cylinder(r = 1.7, h = 14);\n        translate([sx, sy, 2]) cylinder(r = 3.2, h = 5);\n    }\n    // Central alignment dowel bore\n    translate([0, 0, -6]) cylinder(r = 3.0, h = 14);\n}\n",
+  "expected_min": [
+    -18.0,
+    -15.0,
+    -5.0
+  ],
+  "expected_max": [
+    25.0,
+    15.0,
+    5.0
+  ],
+  "expected_volume": 8659.365,
+  "volume_tol": 129.89,
+  "bbox_tol": 0.05,
+  "expected_watertight": true,
+  "expected_euler": -8
+}

@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 16;\ndifference() {\n    union() {\n        linear_extrude(height = 3.0)\n            offset(r = 3, $fn = 16) square([64, 22], center = true);\n        // Raised border lip\n        translate([0, 0, 2.8])\n            linear_extrude(height = 1.4)\n                difference() {\n                    offset(r = 2.5, $fn = 16) square([62, 20], center = true);\n                    offset(r = 1.5, $fn = 16) square([58, 16], center = true);\n                }\n        // Embossed legend using OpenSCAD default font (Liberation Sans)\n        translate([0, 0, 2.8])\n            linear_extrude(height = 1.6)\n                text(\"CNC-01\", size = 8, halign = \"center\", valign = \"center\", spacing = 1.15);\n    }\n    for (sx = [-28, 28], sy = [-7, 7])\n        translate([sx, sy, -1]) cylinder(r = 1.8, h = 6);\n}\n",
+  "expected_min": [
+    -35.0,
+    -14.0,
+    0.0
+  ],
+  "expected_max": [
+    35.0,
+    14.0,
+    4.4
+  ],
+  "expected_volume": 6472.073,
+  "volume_tol": 97.081,
+  "bbox_tol": 0.05,
+  "expected_watertight": true,
+  "expected_euler": -6
+}

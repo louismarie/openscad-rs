@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 20;\nmodule star6() {\n    polygon([\n        for (i = [0 : 11])\n            let(a = i * 30, r = (i % 2 == 0) ? 18 : 11)\n                [r * cos(a), r * sin(a)]\n    ]);\n}\nlinear_extrude(height = 3.0)\n    difference() {\n        offset(r = 1.5, $fn = 16) star6();\n        offset(r = -2.2, $fn = 16) star6();\n    }\n",
+  "expected_min": [
+    -19.5,
+    -17.0738,
+    0.0
+  ],
+  "expected_max": [
+    19.5,
+    17.0738,
+    3.0
+  ],
+  "expected_volume": 1270.706,
+  "volume_tol": 19.061,
+  "bbox_tol": 0.05,
+  "expected_watertight": true,
+  "expected_euler": 0
+}

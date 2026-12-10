@@ -133,7 +133,7 @@ fn build_text_layout(params: &TextParams<'_>) -> ScadResult<(Geometry2D, TextMet
         if !is_vertical {
             if let Some(prev) = prev_glyph {
                 let kern = lookup_kerning(&face, prev, gid);
-                pen_x += f64::from(kern) * adv_scale;
+                pen_x += f64::from(kern) * adv_scale * spacing;
             }
         }
 
@@ -262,6 +262,58 @@ fn compute_curve_steps(size: f64, fn_val: f64, fa: f64, fs: f64) -> usize {
 }
 
 fn lookup_kerning(face: &Face<'_>, left: GlyphId, right: GlyphId) -> i16 {
+    // 1. OpenType GPOS `kern` pair-adjustment lookups (used by HarfBuzz in OpenSCAD for modern TTF/OTF).
+    if let Some(gpos) = face.tables().gpos {
+        let kern_tag = ttf_parser::Tag::from_bytes(b"kern");
+        let mut total_kern: i32 = 0;
+        let mut found_gpos_kern = false;
+        for feature in gpos.features {
+            if feature.tag != kern_tag {
+                continue;
+            }
+            for lookup_idx in feature.lookup_indices {
+                let Some(lookup) = gpos.lookups.get(lookup_idx) else {
+                    continue;
+                };
+                for subtable in lookup
+                    .subtables
+                    .into_iter::<ttf_parser::gpos::PositioningSubtable<'_>>()
+                {
+                    let ttf_parser::gpos::PositioningSubtable::Pair(pair) = subtable else {
+                        continue;
+                    };
+                    let adj = match pair {
+                        ttf_parser::gpos::PairAdjustment::Format1 { coverage, sets } => coverage
+                            .get(left)
+                            .and_then(|ci| sets.get(ci))
+                            .and_then(|set| set.get(right))
+                            .map(|(v1, v2)| i32::from(v1.x_advance) + i32::from(v2.x_advance)),
+                        ttf_parser::gpos::PairAdjustment::Format2 {
+                            coverage,
+                            classes,
+                            matrix,
+                        } => coverage.get(left).and_then(|_| {
+                            let c1 = classes.0.get(left);
+                            let c2 = classes.1.get(right);
+                            matrix
+                                .get((c1, c2))
+                                .map(|(v1, v2)| i32::from(v1.x_advance) + i32::from(v2.x_advance))
+                        }),
+                    };
+                    if let Some(dx) = adj {
+                        found_gpos_kern = true;
+                        total_kern += dx;
+                        break;
+                    }
+                }
+            }
+            if found_gpos_kern {
+                return total_kern.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
+            }
+        }
+    }
+
+    // 2. Fallback to legacy TrueType `kern` table.
     let Some(kern) = face.tables().kern else {
         return 0;
     };
@@ -525,35 +577,79 @@ fn resolve_font_path(font_spec: &str) -> ScadResult<PathBuf> {
     let is_italic = style.contains("italic") || style.contains("oblique");
 
     let mut candidates: Vec<&'static str> = Vec::new();
+    let prefer_dejavu = family.contains("dejavu");
 
     if family.contains("mono") || family.contains("courier") {
+        if prefer_dejavu {
+            if is_bold && is_italic {
+                candidates.push("/usr/share/fonts/truetype/dejavu/DejaVuSansMono-BoldOblique.ttf");
+            }
+            if is_bold {
+                candidates.push("/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf");
+            } else if is_italic {
+                candidates.push("/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Oblique.ttf");
+            }
+            candidates.push("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf");
+        }
+        if is_bold && is_italic {
+            candidates.push("/usr/share/fonts/truetype/liberation/LiberationMono-BoldItalic.ttf");
+        } else if is_bold {
+            candidates.push("/usr/share/fonts/truetype/liberation/LiberationMono-Bold.ttf");
+        } else if is_italic {
+            candidates.push("/usr/share/fonts/truetype/liberation/LiberationMono-Italic.ttf");
+        }
+        candidates.push("/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf");
         if is_bold {
             candidates.push("/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf");
         }
         candidates.push("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf");
-        candidates.push("/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf");
         candidates.push("/System/Library/Fonts/Supplemental/Courier New.ttf");
     } else if family.contains("serif") && !family.contains("sans") {
+        if prefer_dejavu {
+            if is_bold {
+                candidates.push("/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf");
+            }
+            candidates.push("/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf");
+        }
+        if is_bold && is_italic {
+            candidates.push("/usr/share/fonts/truetype/liberation/LiberationSerif-BoldItalic.ttf");
+        } else if is_bold {
+            candidates.push("/usr/share/fonts/truetype/liberation/LiberationSerif-Bold.ttf");
+        } else if is_italic {
+            candidates.push("/usr/share/fonts/truetype/liberation/LiberationSerif-Italic.ttf");
+        }
+        candidates.push("/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf");
         if is_bold {
             candidates.push("/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf");
         }
         candidates.push("/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf");
-        candidates.push("/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf");
         candidates.push("/System/Library/Fonts/Supplemental/Times New Roman.ttf");
-    } else {
-        // Default / DejaVu Sans / Liberation Sans / Arial / Helvetica (matches openscad/openscad Docker image!)
+    } else if prefer_dejavu {
         if is_bold && is_italic {
             candidates.push("/usr/share/fonts/truetype/dejavu/DejaVuSans-BoldOblique.ttf");
             candidates.push("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf");
         } else if is_bold {
             candidates.push("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf");
-            candidates.push("/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf");
         } else if is_italic {
             candidates.push("/usr/share/fonts/truetype/dejavu/DejaVuSans-Oblique.ttf");
-            candidates.push("/usr/share/fonts/truetype/liberation/LiberationSans-Italic.ttf");
         }
         candidates.push("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf");
         candidates.push("/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf");
+    } else {
+        // OpenSCAD's bundled default font is Liberation Sans (`Liberation-2.00.1`).
+        if is_bold && is_italic {
+            candidates.push("/usr/share/fonts/truetype/liberation/LiberationSans-BoldItalic.ttf");
+            candidates.push("/usr/share/fonts/truetype/dejavu/DejaVuSans-BoldOblique.ttf");
+            candidates.push("/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf");
+        } else if is_bold {
+            candidates.push("/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf");
+            candidates.push("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf");
+        } else if is_italic {
+            candidates.push("/usr/share/fonts/truetype/liberation/LiberationSans-Italic.ttf");
+            candidates.push("/usr/share/fonts/truetype/dejavu/DejaVuSans-Oblique.ttf");
+        }
+        candidates.push("/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf");
+        candidates.push("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf");
         candidates.push("/usr/share/fonts/truetype/freefont/FreeSans.ttf");
         candidates.push("/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf");
         candidates.push("/System/Library/Fonts/Supplemental/Arial.ttf");

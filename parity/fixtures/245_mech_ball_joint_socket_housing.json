@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 28;\ndifference() {\n    union() {\n        // Base flange\n        cylinder(r = 16, h = 5);\n        // Neck + spherical socket exterior\n        translate([0, 0, 4.8]) cylinder(r = 9, h = 8);\n        translate([0, 0, 19]) sphere(r = 12.5);\n    }\n    // Spherical ball pocket\n    translate([0, 0, 19]) sphere(r = 9.5);\n    // Upper entry opening\n    translate([0, 0, 22]) cylinder(r = 8.4, h = 12);\n    // 4 radial flex slots around socket rim\n    for (a = [0, 90, 180, 270])\n        rotate([0, 0, a])\n            translate([0, -1.2, 19]) cube([15, 2.4, 14]);\n    // 4 flange bolt holes\n    for (a = [45, 135, 225, 315])\n        rotate([0, 0, a])\n            translate([12.5, 0, -1]) cylinder(r = 1.8, h = 7, $fn = 14);\n}\n",
+  "expected_min": [
+    -16.0,
+    -16.0,
+    0.0
+  ],
+  "expected_max": [
+    16.0,
+    16.0,
+    28.1665
+  ],
+  "expected_volume": 8106.984,
+  "volume_tol": 121.605,
+  "bbox_tol": 0.05,
+  "expected_watertight": true,
+  "expected_euler": -6
+}

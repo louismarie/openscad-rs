@@ -2,12 +2,12 @@
 
 use clap::{Parser, Subcommand};
 use openscad_rs_core::{
-    analyze_mesh, build_assembly_bom, check_printability, compile_scad_full, export_3mf,
-    export_dxf, export_obj, export_off, export_stl_ascii, export_stl_binary, export_svg,
-    import_3mf, import_obj, import_off, import_stl, inspect_3mf_zip, inspect_png, parse_camera,
-    parse_define_arg, parse_imgsize, parse_projection, parse_shading, render_contact_sheet_png,
-    render_mesh_png, CameraSpec, CompileOptions, MeshMetrics, PrintCheckOptions, RenderOptions,
-    OPENSCAD_DEFAULT_BG,
+    analyze_mesh, arrange_build_plate, build_assembly_bom, check_printability, compile_scad_full,
+    export_3mf, export_dxf, export_obj, export_off, export_stl_ascii, export_stl_binary,
+    export_svg, import_3mf, import_obj, import_off, import_stl, inspect_3mf_zip, inspect_png,
+    parse_bed_spec, parse_camera, parse_define_arg, parse_imgsize, parse_projection, parse_shading,
+    render_contact_sheet_png, render_mesh_png, CameraSpec, CompileOptions, MeshMetrics,
+    PlateOptions, PrintCheckOptions, RenderOptions, OPENSCAD_DEFAULT_BG,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -125,6 +125,20 @@ struct Fixture {
     expected_has_thin_walls: Option<bool>,
     #[serde(default)]
     expected_bom_parts: Option<usize>,
+    #[serde(default)]
+    verify_plate: Option<bool>,
+    #[serde(default)]
+    plate_bed: Option<String>,
+    #[serde(default)]
+    plate_spacing: Option<f64>,
+    #[serde(default)]
+    expected_plate_all_fit: Option<bool>,
+    #[serde(default)]
+    expected_plate_parts: Option<usize>,
+    #[serde(default)]
+    expected_plate_overflows: Option<usize>,
+    #[serde(default)]
+    expected_plate_floating_eliminated: Option<usize>,
     #[serde(default)]
     expected_error: Option<String>,
     #[serde(default)]
@@ -942,6 +956,71 @@ fn eval_fixture(
         ));
     }
 
+    if fixture.verify_plate.unwrap_or(false) && !mesh.is_empty() {
+        let mut popts = PlateOptions::default();
+        if let Some(ref bed_str) = fixture.plate_bed {
+            let (bw, bd, bh) = parse_bed_spec(bed_str)?;
+            popts.bed_width_mm = bw;
+            popts.bed_depth_mm = bd;
+            popts.bed_height_mm = bh;
+        }
+        if let Some(sp) = fixture.plate_spacing {
+            popts.spacing_mm = sp;
+        }
+        let pr = arrange_build_plate(&mesh, &popts)?;
+        if !pr.bom.zero_overlaps_verified {
+            reasons.push("plate_overlaps");
+        }
+        if !pr.bom.bed_contained_verified {
+            reasons.push("plate_containment");
+        }
+        if let Some(exp_fit) = fixture.expected_plate_all_fit {
+            if pr.bom.all_fit != exp_fit {
+                reasons.push("plate_all_fit");
+            }
+        }
+        if let Some(exp_parts) = fixture.expected_plate_parts {
+            if pr.bom.placed_parts != exp_parts {
+                reasons.push("plate_placed_parts");
+            }
+        }
+        if let Some(exp_ov) = fixture.expected_plate_overflows {
+            if pr.bom.overflow_parts != exp_ov {
+                reasons.push("plate_overflows");
+            }
+        }
+        if let Some(exp_fl) = fixture.expected_plate_floating_eliminated {
+            if pr.bom.floating_parts_eliminated != exp_fl {
+                reasons.push("plate_floating_eliminated");
+            }
+        }
+        // When all parts fit, verify exact volume conservation and STL + 3MF export round-trip.
+        if pr.bom.all_fit {
+            let pm = analyze_mesh(&pr.mesh);
+            let vol_tol = (m.volume * 1e-3).max(1e-2);
+            if (pm.volume - m.volume).abs() > vol_tol || pm.bbox_min[2].abs() > 1e-3 {
+                reasons.push("plate_volume_or_z0");
+            }
+            let p_stl = export_stl_binary(&pr.mesh);
+            let p_3mf = export_3mf(&pr.mesh);
+            if p_stl.len() != 84 + 50 * pr.mesh.triangles.len() || import_3mf(&p_3mf).is_err() {
+                reasons.push("plate_export");
+            }
+        }
+        png_note.push_str(&format!(
+            " plate({}/{} fit={},ov={},drop={},bed={:.0}x{:.0},use={:.1}x{:.1})",
+            pr.bom.placed_parts,
+            pr.bom.total_parts,
+            pr.bom.all_fit,
+            pr.bom.overflow_parts,
+            pr.bom.floating_parts_eliminated,
+            pr.bom.bed_width_mm,
+            pr.bom.bed_depth_mm,
+            pr.bom.used_footprint_mm[0],
+            pr.bom.used_footprint_mm[1]
+        ));
+    }
+
     let bbox_tol = fixture.bbox_tol.unwrap_or(1e-3);
     let exp_vol = fixture.expected_volume.unwrap_or(m.signed_volume);
     let vol_tol = fixture
@@ -1287,6 +1366,29 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     warmup_cp.wall_thickness.min_wall_mm,
                     warmup_cp.overhangs.overhang_area_pct
                 );
+
+                // Multi-part build-plate auto-arranger & BOM benchmark.
+                let kit = compile_scad_full(
+                    "union() { cube([42, 32, 12]); translate([0, 0, 22]) cube([42, 32, 4]); for (i=[0:3]) translate([i*18, 40, 8+i*5]) cylinder(r=7, h=10, $fn=24); }",
+                    &CompileOptions::default(),
+                )?;
+                let pl_opts = PlateOptions::default();
+                let warmup_pl = arrange_build_plate(&kit.mesh, &pl_opts)?;
+                let t_pl = Instant::now();
+                for _ in 0..iters {
+                    let _ = arrange_build_plate(&kit.mesh, &pl_opts)?;
+                }
+                let avg_pl_ms = t_pl.elapsed().as_secs_f64() * 1000.0 / (iters as f64);
+                println!(
+                    "Multi-Part Build-Plate Arranger ({} parts, {} tris): avg {:.2} ms/plate (fit={}, floating_fixed={}, footprint={:.1}x{:.1}mm)",
+                    warmup_pl.bom.placed_parts,
+                    warmup_pl.mesh.triangles.len(),
+                    avg_pl_ms,
+                    warmup_pl.bom.all_fit,
+                    warmup_pl.bom.floating_parts_eliminated,
+                    warmup_pl.bom.used_footprint_mm[0],
+                    warmup_pl.bom.used_footprint_mm[1]
+                );
             }
 
             // Head-to-head live oracle comparison when upstream OpenSCAD (CLI or Docker) is available.
@@ -1325,6 +1427,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         || c.id.contains("gridfinity")
                         || c.id.contains("impeller")
                         || c.id.contains("check_print")
+                        || c.id.contains("plate_")
+                        || c.id.contains("planetary_gear_kit")
+                        || c.id.contains("gimbal")
+                        || c.id.contains("enclosure_lid")
+                        || c.id.contains("acoustic_horn")
+                        || c.id.contains("nameplate")
                     {
                         if let Some(ous) = c.oracle_elapsed_us {
                             let sp = (ous as f64) / (c.elapsed_us.max(1) as f64);

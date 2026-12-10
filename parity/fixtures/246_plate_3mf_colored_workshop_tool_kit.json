@@ -1,0 +1,29 @@
+{
+  "scad": "$fn = 20;\n// 1. Main wall rail (Z=0)\ncolor([0.18, 0.35, 0.65, 1.0])\ndifference() {\n    cube([80, 16, 12]);\n    for (sx = [10, 70]) translate([sx, 8, -1]) cylinder(r = 2.4, h = 14);\n}\n// 2 & 3. Two caliper hooks floating at Z=20\nfor (k = [0 : 1])\n    color([0.85, 0.45, 0.15, 1.0])\n    translate([k * 30, 0, 20])\n    union() {\n        cube([16, 16, 12]);\n        translate([4, 15.5, 0]) cube([8, 14, 5]);\n        translate([4, 26, 4.8]) cube([8, 3.5, 6]);\n    }\n// 4 & 5. Two bit holder pods floating at Z=40\nfor (k = [0 : 1])\n    color([0.22, 0.70, 0.42, 1.0])\n    translate([k * 36, 0, 40])\n    difference() {\n        cube([26, 18, 12]);\n        for (bx = [7, 19]) translate([bx, 9, 3]) cylinder(d = 6.6, h = 11, $fn = 6);\n    }\n",
+  "expected_min": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "expected_max": [
+    80.0,
+    29.5,
+    52.0
+  ],
+  "expected_volume": 32695.065,
+  "volume_tol": 490.426,
+  "bbox_tol": 0.05,
+  "expected_watertight": true,
+  "expected_euler": 6,
+  "verify_plate": true,
+  "plate_bed": "220x220",
+  "plate_spacing": 4.0,
+  "expected_plate_all_fit": true,
+  "expected_plate_parts": 5,
+  "expected_plate_overflows": 0,
+  "expected_plate_floating_eliminated": 4,
+  "expected_bom_parts": 5,
+  "verify_3mf": true,
+  "verify_png_sheet": true,
+  "png_imgsize": "640,480"
+}

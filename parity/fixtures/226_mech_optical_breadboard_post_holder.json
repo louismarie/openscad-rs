@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 28;\ndifference() {\n    union() {\n        // Slotted breadboard baseplate\n        linear_extrude(height = 6)\n            offset(r = 4, $fn = 16) square([46, 22], center = true);\n        // Vertical post barrel\n        translate([-10, 0, 5.5]) cylinder(r = 11, h = 32);\n        // Side thumbscrew collar boss\n        translate([-10, 0, 26]) rotate([0, 90, 0]) cylinder(r = 5.5, h = 17);\n    }\n    // 12.7mm optical post bore\n    translate([-10, 0, 3]) cylinder(d = 12.7, h = 38);\n    // M4 thumbscrew cross-hole\n    translate([-10, 0, 26]) rotate([0, 90, 0]) cylinder(r = 2.2, h = 20);\n    // M6 elongated adjustment slot on breadboard foot\n    translate([0, 0, -1])\n        linear_extrude(height = 8)\n            hull() {\n                translate([6, 0]) circle(r = 3.3, $fn = 16);\n                translate([19, 0]) circle(r = 3.3, $fn = 16);\n            }\n}\n",
+  "expected_min": [
+    -27.0,
+    -15.0,
+    0.0
+  ],
+  "expected_max": [
+    27.0,
+    15.0,
+    37.5
+  ],
+  "expected_volume": 16895.866,
+  "volume_tol": 253.438,
+  "bbox_tol": 0.05,
+  "expected_watertight": true,
+  "expected_euler": -2
+}

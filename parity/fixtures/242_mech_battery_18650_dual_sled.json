@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 24;\ndifference() {\n    cube([72, 42, 16], center = true);\n    // Twin 18.6mm cylindrical battery cradles\n    for (sy = [-10, 10])\n        translate([0, sy, 3.5])\n            rotate([0, 90, 0])\n                cylinder(d = 18.6, h = 66, center = true);\n    // Open top access window\n    translate([0, 0, 8]) cube([66, 36, 10], center = true);\n    // End spring-contact tab slots\n    for (sx = [-34.5, 34.5], sy = [-10, 10])\n        translate([sx, sy, 1]) cube([5, 8, 9], center = true);\n    // Bottom center mounting holes\n    for (sx = [-20, 20])\n        translate([sx, 0, -9]) cylinder(r = 1.8, h = 6, $fn = 14);\n}\n",
+  "expected_min": [
+    -36.0,
+    -21.0,
+    -8.0
+  ],
+  "expected_max": [
+    36.0,
+    21.0,
+    8.0
+  ],
+  "expected_volume": 18437.545,
+  "volume_tol": 276.563,
+  "bbox_tol": 0.05,
+  "expected_watertight": true,
+  "expected_euler": -6
+}

@@ -1,0 +1,26 @@
+{
+  "scad": "$fn = 24;\n// Part 1: Snap-fit enclosure base sitting at Z=0\ncolor([0.18, 0.45, 0.78, 1.0])\ndifference() {\n    union() {\n        linear_extrude(height = 24)\n            offset(r = 3, $fn = 16) square([58, 40], center = true);\n    }\n    translate([0, 0, 2.5])\n        linear_extrude(height = 23)\n            offset(r = 1.5, $fn = 16) square([52, 34], center = true);\n    // USB cable slot\n    translate([27, 0, 12]) cube([10, 12, 8], center = true);\n    // Inner snap detent grooves opening into the interior wall\n    for (sy = [-1, 1])\n        translate([0, sy * 18.8, 20]) cube([16, 2.5, 2.5], center = true);\n}\n// Part 2: Matching snap-fit lid floating in assembly position at Z=32\ncolor([0.85, 0.35, 0.20, 1.0])\ntranslate([0, 0, 32])\nunion() {\n    linear_extrude(height = 3)\n        offset(r = 3, $fn = 16) square([58, 40], center = true);\n    translate([0, 0, -3])\n        difference() {\n            linear_extrude(height = 3.2)\n                offset(r = 1.2, $fn = 16) square([51, 33], center = true);\n            translate([0, 0, -1])\n                linear_extrude(height = 6)\n                    offset(r = 1.0, $fn = 16) square([46, 28], center = true);\n        }\n}\n",
+  "expected_min": [
+    -32.0,
+    -23.0,
+    0.0
+  ],
+  "expected_max": [
+    32.0,
+    23.0,
+    35.0
+  ],
+  "expected_volume": 36346.679,
+  "volume_tol": 545.2,
+  "bbox_tol": 0.05,
+  "expected_watertight": true,
+  "expected_euler": 2,
+  "verify_plate": true,
+  "plate_bed": "220x220",
+  "plate_spacing": 4.0,
+  "expected_plate_all_fit": true,
+  "expected_plate_parts": 2,
+  "expected_plate_overflows": 0,
+  "expected_plate_floating_eliminated": 1,
+  "expected_bom_parts": 2
+}

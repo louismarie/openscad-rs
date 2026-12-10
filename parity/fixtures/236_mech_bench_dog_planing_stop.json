@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 28;\ndifference() {\n    union() {\n        // 20mm dog shank\n        cylinder(r = 9.9, h = 28);\n        // Offset square planing head\n        translate([-12, -12, 27.5]) cube([24, 24, 12]);\n    }\n    // Spring relief slot in lower shank\n    translate([-1.5, -12, -1]) cube([3, 24, 18]);\n    // 45-degree chamfer across upper rear edge of head\n    translate([-13, 8, 36]) rotate([45, 0, 0]) cube([26, 10, 10]);\n    // Center lightening bore\n    translate([0, 0, -1]) cylinder(r = 4.5, h = 32);\n}\n",
+  "expected_min": [
+    -12.0,
+    -12.0,
+    -0.0
+  ],
+  "expected_max": [
+    12.0,
+    12.0,
+    39.5
+  ],
+  "expected_volume": 12506.141,
+  "volume_tol": 187.592,
+  "bbox_tol": 0.05,
+  "expected_watertight": true,
+  "expected_euler": 2
+}

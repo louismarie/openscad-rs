@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 20;\ndifference() {\n    union() {\n        // Base spreader plate\n        cube([64, 48, 5]);\n        // 11 cooling fins\n        for (i = [0 : 10])\n            translate([2 + i * 5.8, 0, 4.8])\n                cube([2.0, 48, 22]);\n    }\n    // 4 corner mounting holes (clear through outer fins)\n    for (sx = [5, 59], sy = [6, 42]) {\n        translate([sx, sy, -1]) cylinder(r = 2.0, h = 30);\n        translate([sx, sy, 3]) cylinder(r = 3.6, h = 26);\n    }\n    // Center cross-flow thermal channel\n    translate([-1, 21, 14]) cube([66, 6, 15]);\n}\n",
+  "expected_min": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "expected_max": [
+    64.0,
+    48.0,
+    26.8
+  ],
+  "expected_volume": 35016.794,
+  "volume_tol": 525.252,
+  "bbox_tol": 0.05,
+  "expected_watertight": true,
+  "expected_euler": -6
+}

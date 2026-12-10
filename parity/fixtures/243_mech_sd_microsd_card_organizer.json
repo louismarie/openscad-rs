@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 16;\ndifference() {\n    cube([76, 34, 18]);\n    // 4 full-size SD card slots (25 x 2.6 mm)\n    for (i = [0 : 3])\n        translate([6 + i * 17, 17, 5])\n            cube([13, 12, 15]);\n    // 6 microSD card slots (12 x 1.6 mm)\n    for (i = [0 : 5])\n        translate([6 + i * 11.2, 4, 7])\n            cube([8.5, 8, 13]);\n    // Front chamfer bevel\n    translate([-1, -2, 14]) rotate([35, 0, 0]) cube([78, 8, 10]);\n}\n",
+  "expected_min": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "expected_max": [
+    76.0,
+    34.0,
+    18.0
+  ],
+  "expected_volume": 33545.254,
+  "volume_tol": 503.179,
+  "bbox_tol": 0.05,
+  "expected_watertight": true,
+  "expected_euler": 2
+}

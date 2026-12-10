@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 20;\nmodule chevron(cx) {\n    translate([cx, 0])\n        polygon([[-6, -8], [0, -8], [6, 0], [0, 8], [-6, 8], [0, 0]]);\n}\nlinear_extrude(height = 1.6)\n    difference() {\n        offset(r = 3, $fn = 16) square([52, 24], center = true);\n        offset(delta = -1.0, chamfer = true) {\n            chevron(-14);\n            chevron(0);\n            chevron(14);\n        }\n    }\n",
+  "expected_min": [
+    -29.0,
+    -15.0,
+    0.0
+  ],
+  "expected_max": [
+    29.0,
+    15.0,
+    1.6
+  ],
+  "expected_volume": 2534.885,
+  "volume_tol": 38.023,
+  "bbox_tol": 0.05,
+  "expected_watertight": true,
+  "expected_euler": -4
+}

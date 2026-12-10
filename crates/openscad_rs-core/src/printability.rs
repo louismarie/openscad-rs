@@ -696,7 +696,7 @@ fn analyze_wall_thickness(mesh: &TriangleMesh, threshold_mm: f64) -> WallThickne
     }
 }
 
-fn analyze_overhangs(
+pub(crate) fn analyze_overhangs(
     mesh: &TriangleMesh,
     total_surface_area: f64,
     threshold_deg: f64,

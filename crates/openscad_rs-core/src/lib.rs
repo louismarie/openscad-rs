@@ -16,6 +16,7 @@ pub mod math;
 pub mod mesh;
 pub mod minkowski;
 pub mod parser;
+pub mod plate;
 pub mod primitives;
 pub mod printability;
 pub mod render;
@@ -56,6 +57,10 @@ pub use mesh::{
 pub use minkowski::{
     decompose_convex_2d, decompose_convex_3d, is_mesh_convex, minkowski_2d, minkowski_3d,
     split_connected_components,
+};
+pub use plate::{
+    arrange_build_plate, parse_bed_spec, split_solid_components, PlateBom, PlateOptions,
+    PlateOverflowPart, PlatePartPlacement, PlateResult,
 };
 pub use primitives::{
     fragments_for_radius, make_box, make_circle, make_cylinder, make_cylinder_full, make_polygon,
@@ -3376,5 +3381,240 @@ COFF 12 8 0
             prop_assert_eq!(info.height, h);
             prop_assert!(sheet.views.iter().all(|v| v.covered_pixels > 0));
         }
+
+        #[test]
+        fn prop_plate_arranger_zero_overlap_and_bed_containment(
+            w1 in 8.0f64..40.0,
+            d1 in 8.0f64..40.0,
+            h1 in 4.0f64..25.0,
+            w2 in 8.0f64..40.0,
+            d2 in 8.0f64..40.0,
+            h2 in 4.0f64..25.0,
+            z_off in 5.0f64..60.0,
+            spacing in 1.0f64..10.0,
+        ) {
+            let mut m1 = make_box(w1, d1, h1, false);
+            let mut m2 = make_box(w2, d2, h2, false);
+            m2.transform(&Mat4::translate(0.0, 0.0, h1 + z_off));
+            let mut m3 = make_box(w1 * 0.6, d2 * 0.6, h2 * 0.8, false);
+            m3.transform(&Mat4::translate(5.0, 5.0, h1 + h2 + z_off * 2.0));
+            m1.transform(&Mat4::translate(-20.0, -15.0, 0.0));
+            let combined = merge_many_meshes(vec![m1, m2, m3]);
+            let orig_vol = analyze_mesh(&combined).volume;
+
+            let opts = PlateOptions {
+                bed_width_mm: 220.0,
+                bed_depth_mm: 220.0,
+                bed_height_mm: Some(250.0),
+                spacing_mm: spacing,
+                allow_rotation_90: true,
+                max_overhang_deg: 45.0,
+            };
+            let res = arrange_build_plate(&combined, &opts).unwrap();
+            prop_assert!(res.bom.all_fit);
+            prop_assert_eq!(res.bom.total_parts, 3);
+            prop_assert_eq!(res.bom.placed_parts, 3);
+            prop_assert_eq!(res.bom.overflow_parts, 0);
+            prop_assert_eq!(res.bom.floating_parts_eliminated, 2);
+            prop_assert!(res.bom.zero_overlaps_verified);
+            prop_assert!(res.bom.bed_contained_verified);
+            for p in &res.bom.parts {
+                prop_assert!(p.bed_bbox_min[2].abs() < 1e-4);
+                prop_assert!(p.bed_bbox_min[0] >= -1e-4);
+                prop_assert!(p.bed_bbox_min[1] >= -1e-4);
+                prop_assert!(p.bed_bbox_max[0] <= 220.0 + 1e-4);
+                prop_assert!(p.bed_bbox_max[1] <= 220.0 + 1e-4);
+            }
+            let out_metrics = analyze_mesh(&res.mesh);
+            prop_assert!((out_metrics.volume - orig_vol).abs() < 0.05);
+            prop_assert!(out_metrics.bbox_min[2].abs() < 1e-4);
+        }
+
+        #[test]
+        fn prop_offset_2d_area_monotonicity_and_stability(
+            w in 12.0f64..50.0,
+            h in 12.0f64..50.0,
+            d_pos in 0.5f64..5.0,
+            d_neg in 0.5f64..4.0,
+            chamfer in proptest::bool::ANY,
+        ) {
+            let base = make_square(w, h, true);
+            let base_area = base.total_area();
+            let expanded_r = offset_2d(&base, Some(d_pos), None, false, 16.0, 12.0, 2.0);
+            let expanded_d = offset_2d(&base, None, Some(d_pos), chamfer, 16.0, 12.0, 2.0);
+            let inset_d = offset_2d(&base, None, Some(-d_neg), chamfer, 16.0, 12.0, 2.0);
+            prop_assert!(expanded_r.total_area() > base_area);
+            prop_assert!(expanded_d.total_area() > base_area);
+            prop_assert!(inset_d.total_area() > 0.0 && inset_d.total_area() < base_area);
+            let expected_inset = (w - 2.0 * d_neg) * (h - 2.0 * d_neg);
+            prop_assert!((inset_d.total_area() - expected_inset).abs() < 1e-2);
+        }
+    }
+
+    #[test]
+    fn test_106_plate_arranger_drops_floating_parts_and_packs_without_overlap() {
+        let scad = r#"
+            // Base at Z=0, Lid floating at Z=30, 3 cylindrical spacers floating at Z=50..70
+            color([0.2, 0.5, 0.8, 1.0]) cube([50, 36, 12]);
+            color([0.85, 0.3, 0.2, 1.0]) translate([0, 0, 30]) cube([50, 36, 4]);
+            for (i = [0:2])
+                color([0.3, 0.75, 0.4, 1.0])
+                    translate([10 + i * 12, 10, 50 + i * 10])
+                        cylinder(r = 5, h = 8, $fn = 24);
+        "#;
+        let mesh = compile_scad(scad).unwrap();
+        let orig_vol = analyze_mesh(&mesh).volume;
+        let opts = PlateOptions {
+            bed_width_mm: 220.0,
+            bed_depth_mm: 220.0,
+            bed_height_mm: Some(250.0),
+            spacing_mm: 4.0,
+            allow_rotation_90: true,
+            max_overhang_deg: 45.0,
+        };
+        let res = arrange_build_plate(&mesh, &opts).unwrap();
+        assert!(res.bom.all_fit);
+        assert_eq!(res.bom.total_parts, 5);
+        assert_eq!(res.bom.placed_parts, 5);
+        assert_eq!(res.bom.overflow_parts, 0);
+        assert_eq!(res.bom.floating_parts_eliminated, 4);
+        assert!(res.bom.zero_overlaps_verified);
+        assert!(res.bom.bed_contained_verified);
+        assert_close(res.bom.total_volume_mm3, orig_vol, 0.05);
+        assert!(res.mesh.has_colors());
+
+        // Determinism: running twice produces byte-identical STL and BOM JSON.
+        let res2 = arrange_build_plate(&mesh, &opts).unwrap();
+        assert_eq!(export_stl_binary(&res.mesh), export_stl_binary(&res2.mesh));
+        assert_eq!(res.bom, res2.bom);
+
+        // Verify 3MF round-trip preserves volume and components.
+        let zbytes = export_3mf(&res.mesh);
+        let rt = import_3mf(&zbytes).unwrap();
+        assert_close(analyze_mesh(&rt).volume, orig_vol, 0.5);
+    }
+
+    #[test]
+    fn test_107_plate_arranger_overflow_diagnostics_and_bed_parser() {
+        assert_eq!(parse_bed_spec("220x220").unwrap(), (220.0, 220.0, None));
+        assert_eq!(
+            parse_bed_spec("256X256x250").unwrap(),
+            (256.0, 256.0, Some(250.0))
+        );
+        assert_eq!(parse_bed_spec("180,180").unwrap(), (180.0, 180.0, None));
+        assert!(parse_bed_spec("").is_err());
+        assert!(parse_bed_spec("-10x20").is_err());
+        assert!(parse_bed_spec("220").is_err());
+
+        // 4 parts of 60x60 mm cannot all fit on a 100x100 mm bed with 4mm spacing.
+        let scad = r#"
+            for (i = [0:3])
+                translate([0, 0, i * 20]) cube([60, 60, 10]);
+        "#;
+        let mesh = compile_scad(scad).unwrap();
+        let opts = PlateOptions {
+            bed_width_mm: 100.0,
+            bed_depth_mm: 100.0,
+            bed_height_mm: None,
+            spacing_mm: 4.0,
+            allow_rotation_90: true,
+            max_overhang_deg: 45.0,
+        };
+        let res = arrange_build_plate(&mesh, &opts).unwrap();
+        assert!(!res.bom.all_fit);
+        assert_eq!(res.bom.total_parts, 4);
+        assert_eq!(res.bom.placed_parts, 1);
+        assert_eq!(res.bom.overflow_parts, 3);
+        assert!(res.bom.zero_overlaps_verified);
+        assert!(res.bom.bed_contained_verified);
+        assert_eq!(res.bom.overflows.len(), 3);
+
+        // Tall part exceeds explicit Z height limit.
+        let tall = make_box(20.0, 20.0, 120.0, false);
+        let z_opts = PlateOptions {
+            bed_width_mm: 220.0,
+            bed_depth_mm: 220.0,
+            bed_height_mm: Some(100.0),
+            spacing_mm: 4.0,
+            allow_rotation_90: true,
+            max_overhang_deg: 45.0,
+        };
+        let z_res = arrange_build_plate(&tall, &z_opts).unwrap();
+        assert!(!z_res.bom.all_fit);
+        assert_eq!(z_res.bom.overflow_parts, 1);
+        assert!(z_res.bom.overflows[0].reason.contains("Z limit"));
+    }
+
+    #[test]
+    fn test_108_plate_arranger_preserves_sealed_hollow_cavity_as_single_part() {
+        // Outer cube with a completely sealed internal hollow cavity + a separate lid part.
+        let scad = r#"
+            difference() {
+                cube([30, 30, 20]);
+                translate([5, 5, 5]) cube([20, 20, 10]);
+            }
+            translate([0, 0, 35]) cube([30, 30, 4]);
+        "#;
+        let mesh = compile_scad(scad).unwrap();
+        let orig_vol = analyze_mesh(&mesh).volume;
+        let parts = split_solid_components(&mesh);
+        assert_eq!(
+            parts.len(),
+            2,
+            "sealed hollow cavity must stay attached to its outer solid"
+        );
+        let res = arrange_build_plate(&mesh, &PlateOptions::default()).unwrap();
+        assert!(res.bom.all_fit);
+        assert_eq!(res.bom.total_parts, 2);
+        assert_eq!(res.bom.floating_parts_eliminated, 1);
+        assert_close(res.bom.total_volume_mm3, orig_vol, 0.05);
+    }
+
+    #[test]
+    fn test_109_text_default_font_kerning_spacing_and_offset_precision() {
+        // Kerning scales with spacing just like OpenSCAD/HarfBuzz.
+        let av10 = measure_text_2d(&TextParams {
+            text: "AV",
+            size: 10.0,
+            font: "DejaVu Sans",
+            spacing: 1.0,
+            fn_val: 16.0,
+            ..TextParams::default()
+        })
+        .unwrap();
+        let av12 = measure_text_2d(&TextParams {
+            text: "AV",
+            size: 10.0,
+            font: "DejaVu Sans",
+            spacing: 1.2,
+            fn_val: 16.0,
+            ..TextParams::default()
+        })
+        .unwrap();
+        // Exact 1.2x scaling of total advance (including kerning).
+        assert_close(av12.advance[0], av10.advance[0] * 1.2, 1e-6);
+
+        // Default font produces valid centered & top-right aligned geometry.
+        let def_m = measure_text_2d(&TextParams {
+            text: "RUST",
+            size: 10.0,
+            halign: "center",
+            valign: "center",
+            fn_val: 16.0,
+            ..TextParams::default()
+        })
+        .unwrap();
+        assert!(def_m.size[0] > 20.0 && def_m.size[1] > 8.0);
+        assert!(def_m.position[0] < 0.0 && def_m.position[1] < 0.0);
+
+        // Acute miter & chamfer offset stability (zero blowup, watertight).
+        let acute = compile_scad(
+            "linear_extrude(2) offset(delta=2, chamfer=true) polygon([[0,0],[4,0],[2,45]]);",
+        )
+        .unwrap();
+        let am = analyze_mesh(&acute);
+        assert!(am.is_watertight);
+        assert!(am.all_vertices_finite);
+        assert_close(am.volume, 585.333, 0.5);
     }
 }

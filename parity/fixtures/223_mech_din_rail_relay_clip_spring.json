@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 24;\nunion() {\n    linear_extrude(height = 18)\n        polygon([\n            [0, 0], [44, 0], [44, 10], [39, 10], [39, 5],\n            [41, 5], [41, 3.2], [5, 3.2], [5, 8], [10, 8],\n            [10, 10], [0, 10]\n        ]);\n    // Release lever tab\n    translate([-10, 0, 4]) cube([10.5, 3.2, 10]);\n    // Twin PCB mounting bosses on bottom face\n    for (bx = [12, 32])\n        translate([bx, -6, 9])\n            rotate([-90, 0, 0])\n                difference() {\n                    cylinder(r = 4, h = 6.5);\n                    translate([0, 0, -1]) cylinder(r = 1.6, h = 8.5);\n                }\n}\n",
+  "expected_min": [
+    -10.0,
+    -6.0,
+    0.0
+  ],
+  "expected_max": [
+    44.0,
+    10.0,
+    18.0
+  ],
+  "expected_volume": 4694.508,
+  "volume_tol": 70.418,
+  "bbox_tol": 0.05,
+  "expected_watertight": true,
+  "expected_euler": 2
+}

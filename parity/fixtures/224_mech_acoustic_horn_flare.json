@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 32;\ndifference() {\n    union() {\n        // Square driver mounting flange\n        translate([0, 0, 2]) cube([56, 56, 4], center = true);\n        // Flared horn bell via rotate_extrude\n        rotate_extrude($fn = 32)\n            polygon([\n                [10, 0], [13, 0], [15, 8], [19, 16], [26, 24], [34, 30],\n                [31, 30], [23, 24], [16, 16], [12, 8], [10, 0]\n            ]);\n    }\n    // Central throat bore through flange\n    translate([0, 0, -1]) cylinder(r = 10, h = 7);\n    // 4 flange bolt holes\n    for (sx = [-21, 21], sy = [-21, 21])\n        translate([sx, sy, -1]) cylinder(r = 2.6, h = 7);\n}\n",
+  "expected_min": [
+    -34.0,
+    -34.0,
+    -0.0
+  ],
+  "expected_max": [
+    34.0,
+    34.0,
+    30.0
+  ],
+  "expected_volume": 20603.072,
+  "volume_tol": 309.046,
+  "bbox_tol": 0.05,
+  "expected_watertight": true,
+  "expected_euler": -8
+}

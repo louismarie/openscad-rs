@@ -1,0 +1,26 @@
+{
+  "scad": "$fn = 24;\nmodule gear_2d(teeth, r_pitch, tooth_h) {\n    union() {\n        circle(r = r_pitch - tooth_h * 0.35, $fn = teeth * 2);\n        for (i = [0 : teeth - 1])\n            rotate([0, 0, i * 360 / teeth])\n                translate([r_pitch - tooth_h * 0.15, 0])\n                    square([tooth_h * 1.3, (2 * 3.14159 * r_pitch / teeth) * 0.42], center = true);\n    }\n}\n// 1. Sun gear at Z=0\ncolor([0.92, 0.68, 0.15, 1.0])\ndifference() {\n    linear_extrude(height = 8) gear_2d(10, 9, 2.2);\n    translate([0, 0, -1]) cylinder(r = 3, h = 10);\n}\n// 2-4. Three planet gears floating at Z=16\nfor (k = [0 : 2])\n    color([0.22, 0.65, 0.85, 1.0])\n    rotate([0, 0, k * 120])\n        translate([16.5, 0, 16])\n            difference() {\n                linear_extrude(height = 8) gear_2d(8, 7.2, 2.0);\n                translate([0, 0, -1]) cylinder(r = 2.4, h = 10);\n            }\n// 5. Planetary carrier plate floating at Z=32\ncolor([0.35, 0.72, 0.40, 1.0])\ntranslate([0, 0, 32])\ndifference() {\n    union() {\n        cylinder(r = 20, h = 4, $fn = 36);\n        for (k = [0 : 2])\n            rotate([0, 0, k * 120])\n                translate([16.5, 0, 3.8]) cylinder(r = 2.1, h = 9, $fn = 16);\n    }\n    translate([0, 0, -1]) cylinder(r = 4, h = 7);\n}\n// 6. Outer ring gear housing floating at Z=48\ncolor([0.75, 0.25, 0.30, 1.0])\ntranslate([0, 0, 48])\ndifference() {\n    cylinder(r = 30, h = 9, $fn = 36);\n    translate([0, 0, -1]) cylinder(r = 24.5, h = 11, $fn = 36);\n    for (k = [0 : 3])\n        rotate([0, 0, k * 90 + 45])\n            translate([27.5, 0, -1]) cylinder(r = 1.6, h = 11, $fn = 12);\n}\n",
+  "expected_min": [
+    -30.0,
+    -30.0,
+    0.0
+  ],
+  "expected_max": [
+    30.0,
+    30.0,
+    57.0
+  ],
+  "expected_volume": 18642.565,
+  "volume_tol": 279.638,
+  "bbox_tol": 0.05,
+  "expected_watertight": true,
+  "expected_euler": -8,
+  "verify_plate": true,
+  "plate_bed": "220x220",
+  "plate_spacing": 4.0,
+  "expected_plate_all_fit": true,
+  "expected_plate_parts": 6,
+  "expected_plate_overflows": 0,
+  "expected_plate_floating_eliminated": 5,
+  "expected_bom_parts": 6
+}

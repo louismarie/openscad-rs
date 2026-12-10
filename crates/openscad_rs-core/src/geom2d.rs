@@ -339,7 +339,7 @@ fn add_positive_ring_sweeps(
             while delta_a <= 0.0 {
                 delta_a += 2.0 * PI;
             }
-            let steps = ((arc_segs_full as f64) * delta_a / (2.0 * PI))
+            let steps = (((arc_segs_full as f64) * delta_a / (2.0 * PI)) - 1e-9)
                 .ceil()
                 .max(1.0) as usize;
             for s in 0..=steps {
@@ -369,7 +369,10 @@ fn add_positive_ring_sweeps(
         } else {
             push_2d_dedup(&mut cap, p_prev_end);
             if let Some(miter) = line_intersection_2d(p_prev_end, d_prev, p_curr_start, d_curr) {
-                push_2d_dedup(&mut cap, miter);
+                let miter_dist = (miter.0 - v.0).hypot(miter.1 - v.1);
+                if miter_dist.is_finite() && miter_dist <= dist * 1e4 {
+                    push_2d_dedup(&mut cap, miter);
+                }
             }
             push_2d_dedup(&mut cap, p_curr_start);
         }
@@ -530,7 +533,7 @@ fn add_negative_ring_erosions(
             while delta_a <= 0.0 {
                 delta_a += 2.0 * PI;
             }
-            let steps = ((arc_segs_full as f64) * delta_a / (2.0 * PI))
+            let steps = (((arc_segs_full as f64) * delta_a / (2.0 * PI)) - 1e-9)
                 .ceil()
                 .max(1.0) as usize;
             for s in 0..=steps {
@@ -560,7 +563,10 @@ fn add_negative_ring_erosions(
         } else {
             push_2d_dedup(&mut cap, p_curr_in);
             if let Some(miter) = line_intersection_2d(p_prev_in, d_prev, p_curr_in, d_curr) {
-                push_2d_dedup(&mut cap, miter);
+                let miter_dist = (miter.0 - v.0).hypot(miter.1 - v.1);
+                if miter_dist.is_finite() && miter_dist <= d * 1e4 {
+                    push_2d_dedup(&mut cap, miter);
+                }
             }
             push_2d_dedup(&mut cap, p_prev_in);
         }
@@ -635,7 +641,7 @@ fn offset_ring_direct(
                         delta_a -= 2.0 * PI;
                     }
                 }
-                let steps = ((arc_segs_full as f64) * delta_a.abs() / (2.0 * PI))
+                let steps = (((arc_segs_full as f64) * delta_a.abs() / (2.0 * PI)) - 1e-9)
                     .ceil()
                     .max(1.0) as usize;
                 let rad = dist.abs();
@@ -665,7 +671,13 @@ fn offset_ring_direct(
             } else if let Some(miter) =
                 line_intersection_2d(p_prev_end, d_prev, p_curr_start, d_curr)
             {
-                push_2d_dedup(&mut out, miter);
+                let miter_dist = (miter.0 - v.0).hypot(miter.1 - v.1);
+                if miter_dist.is_finite() && miter_dist <= dist.abs() * 1e4 {
+                    push_2d_dedup(&mut out, miter);
+                } else {
+                    push_2d_dedup(&mut out, p_prev_end);
+                    push_2d_dedup(&mut out, p_curr_start);
+                }
             } else {
                 push_2d_dedup(&mut out, p_prev_end);
                 push_2d_dedup(&mut out, p_curr_start);

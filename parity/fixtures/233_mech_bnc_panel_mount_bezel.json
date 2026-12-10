@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 28;\ndifference() {\n    union() {\n        linear_extrude(height = 3.5)\n            offset(r = 3, $fn = 16) square([32, 22], center = true);\n        translate([0, 0, 3.2]) cylinder(r = 9.5, h = 9);\n    }\n    // D-flat BNC barrel cutout\n    translate([0, 0, -1])\n        linear_extrude(height = 15)\n            difference() {\n                circle(r = 6.4);\n                translate([5.6, -8]) square([4, 16]);\n            }\n    // Twin countersunk panel mounting holes\n    for (sx = [-13, 13]) {\n        translate([sx, 0, -1]) cylinder(r = 1.8, h = 6);\n        translate([sx, 0, 2.0]) cylinder(r1 = 1.8, r2 = 3.4, h = 2.0);\n    }\n}\n",
+  "expected_min": [
+    -19.0,
+    -14.0,
+    0.0
+  ],
+  "expected_max": [
+    19.0,
+    14.0,
+    12.2
+  ],
+  "expected_volume": 4527.254,
+  "volume_tol": 67.909,
+  "bbox_tol": 0.05,
+  "expected_watertight": true,
+  "expected_euler": -4
+}

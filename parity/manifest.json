@@ -1072,6 +1072,166 @@
       "id": "214_preview_sheet_4view_colored_assembly",
       "description": "Headless 4-View Contact Sheet PNG + Parametric Assembly BOM: 3-part multi-color mechanical sub-assembly",
       "fixture": "fixtures/214_preview_sheet_4view_colored_assembly.json"
+    },
+    {
+      "id": "215_plate_snap_fit_enclosure_lid_kit",
+      "description": "Plate Auto-Arranger: 2-part snap-fit electronics enclosure + floating lid with corner bosses and retention lip",
+      "fixture": "fixtures/215_plate_snap_fit_enclosure_lid_kit.json"
+    },
+    {
+      "id": "216_plate_planetary_gear_kit_6part",
+      "description": "Plate Auto-Arranger: 6-part planetary gear kit (sun + 3 planets + carrier + ring gear) packed flat onto build bed",
+      "fixture": "fixtures/216_plate_planetary_gear_kit_6part.json"
+    },
+    {
+      "id": "217_plate_camera_gimbal_mount_4part",
+      "description": "Plate Auto-Arranger: 4-part camera gimbal mount (base clamp, yaw arm, pitch yoke, camera cradle)",
+      "fixture": "fixtures/217_plate_camera_gimbal_mount_4part.json"
+    },
+    {
+      "id": "218_plate_modular_cable_comb_kit",
+      "description": "Plate Auto-Arranger: 4-part modular cable-comb kit (6-slot comb, 4-slot comb, and 2 retention caps)",
+      "fixture": "fixtures/218_plate_modular_cable_comb_kit.json"
+    },
+    {
+      "id": "219_plate_precision_vblock_clamp_kit",
+      "description": "Plate Auto-Arranger: 3-part precision machinist V-block + overhead clamp bridge + clamping knob",
+      "fixture": "fixtures/219_plate_precision_vblock_clamp_kit.json"
+    },
+    {
+      "id": "220_plate_dovetail_drawer_divider_set",
+      "description": "Plate Auto-Arranger: 4-part interlocking dovetail drawer divider rails packed flat onto build bed",
+      "fixture": "fixtures/220_plate_dovetail_drawer_divider_set.json"
+    },
+    {
+      "id": "221_plate_overflow_small_bed_diagnostic",
+      "description": "Plate Auto-Arranger: 5-part tray kit on compact 80x80mm bed verifying explicit overflow detection & containment",
+      "fixture": "fixtures/221_plate_overflow_small_bed_diagnostic.json"
+    },
+    {
+      "id": "222_mech_hex_wrench_organizer_rack",
+      "description": "Mechanical: 7-slot stepped metric hex wrench organizer rack with chamfered front and twin wall-mount ears",
+      "fixture": "fixtures/222_mech_hex_wrench_organizer_rack.json"
+    },
+    {
+      "id": "223_mech_din_rail_relay_clip_spring",
+      "description": "Mechanical: 35mm DIN-rail relay clip with spring release lever, upper hook lip, and twin PCB standoffs",
+      "fixture": "fixtures/223_mech_din_rail_relay_clip_spring.json"
+    },
+    {
+      "id": "224_mech_acoustic_horn_flare",
+      "description": "Mechanical: exponential-profile acoustic horn waveguide flare with square mounting flange and 4 corner bolt holes",
+      "fixture": "fixtures/224_mech_acoustic_horn_flare.json"
+    },
+    {
+      "id": "225_mech_parametric_heatsink_fin_array",
+      "description": "Mechanical: 11-fin parametric extruded heatsink with thermal baseplate, air relief notch, and 4 mounting bores",
+      "fixture": "fixtures/225_mech_parametric_heatsink_fin_array.json"
+    },
+    {
+      "id": "226_mech_optical_breadboard_post_holder",
+      "description": "Mechanical: optical breadboard M6 slotted post holder with 12.7mm bore and knurled thumbscrew locking boss",
+      "fixture": "fixtures/226_mech_optical_breadboard_post_holder.json"
+    },
+    {
+      "id": "227_text_embossed_mechanical_nameplate",
+      "description": "Text Layout Parity (Default Liberation Sans): embossed mechanical nameplate with centered spacing=1.15 legend and mounting holes",
+      "fixture": "fixtures/227_text_embossed_mechanical_nameplate.json"
+    },
+    {
+      "id": "228_text_debossed_serial_badge_plate",
+      "description": "Text Layout Parity (Default Liberation Sans): debossed engraved serial badge with halign=right valign=top and corner chamfers",
+      "fixture": "fixtures/228_text_debossed_serial_badge_plate.json"
+    },
+    {
+      "id": "229_offset_chamfer_gasket_inward_outward",
+      "description": "2D Offset Precision: inward & outward offset(delta, chamfer=true) twin-bolt manifold flange gasket",
+      "fixture": "fixtures/229_offset_chamfer_gasket_inward_outward.json"
+    },
+    {
+      "id": "230_offset_chamfer_stencil_mask_plate",
+      "description": "2D Offset Precision: precision stencil mask plate with inward chamfered chevron apertures and rounded outer rim",
+      "fixture": "fixtures/230_offset_chamfer_stencil_mask_plate.json"
+    },
+    {
+      "id": "231_offset_round_concave_star_washer",
+      "description": "2D Offset Precision: rounded inward/outward offset(r) concave 6-point star lock-washer flange",
+      "fixture": "fixtures/231_offset_round_concave_star_washer.json"
+    },
+    {
+      "id": "232_mech_peristaltic_pump_housing",
+      "description": "Mechanical: peristaltic pump stator housing with tubing raceway, inlet/outlet channels, and 4 NEMA17 mounting holes",
+      "fixture": "fixtures/232_mech_peristaltic_pump_housing.json"
+    },
+    {
+      "id": "233_mech_bnc_panel_mount_bezel",
+      "description": "Mechanical: recessed BNC instrument panel bezel with D-flat anti-rotation bore and countersunk mounting flange",
+      "fixture": "fixtures/233_mech_bnc_panel_mount_bezel.json"
+    },
+    {
+      "id": "234_mech_linear_rail_mgn12_carriage_block",
+      "description": "Mechanical: MGN12H linear rail carriage adapter plate with 20x20 M3 bolt pattern, rail channel, and endstop flag",
+      "fixture": "fixtures/234_mech_linear_rail_mgn12_carriage_block.json"
+    },
+    {
+      "id": "235_mech_servo_horn_double_arm",
+      "description": "Mechanical: RC servo double-arm horn with splined center hub, tapered arms, and 6 linkage holes",
+      "fixture": "fixtures/235_mech_servo_horn_double_arm.json"
+    },
+    {
+      "id": "236_mech_bench_dog_planing_stop",
+      "description": "Mechanical: 20mm woodworking bench-dog planing stop with chamfered jaw face and slotted spring post",
+      "fixture": "fixtures/236_mech_bench_dog_planing_stop.json"
+    },
+    {
+      "id": "237_mech_micrometer_calibration_stand",
+      "description": "Mechanical: desktop micrometer calibration stand with weighted stepped base, twin uprights, and V-notch saddle",
+      "fixture": "fixtures/237_mech_micrometer_calibration_stand.json"
+    },
+    {
+      "id": "238_mech_t_slot_2020_corner_gusset",
+      "description": "Mechanical: 2020 aluminum extrusion 90-degree reinforced corner gusset with alignment tabs and M5 bolt slots",
+      "fixture": "fixtures/238_mech_t_slot_2020_corner_gusset.json"
+    },
+    {
+      "id": "239_mech_pipe_saddle_clamp_u_bracket",
+      "description": "Mechanical: 28mm conduit pipe saddle clamp with dorsal stiffening rib and twin slotted mounting feet",
+      "fixture": "fixtures/239_mech_pipe_saddle_clamp_u_bracket.json"
+    },
+    {
+      "id": "240_mech_encoder_detent_dial_wheel",
+      "description": "Mechanical: rotary optical encoder dial wheel with 12 peripheral finger flutes, D-shaft hub, and index rib",
+      "fixture": "fixtures/240_mech_encoder_detent_dial_wheel.json"
+    },
+    {
+      "id": "241_mech_soldering_fume_duct_adapter",
+      "description": "Mechanical: 60mm square fan to 36mm round hose lofted duct transition adapter with 4 corner fan bolt holes",
+      "fixture": "fixtures/241_mech_soldering_fume_duct_adapter.json"
+    },
+    {
+      "id": "242_mech_battery_18650_dual_sled",
+      "description": "Mechanical: dual-cell 18650 Li-ion battery holder sled with twin cylindrical troughs, contact slots, and wire exits",
+      "fixture": "fixtures/242_mech_battery_18650_dual_sled.json"
+    },
+    {
+      "id": "243_mech_sd_microsd_card_organizer",
+      "description": "Mechanical: desktop SD and microSD card organizer block with 4 SD slots, 6 microSD slots, and chamfered front",
+      "fixture": "fixtures/243_mech_sd_microsd_card_organizer.json"
+    },
+    {
+      "id": "244_mech_drill_bit_index_gauge_block",
+      "description": "Mechanical: 8-hole stepped metric drill bit index & gauge block (2mm..9mm) with angled inspection face",
+      "fixture": "fixtures/244_mech_drill_bit_index_gauge_block.json"
+    },
+    {
+      "id": "245_mech_ball_joint_socket_housing",
+      "description": "Mechanical: articulated ball-joint socket housing with hemispherical cup, 4 flex relief slots, and flanged base",
+      "fixture": "fixtures/245_mech_ball_joint_socket_housing.json"
+    },
+    {
+      "id": "246_plate_3mf_colored_workshop_tool_kit",
+      "description": "Plate Auto-Arranger + 3MF + 4-View Sheet: 5-part 3-color workshop organizer kit auto-packed flat onto 220x220 bed",
+      "fixture": "fixtures/246_plate_3mf_colored_workshop_tool_kit.json"
     }
   ]
 }

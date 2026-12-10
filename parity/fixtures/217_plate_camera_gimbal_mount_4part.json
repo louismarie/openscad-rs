@@ -1,0 +1,26 @@
+{
+  "scad": "$fn = 24;\n// 1. Base mounting clamp (Z=0)\ncolor([0.25, 0.28, 0.34, 1.0])\ndifference() {\n    cube([38, 30, 8], center = true);\n    for (sx = [-13, 13], sy = [-9, 9])\n        translate([sx, sy, 0]) cylinder(r = 2.2, h = 12, center = true);\n    cylinder(r = 5, h = 12, center = true);\n}\n// 2. Yaw swivel arm (floating at Z=18)\ncolor([0.20, 0.55, 0.85, 1.0])\ntranslate([0, 0, 18])\ndifference() {\n    union() {\n        cylinder(r = 8, h = 6);\n        translate([0, -5, 0]) cube([32, 10, 6]);\n        translate([32, 0, 0]) cylinder(r = 7, h = 12);\n    }\n    translate([0, 0, -1]) cylinder(r = 3.5, h = 8);\n    translate([32, 0, -1]) cylinder(r = 3, h = 14);\n}\n// 3. Pitch U-yoke (floating at Z=38)\ncolor([0.85, 0.55, 0.15, 1.0])\ntranslate([0, 0, 38])\ndifference() {\n    cube([42, 18, 22]);\n    translate([6, -1, 5]) cube([30, 20, 18]);\n    translate([-1, 9, 15]) rotate([0, 90, 0]) cylinder(r = 3, h = 44);\n}\n// 4. Camera tripod cradle (floating at Z=68)\ncolor([0.78, 0.22, 0.25, 1.0])\ntranslate([0, 0, 68])\ndifference() {\n    cube([32, 24, 10]);\n    translate([4, 4, 4]) cube([24, 16, 8]);\n    translate([16, 12, -1]) cylinder(r = 3.2, h = 8);\n}\n",
+  "expected_min": [
+    -19.0,
+    -15.0,
+    -4.0
+  ],
+  "expected_max": [
+    42.0,
+    24.0,
+    78.0
+  ],
+  "expected_volume": 23936.489,
+  "volume_tol": 359.047,
+  "bbox_tol": 0.05,
+  "expected_watertight": true,
+  "expected_euler": -12,
+  "verify_plate": true,
+  "plate_bed": "220x220",
+  "plate_spacing": 5.0,
+  "expected_plate_all_fit": true,
+  "expected_plate_parts": 4,
+  "expected_plate_overflows": 0,
+  "expected_plate_floating_eliminated": 3,
+  "expected_bom_parts": 4
+}
