@@ -1,0 +1,20 @@
+{
+  "scad": "$fn = 12;\ndifference() {\n    union() {\n        // Main coldplate body (56x38x9)\n        translate([-28, -19, 0]) cube([56, 38, 9]);\n        // 4 corner mounting ears\n        for (sx = [-28, 28], sy = [-19, 19])\n            translate([sx, sy, 0]) cylinder(r = 5.5, h = 6);\n    }\n    // Recessed liquid flow chamber\n    translate([-22, -13, 3.0]) cube([44, 26, 7]);\n    // Perimeter O-ring gasket groove surrounding flow chamber\n    difference() {\n        translate([-25.2, -16.2, 7.2]) cube([50.4, 32.4, 3]);\n        translate([-23.4, -14.4, 6.8]) cube([46.8, 28.8, 4]);\n    }\n    // 4 corner M4 mounting holes\n    for (sx = [-28, 28], sy = [-19, 19])\n        translate([sx, sy, -1]) cylinder(r = 2.2, h = 9);\n}\n// Staggered 4x3 hexagonal thermal pin-fin array inside the chamber (flush on Z=3 floor)\nfor (ix = [0 : 3], iy = [0 : 2])\n    translate([-13 + ix * 8.5 + (iy % 2) * 2.5, -7 + iy * 7, 3.0])\n        cylinder(r = 1.7, h = 5.5, $fn = 6);\n",
+  "expected_min": [
+    -33.5,
+    -24.5,
+    0.0
+  ],
+  "expected_max": [
+    33.5,
+    24.5,
+    9.0
+  ],
+  "expected_volume": 13526.321,
+  "volume_tol": 67.632,
+  "bbox_tol": 0.05,
+  "expected_euler": -6,
+  "expected_watertight": true,
+  "verify_check_print": true,
+  "expected_printable": true
+}

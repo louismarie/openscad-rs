@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 24;\ndifference() {\n    union() {\n        // Main housing cube (52x40x36)\n        translate([-26, -20, 0]) cube([52, 40, 36]);\n        // Side mounting foot flanges\n        translate([-36, -20, 0]) cube([72, 40, 8]);\n    }\n    // 28mm SFU1605 nut barrel bore along Y\n    translate([0, -22, 18]) rotate([-90, 0, 0]) cylinder(r = 14.1, h = 44);\n    // 6-hole flange pattern around barrel on front face (PCD 38mm)\n    for (a = [30 : 60 : 330])\n        translate([19 * cos(a), -21, 18 + 19 * sin(a)])\n            rotate([-90, 0, 0]) cylinder(r = 2.4, h = 12, $fn = 16);\n    // 4 baseplate M5 mounting bores\n    for (sx = [-31, 31], sy = [-12, 12])\n        translate([sx, sy, -1]) cylinder(r = 2.7, h = 11);\n    // Top grease lubrication port into barrel\n    translate([0, 0, 28]) cylinder(r = 2.2, h = 10);\n}\n",
+  "expected_min": [
+    -36.0,
+    -20.0,
+    0.0
+  ],
+  "expected_max": [
+    36.0,
+    20.0,
+    36.0
+  ],
+  "expected_volume": 54927.501,
+  "volume_tol": 274.638,
+  "bbox_tol": 0.05,
+  "expected_euler": -10,
+  "expected_watertight": true
+}

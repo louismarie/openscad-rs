@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 24;\ndifference() {\n    union() {\n        // Main fork body\n        cube([34, 22, 16], center = true);\n        // Dovetail side guide gibs\n        for (sy = [-11, 11])\n            translate([0, sy, 0])\n                rotate([0, 90, 0])\n                    linear_extrude(height = 34, center = true)\n                        polygon(points = [[-4, -2.5], [4, -2.5], [2.5, 2.5], [-2.5, 2.5]]);\n    }\n    // Idler pulley belt fork pocket\n    translate([6, 0, 0]) cube([24, 11, 18], center = true);\n    // Vertical M5 idler axle bore through both fork cheeks\n    translate([10, 0, 0]) cylinder(r = 2.6, h = 20, center = true);\n    // Axial M4 tension screw bore at back\n    translate([-18, 0, 0]) rotate([0, 90, 0]) cylinder(r = 2.2, h = 16);\n    // Captive hex nut pocket for tension leadscrew\n    translate([-10.5, 0, 0]) rotate([0, 90, 0]) cylinder(r = 4.1, h = 3.6, $fn = 6);\n}\n",
+  "expected_min": [
+    -17.0,
+    -13.5,
+    -8.0
+  ],
+  "expected_max": [
+    17.0,
+    13.5,
+    8.0
+  ],
+  "expected_volume": 8756.536,
+  "volume_tol": 43.783,
+  "bbox_tol": 0.05,
+  "expected_euler": 0,
+  "expected_watertight": true
+}

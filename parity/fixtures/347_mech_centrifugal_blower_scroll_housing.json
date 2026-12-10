@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 24;\nvolute_outer = [for (i = [0 : 28]) let(a = i * 360 / 29, r = 17 + 7.5 * (i / 28)) [r * cos(a), r * sin(a)]];\nvolute_inner = [for (i = [0 : 28]) let(a = i * 360 / 29, r = 14.5 + 7.5 * (i / 28)) [r * cos(a), r * sin(a)]];\ndifference() {\n    union() {\n        // Scroll volute outer casing\n        linear_extrude(height = 14) polygon(volute_outer);\n        // Tangential discharge duct nozzle\n        translate([14, 0, 0]) cube([20, 14, 14]);\n        // 3 mounting ears around scroll\n        for (a = [90, 210, 310])\n            rotate([0, 0, a])\n                hull() {\n                    translate([18, 0, 0]) cylinder(r = 4, h = 4);\n                    translate([27, 0, 0]) cylinder(r = 4.2, h = 4);\n                }\n    }\n    // Hollow internal scroll cavity\n    translate([0, 0, 2]) linear_extrude(height = 10) polygon(volute_inner);\n    // Tangential exhaust air channel\n    translate([12, 2.5, 2]) cube([24, 9.0, 10]);\n    // Circular axial air intake opening in top cover\n    translate([0, 0, 10]) cylinder(r = 11.5, h = 6);\n    // 3 mounting ear holes\n    for (a = [90, 210, 310])\n        rotate([0, 0, a])\n            translate([27, 0, -1]) cylinder(r = 1.8, h = 6, $fn = 16);\n}\n",
+  "expected_min": [
+    -27.583,
+    -24.867,
+    0.0
+  ],
+  "expected_max": [
+    34.0,
+    31.2,
+    14.0
+  ],
+  "expected_volume": 10147.695,
+  "volume_tol": 50.738,
+  "bbox_tol": 0.05,
+  "expected_euler": -8,
+  "expected_watertight": true
+}

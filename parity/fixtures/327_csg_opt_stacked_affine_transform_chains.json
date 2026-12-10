@@ -1,0 +1,20 @@
+{
+  "scad": "$fn = 20;\nmodule folded_lug(angle_z) {\n    translate([20, 15, 0])\n        translate([-20, -15, 0])\n            rotate([0, 0, angle_z])\n                translate([18, 0, 0])\n                    color(\"steelblue\")\n                        scale([1.2, 1.0, 1.0])\n                            mirror([0, 1, 0])\n                                mirror([0, 1, 0])\n                                    multmatrix([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]])\n                                        difference() {\n                                            cube([12, 8, 6], center = true);\n                                            cylinder(r = 2.0, h = 10, center = true);\n                                        }\n}\nunion() {\n    difference() {\n        cylinder(r = 15, h = 6, center = true);\n        cylinder(r = 6, h = 10, center = true);\n    }\n    for (a = [0 : 90 : 270])\n        folded_lug(a);\n}\n",
+  "expected_min": [
+    -25.2,
+    -25.2,
+    -3.0
+  ],
+  "expected_max": [
+    25.2,
+    25.2,
+    3.0
+  ],
+  "expected_volume": 5167.485,
+  "volume_tol": 25.837,
+  "bbox_tol": 0.05,
+  "expected_euler": -8,
+  "expected_watertight": true,
+  "verify_csg_opt": true,
+  "expected_min_transforms_folded": 16
+}

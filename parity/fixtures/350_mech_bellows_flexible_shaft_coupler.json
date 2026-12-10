@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 28;\ndifference() {\n    // Cylindrical coupler body (OD 24mm, length 32mm)\n    cylinder(r = 12, h = 32);\n    // Central 8mm shaft bore\n    translate([0, 0, -1]) cylinder(r = 4.05, h = 34);\n    // 4 alternating orthogonal flexure relief slots (2 pairs rotated 90 deg)\n    for (k = [0 : 3]) {\n        z_pos = 9.0 + k * 4.5;\n        rot = (k % 2) * 90;\n        rotate([0, 0, rot]) {\n            translate([-14, -14, z_pos]) cube([28, 10.5, 1.8]);\n            translate([-14, 3.5, z_pos]) cube([28, 10.5, 1.8]);\n        }\n    }\n    // Dual M3 radial set-screw bores in top & bottom hubs\n    for (sz = [4, 28])\n        translate([0, 0, sz]) rotate([0, 90, 0]) cylinder(r = 1.6, h = 15, $fn = 16);\n}\n",
+  "expected_min": [
+    -12.0,
+    -12.0,
+    0.0
+  ],
+  "expected_max": [
+    12.0,
+    12.0,
+    32.0
+  ],
+  "expected_volume": 10573.443,
+  "volume_tol": 52.867,
+  "bbox_tol": 0.05,
+  "expected_euler": -20,
+  "expected_watertight": true
+}

@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 24;\ndifference() {\n    union() {\n        // Central drive hub\n        cylinder(r = 9.5, h = 14);\n        // 3 curved swept rotor arms (each formed by chained hull segments)\n        for (k = [0 : 2])\n            rotate([0, 0, k * 120]) {\n                hull() {\n                    cylinder(r = 5.0, h = 9);\n                    rotate([0, 0, 18]) translate([11, 0, 0]) cylinder(r = 4.5, h = 9);\n                }\n                hull() {\n                    rotate([0, 0, 18]) translate([11, 0, 0]) cylinder(r = 4.5, h = 9);\n                    rotate([0, 0, 34]) translate([19, 0, 0]) cylinder(r = 5.2, h = 12);\n                }\n            }\n    }\n    // Central 6mm motor D-shaft bore\n    difference() {\n        translate([0, 0, -1]) cylinder(r = 3.1, h = 17);\n        translate([2.3, -4, -1]) cube([2.5, 8, 17]);\n    }\n    // 3 roller axle bores + bearing relief pockets\n    for (k = [0 : 2])\n        rotate([0, 0, k * 120 + 34])\n            translate([19, 0, -1]) {\n                cylinder(r = 2.1, h = 15);\n                translate([0, 0, 10]) cylinder(r = 3.8, h = 4);\n            }\n}\n",
+  "expected_min": [
+    -22.264,
+    -24.141,
+    0.0
+  ],
+  "expected_max": [
+    20.939,
+    15.812,
+    14.0
+  ],
+  "expected_volume": 7793.387,
+  "volume_tol": 38.967,
+  "bbox_tol": 0.05,
+  "expected_euler": -6,
+  "expected_watertight": true
+}

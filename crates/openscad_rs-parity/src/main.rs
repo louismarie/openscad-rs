@@ -3,13 +3,14 @@
 use clap::{Parser, Subcommand};
 use openscad_rs_core::{
     analyze_geometry_2d, analyze_mesh, arrange_build_plate, build_assembly_bom, check_printability,
-    compile_scad_full, export_3mf, export_dxf, export_dxf_lines, export_obj, export_off,
-    export_stl_ascii, export_stl_binary, export_svg, export_svg_with_options, import_3mf,
-    import_dxf, import_obj, import_off, import_stl, inspect_3mf_zip, inspect_png, parse_bed_spec,
-    parse_camera, parse_define_arg, parse_imgsize, parse_openscad_svg_2d, parse_projection,
-    parse_shading, render_contact_sheet_png, render_mesh_png, simplify_mesh, CameraSpec,
-    CompileOptions, MeshMetrics, PlateOptions, PrintCheckOptions, RenderOptions, SimplifyOptions,
-    SvgExportOptions, OPENSCAD_DEFAULT_BG,
+    compile_scad_full, compile_scad_raw_csg, eval_csg_tree, eval_csg_tree_unoptimized, export_3mf,
+    export_3mf_assembly, export_dxf, export_dxf_lines, export_obj, export_off, export_stl_ascii,
+    export_stl_binary, export_svg, export_svg_with_options, import_3mf, import_3mf_assembly,
+    import_dxf, import_obj, import_off, import_stl, inspect_3mf_zip, inspect_png,
+    optimize_csg_tree, parse_bed_spec, parse_camera, parse_define_arg, parse_imgsize,
+    parse_openscad_svg_2d, parse_projection, parse_shading, render_contact_sheet_png,
+    render_mesh_png, simplify_mesh, CameraSpec, CompileOptions, MeshMetrics, PlateOptions,
+    PrintCheckOptions, RenderOptions, SimplifyOptions, SvgExportOptions, OPENSCAD_DEFAULT_BG,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -149,6 +150,24 @@ struct Fixture {
     simplify_min_reduction_pct: Option<f64>,
     #[serde(default)]
     simplify_max_volume_err_pct: Option<f64>,
+    #[serde(default)]
+    verify_3mf_multi: Option<bool>,
+    #[serde(default)]
+    expected_3mf_objects: Option<usize>,
+    #[serde(default)]
+    expected_3mf_materials: Option<usize>,
+    #[serde(default)]
+    expected_3mf_all_watertight: Option<bool>,
+    #[serde(default)]
+    verify_csg_opt: Option<bool>,
+    #[serde(default)]
+    expected_min_transforms_folded: Option<usize>,
+    #[serde(default)]
+    expected_min_subtractors_pruned: Option<usize>,
+    #[serde(default)]
+    expected_min_intersections_pruned: Option<usize>,
+    #[serde(default)]
+    expected_min_empty_eliminated: Option<usize>,
     #[serde(default)]
     expected_error: Option<String>,
     #[serde(default)]
@@ -811,6 +830,12 @@ fn eval_fixture(
     }
 
     // 3D mode
+    let assembly_for_3mf = if fixture.verify_3mf_multi.unwrap_or(false) {
+        Some(compiled.to_3mf_assembly(Some("parity_assembly")))
+    } else {
+        None
+    };
+    let csg_opt_stats = compiled.csg_opt_stats.clone();
     let mesh = compiled.mesh;
     let stl_bytes = export_stl_binary(&mesh);
     let expected_stl_len = 84 + 50 * mesh.triangles.len();
@@ -1137,6 +1162,145 @@ fn eval_fixture(
             sr.report.volume_error_pct,
             sm.is_watertight,
             sm.euler_characteristic
+        ));
+    }
+
+    if let Some(ref assembly) = assembly_for_3mf {
+        let zbytes = export_3mf_assembly(assembly);
+        let entries = inspect_3mf_zip(&zbytes)?;
+        let xml_ok = entries.get("3D/3dmodel.model").is_some_and(|xml| {
+            let has_palette = assembly.materials.is_empty()
+                || (xml.contains("<basematerials id=\"1\">")
+                    && assembly.materials.iter().all(|mat| {
+                        xml.contains(&format!("displaycolor=\"{}\"", mat.display_color))
+                    }));
+            let obj_count_ok = xml.matches("<object ").count() == assembly.objects.len();
+            let build_items_ok = xml.matches("<item ").count() == assembly.objects.len();
+            xml.contains("<model unit=\"millimeter\"")
+                && has_palette
+                && obj_count_ok
+                && build_items_ok
+        });
+
+        let rt_asm = import_3mf_assembly(&zbytes)?;
+        let rt_combined = import_3mf(&zbytes)?;
+        let rt_cm = analyze_mesh(&rt_combined);
+
+        let mut multi_ok = entries.contains_key("[Content_Types].xml")
+            && entries.contains_key("_rels/.rels")
+            && xml_ok
+            && rt_asm.objects.len() == assembly.objects.len()
+            && rt_asm.materials.len() == assembly.materials.len()
+            && rt_asm.total_triangles == assembly.total_triangles;
+
+        for (orig_obj, rt_obj) in assembly.objects.iter().zip(rt_asm.objects.iter()) {
+            let obj_tol = (orig_obj.volume_mm3 * 1e-3).max(1e-2);
+            if orig_obj.triangle_count != rt_obj.triangle_count
+                || orig_obj.color_hex != rt_obj.color_hex
+                || (orig_obj.volume_mm3 - rt_obj.volume_mm3).abs() > obj_tol
+                || (orig_obj.is_watertight && !rt_obj.is_watertight)
+            {
+                multi_ok = false;
+            }
+        }
+        if let Some(exp_objs) = fixture.expected_3mf_objects {
+            if rt_asm.objects.len() != exp_objs {
+                multi_ok = false;
+            }
+        }
+        if let Some(exp_mats) = fixture.expected_3mf_materials {
+            if rt_asm.materials.len() != exp_mats {
+                multi_ok = false;
+            }
+        }
+        if let Some(exp_wt) = fixture.expected_3mf_all_watertight {
+            if rt_asm.all_watertight() != exp_wt {
+                multi_ok = false;
+            }
+        }
+        let vol_tol = (m.volume * 1e-3).max(1e-2);
+        if (rt_asm.total_volume_mm3 - m.volume).abs() > vol_tol
+            || (rt_cm.volume - m.volume).abs() > vol_tol
+        {
+            multi_ok = false;
+        }
+        if !multi_ok {
+            reasons.push("3mf_multi");
+        }
+        png_note.push_str(&format!(
+            " 3mf_multi({}objs/{}mats,wt={},tris={})",
+            rt_asm.objects.len(),
+            rt_asm.materials.len(),
+            rt_asm.all_watertight(),
+            rt_asm.total_triangles
+        ));
+    }
+
+    if fixture.verify_csg_opt.unwrap_or(false) {
+        let raw_tree = compile_scad_raw_csg(&fixture.scad, &opts)?;
+        let (opt_tree, opt_stats) = optimize_csg_tree(&raw_tree);
+        let unopt_mesh = eval_csg_tree_unoptimized(&raw_tree);
+        let opt_mesh = eval_csg_tree(&opt_tree);
+        let um = analyze_mesh(&unopt_mesh);
+        let om = analyze_mesh(&opt_mesh);
+
+        let vol_tol = (um.volume * 1e-6).max(1e-4);
+        let mut opt_ok = (om.volume - um.volume).abs() <= vol_tol
+            && (om.volume - m.volume).abs() <= vol_tol
+            && om.is_watertight == um.is_watertight
+            && om.euler_characteristic == um.euler_characteristic
+            && check_vec3_close(om.bbox_min, um.bbox_min, 1e-4)
+            && check_vec3_close(om.bbox_max, um.bbox_max, 1e-4);
+
+        let effective_folded = opt_stats
+            .transforms_folded
+            .max(csg_opt_stats.transforms_folded);
+        let effective_pruned = opt_stats
+            .difference_subtractors_pruned
+            .max(csg_opt_stats.difference_subtractors_pruned);
+        let effective_inter = opt_stats
+            .intersections_short_circuited
+            .max(csg_opt_stats.intersections_short_circuited);
+        let effective_empty = opt_stats
+            .empty_subtrees_eliminated
+            .max(csg_opt_stats.empty_subtrees_eliminated);
+
+        if let Some(min_f) = fixture.expected_min_transforms_folded {
+            if effective_folded < min_f {
+                opt_ok = false;
+            }
+        }
+        if let Some(min_p) = fixture.expected_min_subtractors_pruned {
+            if effective_pruned < min_p {
+                opt_ok = false;
+            }
+        }
+        if let Some(min_i) = fixture.expected_min_intersections_pruned {
+            if effective_inter < min_i {
+                opt_ok = false;
+            }
+        }
+        if let Some(min_e) = fixture.expected_min_empty_eliminated {
+            if effective_empty < min_e {
+                opt_ok = false;
+            }
+        }
+        if !opt_ok {
+            reasons.push("csg_opt");
+        }
+        let dv_pct = if um.volume.abs() > 1e-12 {
+            ((om.volume - um.volume).abs() / um.volume.abs()) * 100.0
+        } else {
+            0.0
+        };
+        png_note.push_str(&format!(
+            " csg_opt(nodes={}->{},fold={},sub_prune={},int_sc={},dV={:.3}%)",
+            opt_stats.raw_node_count,
+            opt_stats.optimized_node_count,
+            effective_folded,
+            effective_pruned,
+            effective_inter,
+            dv_pct
         ));
     }
 
@@ -1557,6 +1721,71 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     warmup_qem.report.simplified_euler,
                     warmup_qem.report.volume_error_pct
                 );
+
+                // Multi-Material / Multi-Color 3MF Assembly Export + Round-Trip benchmark.
+                let multi_scad = r##"
+                    $fn = 24;
+                    color("#1D3557") difference() { cube([48, 32, 10]); translate([3, 3, 2]) cube([42, 26, 9]); }
+                    color("#E63946") translate([3, 3, 10]) difference() { cube([42, 26, 2]); translate([2, 2, -1]) cube([38, 22, 4]); }
+                    color("#90E0EF", 0.7) translate([10, 10, 2]) cylinder(r = 2.5, h = 10);
+                "##;
+                let multi_compiled = compile_scad_full(multi_scad, &CompileOptions::default())?;
+                let multi_asm = multi_compiled.to_3mf_assembly(Some("enclosure_kit"));
+                let warmup_3mf = export_3mf_assembly(&multi_asm);
+                let rt_3mf = import_3mf_assembly(&warmup_3mf)?;
+                let t_3mf = Instant::now();
+                for _ in 0..iters {
+                    let b = export_3mf_assembly(&multi_asm);
+                    let _ = import_3mf_assembly(&b)?;
+                }
+                let avg_3mf_ms = t_3mf.elapsed().as_secs_f64() * 1000.0 / (iters as f64);
+                println!(
+                    "Multi-Material 3MF Export+Import ({} objects, {} materials, {} tris): avg {:.2} ms ({} bytes, all_wt={})",
+                    rt_3mf.objects.len(),
+                    rt_3mf.materials.len(),
+                    rt_3mf.total_triangles,
+                    avg_3mf_ms,
+                    warmup_3mf.len(),
+                    rt_3mf.all_watertight()
+                );
+
+                // CSG Scene-Graph Optimizer & Disjoint AABB Pruning benchmark (100-hole + 80 off-plate cutouts + 4-deep transforms).
+                let opt_scad = r#"
+                    $fn = 20;
+                    difference() {
+                        cube([60, 40, 6]);
+                        for (ix = [0 : 9], iy = [0 : 9])
+                            translate([ix * 20 + 6, iy * 20 + 6, -1])
+                                rotate([0, 0, 15])
+                                    scale([1, 1, 1])
+                                        translate([0, 0, 0])
+                                            cylinder(r = 2.2, h = 8);
+                    }
+                "#;
+                let raw_opt_tree = compile_scad_raw_csg(opt_scad, &CompileOptions::default())?;
+                let t_unopt = Instant::now();
+                let unopt_m = eval_csg_tree_unoptimized(&raw_opt_tree);
+                let unopt_ms = t_unopt.elapsed().as_secs_f64() * 1000.0;
+                let t_opt = Instant::now();
+                let (opt_tree_b, opt_stats_b) = optimize_csg_tree(&raw_opt_tree);
+                let opt_m = eval_csg_tree(&opt_tree_b);
+                let opt_ms = t_opt.elapsed().as_secs_f64() * 1000.0;
+                let um_b = analyze_mesh(&unopt_m);
+                let om_b = analyze_mesh(&opt_m);
+                let dv_opt_pct = if um_b.volume > 1e-12 {
+                    ((om_b.volume - um_b.volume).abs() / um_b.volume) * 100.0
+                } else {
+                    0.0
+                };
+                println!(
+                    "CSG Scene-Graph Optimizer (100 cutouts, {} pruned, {} transforms folded): opt {:.2} ms vs unopt {:.2} ms ({:.2}x, dV={:.3}%)",
+                    opt_stats_b.difference_subtractors_pruned,
+                    opt_stats_b.transforms_folded,
+                    opt_ms,
+                    unopt_ms,
+                    unopt_ms / opt_ms.max(0.001),
+                    dv_opt_pct
+                );
             }
 
             // Head-to-head live oracle comparison when upstream OpenSCAD (CLI or Docker) is available.
@@ -1613,6 +1842,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         || c.id.contains("bolt_nut")
                         || c.id.contains("flexure")
                         || c.id.contains("camera_cage")
+                        || c.id.contains("3mf_multi")
+                        || c.id.contains("csg_opt")
+                        || c.id.contains("mgn12")
+                        || c.id.contains("peristaltic")
+                        || c.id.contains("fluid_manifold")
                     {
                         if let Some(ous) = c.oracle_elapsed_us {
                             let sp = (ous as f64) / (c.elapsed_us.max(1) as f64);

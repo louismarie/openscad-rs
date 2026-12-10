@@ -1451,12 +1451,87 @@ pub fn csg_union_many(meshes: Vec<TriangleMesh>) -> TriangleMesh {
 }
 
 /// Balanced binary-tree union reduction for overlapping solids (keeps BSP trees shallow).
+///
+/// When a connected component contains 3+ solids (e.g. an enclosure body plus N pairwise-disjoint
+/// standoffs, fins, or bosses), greedily packs pairwise AABB-disjoint subsets into single merged
+/// meshes first so coplanar interfaces are split once instead of N sequential times.
 fn reduce_union_balanced(mut group: Vec<TriangleMesh>) -> TriangleMesh {
     if group.is_empty() {
         return TriangleMesh::empty();
     }
     if group.len() == 1 {
         return group.into_iter().next().unwrap_or_default();
+    }
+    if group.len() >= 3 {
+        let n = group.len();
+        let aabbs: Vec<Aabb> = group.iter().map(TriangleMesh::aabb).collect();
+        let mut degree = vec![0usize; n];
+        for i in 0..n {
+            let Some(ai) = aabbs.get(i) else {
+                continue;
+            };
+            for j in (i + 1)..n {
+                let Some(aj) = aabbs.get(j) else {
+                    continue;
+                };
+                if ai.overlaps(aj, EPS) {
+                    if let Some(d) = degree.get_mut(i) {
+                        *d += 1;
+                    }
+                    if let Some(d) = degree.get_mut(j) {
+                        *d += 1;
+                    }
+                }
+            }
+        }
+        let mut order: Vec<usize> = (0..n).collect();
+        order.sort_by_key(|&i| (degree.get(i).copied().unwrap_or(0), i));
+
+        let mut buckets: Vec<Vec<usize>> = Vec::new();
+        for idx in order {
+            let Some(ai) = aabbs.get(idx) else {
+                continue;
+            };
+            let mut placed = false;
+            for bucket in &mut buckets {
+                let disjoint = bucket
+                    .iter()
+                    .all(|&other| aabbs.get(other).is_some_and(|ao| !ai.overlaps(ao, EPS)));
+                if disjoint {
+                    bucket.push(idx);
+                    placed = true;
+                    break;
+                }
+            }
+            if !placed {
+                buckets.push(vec![idx]);
+            }
+        }
+
+        if buckets.len() < n {
+            for b in &mut buckets {
+                b.sort_unstable();
+            }
+            buckets.sort_by_key(|b| b.first().copied().unwrap_or(usize::MAX));
+            let mut slots: Vec<Option<TriangleMesh>> = group.into_iter().map(Some).collect();
+            let mut packed = Vec::with_capacity(buckets.len());
+            for bucket in buckets {
+                let mut parts = Vec::with_capacity(bucket.len());
+                for idx in bucket {
+                    if let Some(m) = slots.get_mut(idx).and_then(Option::take) {
+                        parts.push(m);
+                    }
+                }
+                if parts.len() == 1 {
+                    if let Some(only) = parts.into_iter().next() {
+                        packed.push(only);
+                    }
+                } else if !parts.is_empty() {
+                    packed.push(merge_many_meshes(parts));
+                }
+            }
+            group = packed;
+        }
     }
     while group.len() > 1 {
         let mut next = Vec::with_capacity(group.len().div_ceil(2));

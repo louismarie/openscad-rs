@@ -1,0 +1,25 @@
+{
+  "scad": "$fn = 12;\n// Material 1: Dark aluminum baseplate with pruned 6x6 drill array (only 9 hit plate)\ncolor(\"#2B2D42\")\ndifference() {\n    cube([38, 38, 4]);\n    for (ix = [0 : 5], iy = [0 : 5])\n        translate([7 + ix * 12, 7 + iy * 12, -1])\n            cylinder(r = 1.8, h = 6);\n}\n// Material 2: Copper finned heatsink block seated flush on Z=4 via stacked transforms\ncolor(\"#B87333\")\ntranslate([4, 4, 4])\n    rotate([0, 0, 0])\n        scale([1, 1, 1])\n            union() {\n                cube([30, 30, 2.5]);\n                for (k = [0 : 4])\n                    translate([k * 6.5, 0, 2.5]) cube([2.5, 30, 8.0]);\n            }\n// Material 3: Crimson retention clip seated beside baseplate + guarded empty intersection\ncolor(\"#D90429\")\nunion() {\n    translate([42, 4, 0])\n        difference() {\n            cube([10, 30, 6]);\n            translate([3, 4, -1]) cube([8, 22, 8]);\n        }\n    intersection() {\n        translate([120, 0, 0]) cube([6, 6, 6]);\n        translate([150, 0, 0]) cube([6, 6, 6]);\n    }\n}\n",
+  "expected_min": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "expected_max": [
+    52.0,
+    38.0,
+    14.5
+  ],
+  "expected_volume": 11552.08,
+  "volume_tol": 57.76,
+  "bbox_tol": 0.05,
+  "expected_euler": 4,
+  "expected_watertight": true,
+  "verify_csg_opt": true,
+  "expected_min_subtractors_pruned": 25,
+  "expected_min_intersections_pruned": 1,
+  "verify_3mf_multi": true,
+  "expected_3mf_objects": 3,
+  "expected_3mf_materials": 3,
+  "expected_3mf_all_watertight": true
+}

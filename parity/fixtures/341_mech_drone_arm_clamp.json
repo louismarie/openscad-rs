@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 24;\ndifference() {\n    union() {\n        // Main cylindrical clamp sleeve around 16mm boom\n        cylinder(r = 11.5, h = 18, center = true);\n        // Dual pinch clamping ears\n        translate([11, 0, 0]) cube([10, 11, 18], center = true);\n        // Opposite flat carbon frame mounting tab\n        translate([-13.5, 0, 0]) cube([11, 18, 12], center = true);\n    }\n    // 16mm carbon boom bore\n    cylinder(r = 8.05, h = 22, center = true);\n    // Split clamping kerf slot through ears\n    translate([12, 0, 0]) cube([16, 2.2, 22], center = true);\n    // Dual M3 pinch-bolt bores across ears\n    for (sz = [-4.5, 4.5])\n        translate([13.5, 0, sz]) rotate([90, 0, 0]) cylinder(r = 1.65, h = 16, center = true);\n    // 2 frame mounting bores on opposite tab\n    for (sy = [-5, 5])\n        translate([-15.5, sy, 0]) cylinder(r = 1.65, h = 16, center = true);\n    // Wire relief channel along inner bore\n    translate([0, 8.2, 0]) cylinder(r = 1.6, h = 22, center = true);\n}\n",
+  "expected_min": [
+    -19.0,
+    -11.5,
+    -9.0
+  ],
+  "expected_max": [
+    16.0,
+    11.5,
+    9.0
+  ],
+  "expected_volume": 5921.714,
+  "volume_tol": 29.609,
+  "bbox_tol": 0.05,
+  "expected_euler": -10,
+  "expected_watertight": true
+}

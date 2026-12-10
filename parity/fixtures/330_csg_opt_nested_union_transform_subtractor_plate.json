@@ -1,0 +1,20 @@
+{
+  "scad": "$fn = 10;\ndifference() {\n    cube([44, 44, 6]);\n    translate([6, 6, -1])\n    union() {\n        for (ix = [0 : 7], iy = [0 : 5])\n            translate([ix * 10, iy * 10, 0])\n                cylinder(r = 2.0, h = 8);\n    }\n}\n",
+  "expected_min": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "expected_max": [
+    44.0,
+    44.0,
+    6.0
+  ],
+  "expected_volume": 10487.452,
+  "volume_tol": 52.437,
+  "bbox_tol": 0.05,
+  "expected_euler": -30,
+  "expected_watertight": true,
+  "verify_csg_opt": true,
+  "expected_min_subtractors_pruned": 23
+}

@@ -1,0 +1,20 @@
+{
+  "scad": "$fn = 24;\ndifference() {\n    // Chamfered outer carriage block (27x42x10)\n    linear_extrude(height = 10)\n        offset(delta = 1.2, chamfer = true)\n            square([24.6, 39.6], center = true);\n    // Central MGN12 rail guide slot with raceway relief\n    translate([-6.2, -23, -1]) cube([12.4, 46, 5.2]);\n    translate([-7.0, -23, 1.8]) cube([14.0, 46, 1.8]);\n    // 4x M3 top carriage mounting bores (20x20mm pattern)\n    for (sx = [-10, 10], sy = [-10, 10])\n        translate([sx, sy, 3.5]) cylinder(r = 1.65, h = 8);\n    // Front & rear recessed dust-wiper pockets\n    for (sy = [-21, 21])\n        translate([0, sy, 4.5]) cube([16, 2.2, 5.5], center = true);\n    // End lube port bore\n    translate([0, 18, 7.2]) rotate([-90, 0, 0]) cylinder(r = 1.4, h = 6);\n}\n",
+  "expected_min": [
+    -13.5,
+    -21.0,
+    -0.0
+  ],
+  "expected_max": [
+    13.5,
+    21.0,
+    10.0
+  ],
+  "expected_volume": 8666.763,
+  "volume_tol": 43.334,
+  "bbox_tol": 0.05,
+  "expected_euler": 2,
+  "expected_watertight": true,
+  "verify_check_print": true,
+  "expected_printable": true
+}

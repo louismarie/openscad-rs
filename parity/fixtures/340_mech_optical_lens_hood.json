@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 36;\ndifference() {\n    union() {\n        // Rear bayonet mounting collar\n        cylinder(r = 23, h = 5);\n        // Flared optical hood cone\n        translate([0, 0, 5]) cylinder(r1 = 22.5, r2 = 28.5, h = 24);\n    }\n    // Inner optical clear bore + flared cone\n    translate([0, 0, -1]) cylinder(r = 19.5, h = 7);\n    translate([0, 0, 4.8]) cylinder(r1 = 19.8, r2 = 26.0, h = 25.5);\n    // 4 sculpted petal cutouts (deep side cutouts on Y, shallow on X)\n    for (sy = [-1, 1])\n        translate([0, sy * 29, 25])\n            rotate([90, 0, 0])\n                cylinder(r = 11.5, h = 22, center = true);\n    for (sx = [-1, 1])\n        translate([sx * 29, 0, 29])\n            rotate([0, 90, 0])\n                cylinder(r = 8.5, h = 22, center = true);\n    // 3 bayonet lock notch keys around collar\n    for (a = [0 : 120 : 240])\n        rotate([0, 0, a])\n            translate([20.5, 0, 1.5]) cube([4, 5, 2.2], center = true);\n}\n",
+  "expected_min": [
+    -27.116,
+    -26.302,
+    -0.0
+  ],
+  "expected_max": [
+    27.116,
+    26.302,
+    29.0
+  ],
+  "expected_volume": 9798.384,
+  "volume_tol": 48.992,
+  "bbox_tol": 0.05,
+  "expected_euler": 0,
+  "expected_watertight": true
+}

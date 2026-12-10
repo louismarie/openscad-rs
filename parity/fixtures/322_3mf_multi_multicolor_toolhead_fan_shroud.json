@@ -1,0 +1,23 @@
+{
+  "scad": "$fn = 20;\n// Material 1: Dark PETG cooling fan shroud body with 40mm intake and angled air duct\ncolor(\"#222831\")\ndifference() {\n    union() {\n        cube([42, 42, 12], center = true);\n        translate([0, -24, -1]) cube([28, 10, 10], center = true);\n    }\n    // 40mm fan intake bore\n    cylinder(r = 17.5, h = 16, center = true);\n    // 4 fan screw bores\n    for (sx = [-16, 16], sy = [-16, 16])\n        translate([sx, sy, 0]) cylinder(r = 1.7, h = 16, center = true);\n    // Lower cooling exhaust slot\n    translate([0, -24, -1]) cube([22, 14, 5.5], center = true);\n}\n// Material 2: Crimson accent trim bar mounted flush on top face\ncolor(\"#D62828\")\ntranslate([-14, 15, 6]) cube([28, 4.5, 2.0]);\n// Material 3: Golden filament sensor entry guide funnel mounted on side ear\ncolor(\"#FCBF49\")\ntranslate([21, 0, -2])\nrotate([0, 90, 0])\ndifference() {\n    cylinder(r1 = 5.5, r2 = 3.5, h = 8);\n    translate([0, 0, -1]) cylinder(r = 1.6, h = 10);\n}\n",
+  "expected_min": [
+    -21.0,
+    -29.0,
+    -7.5
+  ],
+  "expected_max": [
+    29.0,
+    21.0,
+    8.0
+  ],
+  "expected_volume": 10877.2,
+  "volume_tol": 54.386,
+  "bbox_tol": 0.05,
+  "expected_euler": -10,
+  "expected_watertight": true,
+  "verify_3mf_multi": true,
+  "expected_3mf_objects": 3,
+  "expected_3mf_materials": 3,
+  "expected_3mf_all_watertight": true,
+  "verify_3mf": true
+}

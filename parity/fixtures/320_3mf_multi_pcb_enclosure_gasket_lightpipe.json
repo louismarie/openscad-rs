@@ -1,0 +1,24 @@
+{
+  "scad": "$fn = 24;\n// Material 1: Slate ABS/PETG PCB enclosure with corner standoffs, USB slot & LED bore\ncolor(\"#264653\")\ndifference() {\n    union() {\n        difference() {\n            linear_extrude(height = 14)\n                offset(r = 3, $fn = 16) square([52, 34], center = true);\n            translate([0, 0, 2.5])\n                linear_extrude(height = 13)\n                    offset(r = 1.5, $fn = 16) square([46, 28], center = true);\n        }\n        // 4 internal PCB mounting bosses\n        for (sx = [-19, 19], sy = [-10, 10])\n            translate([sx, sy, 2.5]) cylinder(r = 2.6, h = 5.0);\n    }\n    // Screw pilot bores inside bosses\n    for (sx = [-19, 19], sy = [-10, 10])\n        translate([sx, sy, 3.0]) cylinder(r = 1.1, h = 6.0);\n    // Side USB-C cutout\n    translate([26, 0, 8.5]) cube([10, 11, 5.5], center = true);\n    // Optical light-pipe floor alignment pocket (cleared so light-pipe sits cleanly)\n    translate([-10, 0, -1]) cylinder(r = 2.4, h = 4.5);\n}\n\n// Material 2: Elastomeric TPU orange perimeter gasket seated flush on Z=14 rim\ncolor(\"#E76F51\")\ntranslate([0, 0, 14.0])\ndifference() {\n    linear_extrude(height = 1.8)\n        offset(r = 2.6, $fn = 16) square([51, 33], center = true);\n    translate([0, 0, -1])\n        linear_extrude(height = 4.0)\n            offset(r = 1.6, $fn = 16) square([46.4, 28.4], center = true);\n}\n\n// Material 3: Translucent polycarbonate optical LED light-pipe (alpha=0.7 -> #90E0EFB3)\ncolor(\"#90E0EF\", 0.7)\ntranslate([-10, 0, 0])\nunion() {\n    cylinder(r = 2.4, h = 15.8);\n    translate([0, 0, 15.8]) cylinder(r1 = 2.4, r2 = 1.6, h = 1.2);\n}\n",
+  "expected_min": [
+    -29.0,
+    -20.0,
+    0.0
+  ],
+  "expected_max": [
+    29.0,
+    20.0,
+    17.0
+  ],
+  "expected_volume": 16286.549,
+  "volume_tol": 81.433,
+  "bbox_tol": 0.05,
+  "expected_euler": 0,
+  "expected_watertight": true,
+  "verify_3mf_multi": true,
+  "expected_3mf_objects": 3,
+  "expected_3mf_materials": 3,
+  "expected_3mf_all_watertight": true,
+  "verify_3mf": true,
+  "verify_png_sheet": true
+}

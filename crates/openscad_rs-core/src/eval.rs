@@ -1,5 +1,8 @@
 use crate::ast::{Arg, BinOp, Expr, ListElem, Modifier, Param, Stmt, UnaryOp};
-use crate::csg::{csg_difference_many, csg_intersection_many, csg_union_many};
+use crate::csg_opt::{
+    eval_csg_tree_with_color_groups_owned, optimize_and_eval_csg_tree_owned,
+    optimize_csg_tree_owned, CsgNode, CsgOptStats,
+};
 use crate::error::{ScadError, ScadResult};
 use crate::export::{import_obj, import_off, import_stl};
 use crate::extrude::{linear_extrude, rotate_extrude};
@@ -14,13 +17,15 @@ use crate::mesh::TriangleMesh;
 use crate::minkowski::{decompose_convex_2d, minkowski_2d, minkowski_3d};
 use crate::parser::{parse_expression, parse_program};
 use crate::primitives::{
-    fragments_for_radius, make_box, make_circle, make_cylinder_full, make_polygon, make_polyhedron,
-    make_sphere, make_square, Geometry2D,
+    fragments_for_radius, make_circle, make_polygon, make_polyhedron, make_square, Geometry2D,
 };
 use crate::projection::project_solids_to_2d;
 use crate::roof::{roof_extrude, RoofMethod};
 use crate::surface::{make_surface_from_dat, make_surface_from_png};
 use crate::text::{make_text_2d, measure_text_2d, TextParams};
+use crate::threemf_multi::{
+    build_3mf_assembly_from_groups, build_3mf_assembly_from_mesh, ThreeMfAssembly,
+};
 use rayon::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::PI;
@@ -85,13 +90,33 @@ pub fn parse_define_arg(entry: &str) -> ScadResult<(String, String)> {
 }
 
 /// Complete compilation output containing 3D mesh, 2D geometry, captured `echo()` messages,
-/// and canonical disk paths of resolved `include`/`use`/`import`/`surface` dependencies.
+/// canonical disk paths of resolved `include`/`use`/`import`/`surface` dependencies, preserved
+/// per-color watertight solid groups for multi-material 3MF, and CSG scene-graph optimizer stats.
 #[derive(Debug, Clone, Default)]
 pub struct CompileOutput {
     pub mesh: TriangleMesh,
     pub geometry_2d: Geometry2D,
     pub echoes: Vec<String>,
     pub dependencies: BTreeSet<PathBuf>,
+    /// Preserved per-color watertight solid groups prior to cross-color union (populated when a
+    /// scene contains multiple distinct `color(...)` branches).
+    pub color_groups: Vec<(Option<[u8; 4]>, TriangleMesh)>,
+    /// Scene-graph optimization diagnostics emitted during compilation.
+    pub csg_opt_stats: CsgOptStats,
+}
+
+impl CompileOutput {
+    /// Build a multi-material / multi-color [`ThreeMfAssembly`] ready for AMS/MMU slicers.
+    ///
+    /// Uses the preserved per-color watertight scene groups when available, or partitions
+    /// `self.mesh` by triangle color otherwise.
+    pub fn to_3mf_assembly(&self, title: Option<&str>) -> ThreeMfAssembly {
+        if !self.color_groups.is_empty() {
+            build_3mf_assembly_from_groups(&self.color_groups, title)
+        } else {
+            build_3mf_assembly_from_mesh(&self.mesh, title)
+        }
+    }
 }
 
 /// Captured OpenSCAD function literal (`function(x) x * 2`).
@@ -276,14 +301,17 @@ impl ScopeFrame {
 
 #[derive(Debug, Clone)]
 enum GeomNode {
-    Solid(TriangleMesh),
+    Solid(CsgNode),
     Shape2D(Geometry2D),
 }
 
 impl GeomNode {
     fn transform(&mut self, mat: &Mat4) {
         match self {
-            Self::Solid(m) => m.transform(mat),
+            Self::Solid(node) => {
+                let inner = std::mem::replace(node, CsgNode::Empty);
+                *node = inner.with_transform(*mat);
+            }
             Self::Shape2D(g) => g.transform(mat),
         }
     }
@@ -308,12 +336,19 @@ struct Evaluator {
     active_files: BTreeSet<String>,
     dependencies: Arc<Mutex<BTreeSet<PathBuf>>>,
     echoes: Vec<String>,
+    opt_stats: CsgOptStats,
     call_depth: usize,
     steps: usize,
     in_parallel_worker: bool,
 }
 
 impl Evaluator {
+    fn materialize_csg(&mut self, node: CsgNode) -> TriangleMesh {
+        let (mesh, stats) = optimize_and_eval_csg_tree_owned(node);
+        self.opt_stats.merge(&stats);
+        mesh
+    }
+
     fn new(opts: &CompileOptions) -> ScadResult<Self> {
         let mut root = ScopeFrame::new(1);
         root.vars.insert("PI".to_string(), Value::Number(PI));
@@ -337,6 +372,7 @@ impl Evaluator {
             active_files: BTreeSet::new(),
             dependencies: Arc::new(Mutex::new(BTreeSet::new())),
             echoes: Vec::new(),
+            opt_stats: CsgOptStats::default(),
             call_depth: 0,
             steps: 0,
             in_parallel_worker: false,
@@ -817,22 +853,23 @@ impl Evaluator {
                 let mut template = self.clone();
                 template.in_parallel_worker = true;
                 template.echoes.clear();
+                template.opt_stats = CsgOptStats::default();
                 let start_steps = template.steps;
 
-                type ParStmtOutput = (Vec<GeomNode>, Vec<String>, usize);
+                type ParStmtOutput = (Vec<GeomNode>, Vec<String>, CsgOptStats, usize);
                 let par_results: Vec<ScadResult<ParStmtOutput>> = exec_stmts
                     .par_iter()
                     .map(|stmt| {
                         let mut worker = template.clone();
                         let local_nodes = worker.eval_stmt(stmt)?;
                         let delta_steps = worker.steps.saturating_sub(start_steps);
-                        Ok((local_nodes, worker.echoes, delta_steps))
+                        Ok((local_nodes, worker.echoes, worker.opt_stats, delta_steps))
                     })
                     .collect();
 
                 let mut nodes = Vec::new();
                 for res in par_results {
-                    let (local_nodes, local_echoes, delta_steps) = res?;
+                    let (local_nodes, local_echoes, local_opt, delta_steps) = res?;
                     self.steps = self.steps.saturating_add(delta_steps);
                     if self.steps > MAX_STEPS {
                         return Err(ScadError::LimitExceeded(
@@ -841,6 +878,7 @@ impl Evaluator {
                     }
                     nodes.extend(local_nodes);
                     self.echoes.extend(local_echoes);
+                    self.opt_stats.merge(&local_opt);
                 }
                 return Ok(nodes);
             }
@@ -1061,13 +1099,14 @@ impl Evaluator {
                 Ok(out)
             }
             Stmt::IntersectionFor { bindings, body } => {
-                let mut iter_groups: Vec<TriangleMesh> = Vec::new();
+                let mut iter_groups: Vec<CsgNode> = Vec::new();
                 self.eval_intersection_for_bindings(bindings, 0, body, &mut iter_groups)?;
-                let res = csg_intersection_many(iter_groups);
-                if res.is_empty() {
+                if iter_groups.is_empty() {
                     Ok(Vec::new())
+                } else if iter_groups.len() == 1 {
+                    Ok(iter_groups.into_iter().map(GeomNode::Solid).collect())
                 } else {
-                    Ok(vec![GeomNode::Solid(res)])
+                    Ok(vec![GeomNode::Solid(CsgNode::Intersection(iter_groups))])
                 }
             }
             Stmt::ModuleCall {
@@ -1113,9 +1152,10 @@ impl Evaluator {
             let mut template = self.clone();
             template.in_parallel_worker = true;
             template.echoes.clear();
+            template.opt_stats = CsgOptStats::default();
             let start_steps = template.steps;
 
-            type ChunkOutput = (Vec<GeomNode>, Vec<String>, usize);
+            type ChunkOutput = (Vec<GeomNode>, Vec<String>, CsgOptStats, usize);
             let chunk_results: Vec<ScadResult<ChunkOutput>> = items
                 .par_chunks(chunk_size)
                 .map(|chunk| -> ScadResult<ChunkOutput> {
@@ -1130,12 +1170,12 @@ impl Evaluator {
                         r?;
                     }
                     let delta_steps = worker.steps.saturating_sub(start_steps);
-                    Ok((local_out, worker.echoes, delta_steps))
+                    Ok((local_out, worker.echoes, worker.opt_stats, delta_steps))
                 })
                 .collect();
 
             for res in chunk_results {
-                let (nodes, echoes, delta_steps) = res?;
+                let (nodes, echoes, local_opt, delta_steps) = res?;
                 self.steps = self.steps.saturating_add(delta_steps);
                 if self.steps > MAX_STEPS {
                     return Err(ScadError::LimitExceeded(
@@ -1144,6 +1184,7 @@ impl Evaluator {
                 }
                 out.extend(nodes);
                 self.echoes.extend(echoes);
+                self.opt_stats.merge(&local_opt);
             }
             return Ok(());
         }
@@ -1164,18 +1205,23 @@ impl Evaluator {
         bindings: &[(String, Expr)],
         idx: usize,
         body: &Stmt,
-        out: &mut Vec<TriangleMesh>,
+        out: &mut Vec<CsgNode>,
     ) -> ScadResult<()> {
         let Some((var_name, iter_expr)) = bindings.get(idx) else {
             let nodes = self.eval_stmt(body)?;
-            let solids: Vec<TriangleMesh> = nodes
+            let solids: Vec<CsgNode> = nodes
                 .into_iter()
                 .filter_map(|n| match n {
                     GeomNode::Solid(m) if !m.is_empty() => Some(m),
                     _ => None,
                 })
                 .collect();
-            out.push(csg_union_many(solids));
+            let group = match solids.len() {
+                0 => CsgNode::Empty,
+                1 => solids.into_iter().next().unwrap_or(CsgNode::Empty),
+                _ => CsgNode::Union(solids),
+            };
+            out.push(group);
             return Ok(());
         };
         let iter_val = self.eval_expr(iter_expr)?;
@@ -1305,9 +1351,10 @@ impl Evaluator {
             let mut template = self.clone();
             template.in_parallel_worker = true;
             template.echoes.clear();
+            template.opt_stats = CsgOptStats::default();
             let start_steps = template.steps;
 
-            type ParChildOutput = (Vec<GeomNode>, Vec<String>, usize);
+            type ParChildOutput = (Vec<GeomNode>, Vec<String>, CsgOptStats, usize);
             let par_results: Vec<ScadResult<ParChildOutput>> = exec_stmts
                 .par_iter()
                 .map(|stmt| {
@@ -1327,20 +1374,24 @@ impl Evaluator {
                                 GeomNode::Shape2D(g) => shapes2d.extend(g),
                             }
                         }
-                        if !solids.is_empty() {
-                            local_grouped.push(GeomNode::Solid(csg_union_many(solids)));
+                        if solids.len() == 1 {
+                            if let Some(only) = solids.into_iter().next() {
+                                local_grouped.push(GeomNode::Solid(only));
+                            }
+                        } else if !solids.is_empty() {
+                            local_grouped.push(GeomNode::Solid(CsgNode::Union(solids)));
                         }
                         if !shapes2d.is_empty() {
                             local_grouped.push(GeomNode::Shape2D(shapes2d));
                         }
                     }
                     let delta_steps = worker.steps.saturating_sub(start_steps);
-                    Ok((local_grouped, worker.echoes, delta_steps))
+                    Ok((local_grouped, worker.echoes, worker.opt_stats, delta_steps))
                 })
                 .collect();
 
             for res in par_results {
-                let (local_grouped, local_echoes, delta_steps) = match res {
+                let (local_grouped, local_echoes, local_opt, delta_steps) = match res {
                     Ok(v) => v,
                     Err(e) => {
                         self.scopes.pop();
@@ -1356,6 +1407,7 @@ impl Evaluator {
                 }
                 grouped.extend(local_grouped);
                 self.echoes.extend(local_echoes);
+                self.opt_stats.merge(&local_opt);
             }
         } else {
             for stmt in exec_stmts {
@@ -1381,8 +1433,12 @@ impl Evaluator {
                         GeomNode::Shape2D(g) => shapes2d.extend(g),
                     }
                 }
-                if !solids.is_empty() {
-                    grouped.push(GeomNode::Solid(csg_union_many(solids)));
+                if solids.len() == 1 {
+                    if let Some(only) = solids.into_iter().next() {
+                        grouped.push(GeomNode::Solid(only));
+                    }
+                } else if !solids.is_empty() {
+                    grouped.push(GeomNode::Solid(CsgNode::Union(solids)));
                 }
                 if !shapes2d.is_empty() {
                     grouped.push(GeomNode::Shape2D(shapes2d));
@@ -1458,7 +1514,7 @@ impl Evaluator {
                     .or_else(|| pos.get(1))
                     .and_then(Value::as_bool)
                     .unwrap_or(false);
-                Ok(vec![GeomNode::Solid(make_box(sx, sy, sz, center))])
+                Ok(vec![GeomNode::Solid(CsgNode::prim_box(sx, sy, sz, center))])
             }
 
             "sphere" => {
@@ -1471,7 +1527,7 @@ impl Evaluator {
                     pos.first().and_then(Value::as_num).unwrap_or(1.0)
                 };
                 let seg = fragments_for_radius(r, fn_val, fa, fs);
-                Ok(vec![GeomNode::Solid(make_sphere(r, seg))])
+                Ok(vec![GeomNode::Solid(CsgNode::prim_sphere(r, seg))])
             }
 
             "cylinder" => {
@@ -1513,7 +1569,7 @@ impl Evaluator {
                     .unwrap_or(false);
 
                 let seg = fragments_for_radius(r1.max(r2), fn_val, fa, fs);
-                Ok(vec![GeomNode::Solid(make_cylinder_full(
+                Ok(vec![GeomNode::Solid(CsgNode::prim_cylinder(
                     h, r1, r2, center, seg,
                 ))])
             }
@@ -1550,7 +1606,7 @@ impl Evaluator {
                     }
                 }
                 let mesh = make_polyhedron(points, &faces)?;
-                Ok(vec![GeomNode::Solid(mesh)])
+                Ok(vec![GeomNode::Solid(CsgNode::from_mesh(mesh))])
             }
 
             "import" => {
@@ -1612,19 +1668,19 @@ impl Evaluator {
                     }
                     Some("off") => {
                         let mesh = import_off(&bytes)?;
-                        Ok(vec![GeomNode::Solid(mesh)])
+                        Ok(vec![GeomNode::Solid(CsgNode::from_mesh(mesh))])
                     }
                     Some("obj") => {
                         let mesh = import_obj(&bytes)?;
-                        Ok(vec![GeomNode::Solid(mesh)])
+                        Ok(vec![GeomNode::Solid(CsgNode::from_mesh(mesh))])
                     }
                     Some("3mf") => {
                         let mesh = import_3mf(&bytes)?;
-                        Ok(vec![GeomNode::Solid(mesh)])
+                        Ok(vec![GeomNode::Solid(CsgNode::from_mesh(mesh))])
                     }
                     _ => {
                         let mesh = import_stl(&bytes)?;
-                        Ok(vec![GeomNode::Solid(mesh)])
+                        Ok(vec![GeomNode::Solid(CsgNode::from_mesh(mesh))])
                     }
                 }
             }
@@ -1656,7 +1712,7 @@ impl Evaluator {
                 if mesh.is_empty() {
                     Ok(Vec::new())
                 } else {
-                    Ok(vec![GeomNode::Solid(mesh)])
+                    Ok(vec![GeomNode::Solid(CsgNode::from_mesh(mesh))])
                 }
             }
 
@@ -1855,7 +1911,7 @@ impl Evaluator {
                 }
                 let combined_2d = union_2d_if_overlapping(&combined_2d);
                 let mesh = linear_extrude(&combined_2d, height, center, twist, scale, slices);
-                Ok(vec![GeomNode::Solid(mesh)])
+                Ok(vec![GeomNode::Solid(CsgNode::from_mesh(mesh))])
             }
 
             "rotate_extrude" => {
@@ -1875,7 +1931,7 @@ impl Evaluator {
                 }
                 let combined_2d = union_2d_if_overlapping(&combined_2d);
                 let mesh = rotate_extrude(&combined_2d, angle, fn_val, fa, fs);
-                Ok(vec![GeomNode::Solid(mesh)])
+                Ok(vec![GeomNode::Solid(CsgNode::from_mesh(mesh))])
             }
 
             "roof" => {
@@ -1902,7 +1958,7 @@ impl Evaluator {
                 }
                 let combined_2d = union_2d_if_overlapping(&combined_2d);
                 let mesh = roof_extrude(&combined_2d, method);
-                Ok(vec![GeomNode::Solid(mesh)])
+                Ok(vec![GeomNode::Solid(CsgNode::from_mesh(mesh))])
             }
 
             "hull" => {
@@ -1911,7 +1967,12 @@ impl Evaluator {
                 let mut shapes2d = Vec::new();
                 for n in child_nodes {
                     match n {
-                        GeomNode::Solid(m) if !m.is_empty() => solids.push(m),
+                        GeomNode::Solid(node) if !node.is_empty() => {
+                            let m = self.materialize_csg(node);
+                            if !m.is_empty() {
+                                solids.push(m);
+                            }
+                        }
                         GeomNode::Shape2D(g) if !g.is_empty() => shapes2d.push(g),
                         _ => {}
                     }
@@ -1920,7 +1981,7 @@ impl Evaluator {
                 if !solids.is_empty() {
                     let h = convex_hull_3d(&solids);
                     if !h.is_empty() {
-                        out.push(GeomNode::Solid(h));
+                        out.push(GeomNode::Solid(CsgNode::from_mesh(h)));
                     }
                 }
                 if !shapes2d.is_empty() {
@@ -1938,7 +1999,7 @@ impl Evaluator {
                 if !solid_ops.is_empty() {
                     let m = minkowski_3d(&solid_ops);
                     if !m.is_empty() {
-                        out.push(GeomNode::Solid(m));
+                        out.push(GeomNode::Solid(CsgNode::from_mesh(m)));
                     }
                 }
                 if !shape_ops.is_empty() {
@@ -1957,13 +2018,17 @@ impl Evaluator {
                     .and_then(Value::as_bool)
                     .unwrap_or(false);
                 let child_nodes = self.eval_children_grouped(children)?;
-                let solids: Vec<TriangleMesh> = child_nodes
-                    .into_iter()
-                    .filter_map(|n| match n {
-                        GeomNode::Solid(m) if !m.is_empty() => Some(m),
-                        _ => None,
-                    })
-                    .collect();
+                let mut solids = Vec::new();
+                for n in child_nodes {
+                    if let GeomNode::Solid(node) = n {
+                        if !node.is_empty() {
+                            let m = self.materialize_csg(node);
+                            if !m.is_empty() {
+                                solids.push(m);
+                            }
+                        }
+                    }
+                }
                 let g2d = project_solids_to_2d(&solids, cut);
                 if g2d.is_empty() {
                     Ok(Vec::new())
@@ -1994,16 +2059,24 @@ impl Evaluator {
                     _ => [false, false, false],
                 };
 
-                let mut nodes = self.eval_children_grouped(children)?;
+                let raw_nodes = self.eval_children_grouped(children)?;
+                let mut nodes = Vec::with_capacity(raw_nodes.len());
                 let mut aabb = Aabb::empty();
-                for n in &nodes {
+                for n in raw_nodes {
                     match n {
-                        GeomNode::Solid(m) => aabb.expand_aabb(&m.aabb()),
+                        GeomNode::Solid(node) => {
+                            let m = self.materialize_csg(node);
+                            if !m.is_empty() {
+                                aabb.expand_aabb(&m.aabb());
+                                nodes.push(GeomNode::Solid(CsgNode::from_mesh(m)));
+                            }
+                        }
                         GeomNode::Shape2D(g) => {
                             if let Some((min_x, min_y, max_x, max_y)) = g.bbox() {
                                 aabb.expand_point(Vec3(min_x, min_y, 0.0));
                                 aabb.expand_point(Vec3(max_x, max_y, 0.0));
                             }
+                            nodes.push(GeomNode::Shape2D(g));
                         }
                     }
                 }
@@ -2115,8 +2188,9 @@ impl Evaluator {
                 let mut nodes = self.eval_children_grouped(children)?;
                 if let Some(color) = rgba {
                     for node in &mut nodes {
-                        if let GeomNode::Solid(mesh) = node {
-                            mesh.apply_color(color);
+                        if let GeomNode::Solid(csg) = node {
+                            let inner = std::mem::replace(csg, CsgNode::Empty);
+                            *csg = inner.with_color(color);
                         }
                     }
                 }
@@ -2131,13 +2205,21 @@ impl Evaluator {
                 let mut shapes2d = Geometry2D::empty();
                 for n in child_nodes {
                     match n {
-                        GeomNode::Solid(m) => solids.push(m),
+                        GeomNode::Solid(m) => {
+                            if !m.is_empty() {
+                                solids.push(m);
+                            }
+                        }
                         GeomNode::Shape2D(g) => shapes2d.extend(g),
                     }
                 }
                 let mut out = Vec::new();
-                if !solids.is_empty() {
-                    out.push(GeomNode::Solid(csg_union_many(solids)));
+                if solids.len() == 1 {
+                    if let Some(only) = solids.into_iter().next() {
+                        out.push(GeomNode::Solid(only));
+                    }
+                } else if !solids.is_empty() {
+                    out.push(GeomNode::Solid(CsgNode::Union(solids)));
                 }
                 if !shapes2d.is_empty() {
                     let merged_2d = union_2d_if_overlapping(&shapes2d);
@@ -2152,15 +2234,27 @@ impl Evaluator {
                 let mut shapes2d = Vec::new();
                 for n in child_nodes {
                     match n {
-                        GeomNode::Solid(m) => solids.push(m),
+                        GeomNode::Solid(m) => {
+                            if !m.is_empty() {
+                                solids.push(m);
+                            }
+                        }
                         GeomNode::Shape2D(g) => shapes2d.push(g),
                     }
                 }
                 let mut out = Vec::new();
                 if !solids.is_empty() {
-                    let res = csg_difference_many(solids);
-                    if !res.is_empty() {
-                        out.push(GeomNode::Solid(res));
+                    let mut iter = solids.into_iter();
+                    if let Some(base) = iter.next() {
+                        let subtractors: Vec<CsgNode> = iter.collect();
+                        if subtractors.is_empty() {
+                            out.push(GeomNode::Solid(base));
+                        } else {
+                            out.push(GeomNode::Solid(CsgNode::Difference {
+                                base: Box::new(base),
+                                subtractors,
+                            }));
+                        }
                     }
                 }
                 if let Some((first, rest)) = shapes2d.split_first() {
@@ -2178,16 +2272,21 @@ impl Evaluator {
                 let mut shapes2d = Vec::new();
                 for n in child_nodes {
                     match n {
-                        GeomNode::Solid(m) => solids.push(m),
+                        GeomNode::Solid(m) => {
+                            if !m.is_empty() {
+                                solids.push(m);
+                            }
+                        }
                         GeomNode::Shape2D(g) => shapes2d.push(g),
                     }
                 }
                 let mut out = Vec::new();
-                if !solids.is_empty() {
-                    let res = csg_intersection_many(solids);
-                    if !res.is_empty() {
-                        out.push(GeomNode::Solid(res));
+                if solids.len() == 1 {
+                    if let Some(only) = solids.into_iter().next() {
+                        out.push(GeomNode::Solid(only));
                     }
+                } else if !solids.is_empty() {
+                    out.push(GeomNode::Solid(CsgNode::Intersection(solids)));
                 }
                 if !shapes2d.is_empty() {
                     let res2d = intersection_2d_polygons(&shapes2d);
@@ -2273,7 +2372,12 @@ impl Evaluator {
                         let mut shapes = Geometry2D::empty();
                         for node in sub_nodes {
                             match node {
-                                GeomNode::Solid(m) if !m.is_empty() => solids.push(m),
+                                GeomNode::Solid(csg) if !csg.is_empty() => {
+                                    let m = self.materialize_csg(csg);
+                                    if !m.is_empty() {
+                                        solids.push(m);
+                                    }
+                                }
                                 GeomNode::Shape2D(g) if !g.is_empty() => shapes.extend(g),
                                 _ => {}
                             }
@@ -2429,7 +2533,7 @@ impl Evaluator {
                                     };
                                     let m = linear_extrude(&g, height, center, 0.0, [1.0, 1.0], 1);
                                     if !m.is_empty() {
-                                        solids.push(GeomNode::Solid(m));
+                                        solids.push(GeomNode::Solid(CsgNode::from_mesh(m)));
                                     }
                                 }
                                 return Ok(solids);
@@ -4188,7 +4292,29 @@ fn value_to_mat4(val: &Value) -> Option<Mat4> {
     Some(Mat4 { m })
 }
 
-/// Compile an OpenSCAD `.scad` script into full [`CompileOutput`] (3D mesh, 2D geometry, echoes).
+/// Parse and evaluate an OpenSCAD `.scad` script into its raw unoptimized [`CsgNode`] 3D
+/// scene graph (before [`optimize_csg_tree`]) for optimizer equivalence proofs and benchmarks.
+pub fn compile_scad_raw_csg(src: &str, opts: &CompileOptions) -> ScadResult<CsgNode> {
+    let stmts = parse_program(src)?;
+    let mut eval = Evaluator::new(opts)?;
+    let nodes = eval.eval_stmt_list(&stmts, true)?;
+    let mut solids = Vec::new();
+    for n in nodes {
+        if let GeomNode::Solid(node) = n {
+            if !node.is_empty() {
+                solids.push(node);
+            }
+        }
+    }
+    Ok(match solids.len() {
+        0 => CsgNode::Empty,
+        1 => solids.into_iter().next().unwrap_or(CsgNode::Empty),
+        _ => CsgNode::Union(solids),
+    })
+}
+
+/// Compile an OpenSCAD `.scad` script into full [`CompileOutput`] (3D mesh, 2D geometry, echoes,
+/// preserved multi-material color groups, and CSG scene-graph optimization diagnostics).
 pub fn compile_scad_full(src: &str, opts: &CompileOptions) -> ScadResult<CompileOutput> {
     let stmts = parse_program(src)?;
     let mut eval = Evaluator::new(opts)?;
@@ -4197,15 +4323,22 @@ pub fn compile_scad_full(src: &str, opts: &CompileOptions) -> ScadResult<Compile
     let mut geom2d = Geometry2D::empty();
     for n in nodes {
         match n {
-            GeomNode::Solid(m) => {
-                if !m.is_empty() {
-                    solids.push(m);
+            GeomNode::Solid(node) => {
+                if !node.is_empty() {
+                    solids.push(node);
                 }
             }
             GeomNode::Shape2D(g) => geom2d.extend(g),
         }
     }
-    let mesh = csg_union_many(solids);
+    let raw_root = match solids.len() {
+        0 => CsgNode::Empty,
+        1 => solids.into_iter().next().unwrap_or(CsgNode::Empty),
+        _ => CsgNode::Union(solids),
+    };
+    let (opt_root, root_stats) = optimize_csg_tree_owned(raw_root);
+    eval.opt_stats.merge(&root_stats);
+    let (mesh, color_groups) = eval_csg_tree_with_color_groups_owned(opt_root);
     let dependencies = eval
         .dependencies
         .lock()
@@ -4216,6 +4349,8 @@ pub fn compile_scad_full(src: &str, opts: &CompileOptions) -> ScadResult<Compile
         geometry_2d: geom2d,
         echoes: eval.echoes,
         dependencies,
+        color_groups,
+        csg_opt_stats: eval.opt_stats,
     })
 }
 

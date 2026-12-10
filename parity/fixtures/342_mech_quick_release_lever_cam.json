@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 24;\ndifference() {\n    union() {\n        // Eccentric cylindrical cam head\n        cylinder(r = 9.5, h = 14, center = true);\n        // Contoured ergonomic lever arm\n        hull() {\n            translate([4, 0, 0]) cylinder(r = 5.5, h = 8, center = true);\n            translate([44, 5, 0]) cylinder(r = 6.5, h = 6, center = true);\n        }\n        // Thumb grip pad bead at lever tip\n        translate([45, 5.5, 0]) cylinder(r = 7.2, h = 7.5, center = true);\n    }\n    // Eccentric offset pivot pin bore (1.8mm cam throw)\n    translate([-1.8, -1.2, 0]) cylinder(r = 2.6, h = 18, center = true);\n    // Central skewer fork relief slot bisecting cam head\n    translate([-4, 0, 0]) cube([18, 22, 5.4], center = true);\n    // Weight-reduction window in lever shank\n    hull() {\n        translate([16, 1.5, 0]) cylinder(r = 2.4, h = 12, center = true);\n        translate([34, 4.0, 0]) cylinder(r = 2.8, h = 12, center = true);\n    }\n}\n",
+  "expected_min": [
+    -9.5,
+    -9.5,
+    -7.0
+  ],
+  "expected_max": [
+    52.2,
+    12.7,
+    7.0
+  ],
+  "expected_volume": 5500.178,
+  "volume_tol": 27.501,
+  "bbox_tol": 0.05,
+  "expected_euler": -4,
+  "expected_watertight": true
+}

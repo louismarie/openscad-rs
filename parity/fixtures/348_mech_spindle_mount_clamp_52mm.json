@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 32;\ndifference() {\n    union() {\n        // Back Z-carriage mounting plate (76x10x34)\n        translate([-38, -32, 0]) cube([76, 10, 34]);\n        // Main circular spindle clamp boss (OD 68mm)\n        cylinder(r = 34, h = 34);\n        // Front clamping ears\n        translate([-12, 24, 0]) cube([24, 16, 34]);\n    }\n    // 52mm spindle bore\n    translate([0, 0, -1]) cylinder(r = 26.0, h = 36);\n    // Front split clamping kerf\n    translate([-2.0, 20, -1]) cube([4.0, 24, 36]);\n    // Dual horizontal M6 pinch bolt bores across ears\n    for (sz = [9, 25])\n        translate([-15, 34, sz]) rotate([0, 90, 0]) cylinder(r = 3.2, h = 30, $fn = 16);\n    // 4x M6 Z-carriage mounting bores in backplate\n    for (sx = [-31, 31], sz = [8, 26])\n        translate([sx, -34, sz]) rotate([-90, 0, 0]) cylinder(r = 3.2, h = 14, $fn = 16);\n}\n",
+  "expected_min": [
+    -38.0,
+    -34.0,
+    -0.0
+  ],
+  "expected_max": [
+    38.0,
+    40.0,
+    34.0
+  ],
+  "expected_volume": 64409.657,
+  "volume_tol": 322.048,
+  "bbox_tol": 0.05,
+  "expected_euler": -14,
+  "expected_watertight": true
+}

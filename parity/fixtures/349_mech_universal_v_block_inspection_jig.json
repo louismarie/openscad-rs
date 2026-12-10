@@ -1,0 +1,20 @@
+{
+  "scad": "$fn = 24;\ndifference() {\n    // Precision ground V-block prism (44x36x30)\n    translate([-22, -18, 0]) cube([44, 36, 30]);\n    // Primary 90-degree V-groove along Y axis\n    translate([0, -20, 30])\n        rotate([0, 45, 0])\n            cube([22, 40, 22]);\n    translate([0, -20, 30])\n        rotate([0, 45, 0])\n            translate([-22, 0, -22]) cube([22, 40, 22]);\n    // Central apex relief slot at bottom of V-groove\n    translate([-2.5, -20, 12]) cube([5, 40, 6]);\n    // Side horizontal clamp-yoke retaining grooves\n    for (sx = [-23, 18])\n        translate([sx, -20, 10]) cube([5, 40, 6]);\n    // Cross-drilled weight-relief bores\n    for (sy = [-9, 9])\n        translate([-24, sy, 5.5]) rotate([0, 90, 0]) cylinder(r = 2.8, h = 48);\n}\n",
+  "expected_min": [
+    -22.0,
+    -18.0,
+    0.0
+  ],
+  "expected_max": [
+    22.0,
+    18.0,
+    30.0
+  ],
+  "expected_volume": 28134.713,
+  "volume_tol": 140.674,
+  "bbox_tol": 0.05,
+  "expected_euler": -4,
+  "expected_watertight": true,
+  "verify_check_print": true,
+  "expected_printable": true
+}

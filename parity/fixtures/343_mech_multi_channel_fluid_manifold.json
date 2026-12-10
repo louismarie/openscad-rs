@@ -1,0 +1,19 @@
+{
+  "scad": "$fn = 24;\ndifference() {\n    union() {\n        // Main manifold block (64x24x20)\n        translate([-32, -12, 0]) cube([64, 24, 20]);\n        // Left & right mounting ear flanges\n        for (sx = [-38, 32])\n            translate([sx, -12, 0]) cube([6, 24, 6]);\n    }\n    // Main longitudinal distribution header bore (through X)\n    translate([-34, 0, 10]) rotate([0, 90, 0]) cylinder(r = 4.2, h = 68);\n    // Inlet O-ring counterbore at X = -32\n    translate([-33, 0, 10]) rotate([0, 90, 0]) cylinder(r = 6.2, h = 3.0);\n    // 4 vertical top branch ports intersecting the main header + O-ring seats\n    for (k = [0 : 3]) {\n        px = -21 + k * 14;\n        translate([px, 0, 10]) cylinder(r = 2.8, h = 12);\n        translate([px, 0, 18.0]) cylinder(r = 4.8, h = 3.0);\n    }\n    // 4 mounting ear bolt holes\n    for (sx = [-35, 35], sy = [-7, 7])\n        translate([sx, sy, -1]) cylinder(r = 1.8, h = 9);\n}\n",
+  "expected_min": [
+    -38.0,
+    -12.0,
+    0.0
+  ],
+  "expected_max": [
+    38.0,
+    12.0,
+    20.0
+  ],
+  "expected_volume": 27586.949,
+  "volume_tol": 137.935,
+  "bbox_tol": 0.05,
+  "expected_euler": -16,
+  "expected_watertight": true,
+  "verify_formats": true
+}

@@ -1,0 +1,20 @@
+{
+  "scad": "$fn = 16;\ndifference() {\n    union() {\n        cube([60, 12, 8]);\n        cube([12, 60, 8]);\n    }\n    // 4 real mounting bores on the two limbs\n    translate([24, 6, -1]) cylinder(r = 2.4, h = 10);\n    translate([48, 6, -1]) cylinder(r = 2.4, h = 10);\n    translate([6, 24, -1]) cylinder(r = 2.4, h = 10);\n    translate([6, 48, -1]) cylinder(r = 2.4, h = 10);\n    // 20 cutouts sitting in the empty inner quadrant [18..58, 18..58]\n    for (ix = [0 : 4], iy = [0 : 3])\n        translate([20 + ix * 9, 20 + iy * 9, -1])\n            cylinder(r = 2.0, h = 10);\n}\n",
+  "expected_min": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "expected_max": [
+    60.0,
+    60.0,
+    8.0
+  ],
+  "expected_volume": 9803.71,
+  "volume_tol": 49.019,
+  "bbox_tol": 0.05,
+  "expected_euler": -6,
+  "expected_watertight": true,
+  "verify_csg_opt": true,
+  "expected_min_subtractors_pruned": 20
+}

@@ -2,6 +2,7 @@
 
 pub mod ast;
 pub mod csg;
+pub mod csg_opt;
 pub mod customizer;
 pub mod error;
 pub mod eval;
@@ -25,10 +26,16 @@ pub mod roof;
 pub mod simplify;
 pub mod surface;
 pub mod text;
+pub mod threemf_multi;
 
 pub use csg::{
     csg_difference, csg_difference_many, csg_intersection, csg_intersection_many, csg_union,
     csg_union_many,
+};
+pub use csg_opt::{
+    eval_csg_tree, eval_csg_tree_unoptimized, eval_csg_tree_with_color_groups,
+    extract_color_subtrees, optimize_and_eval_csg_tree, optimize_csg_tree, CsgNode, CsgOptStats,
+    CsgPrimitive,
 };
 pub use customizer::{
     extract_customizer_params, CustomizerParam, CustomizerSpec, ParamOption, ParamType, ParamValue,
@@ -36,8 +43,8 @@ pub use customizer::{
 pub use error::{ScadError, ScadResult};
 pub use eval::{
     compile_scad, compile_scad_file, compile_scad_file_ordered, compile_scad_full,
-    compile_scad_with_defines, eval_scad_expr, parse_define_arg, CompileOptions, CompileOutput,
-    Value,
+    compile_scad_raw_csg, compile_scad_with_defines, eval_scad_expr, parse_define_arg,
+    CompileOptions, CompileOutput, Value,
 };
 pub use export::{
     export_3mf, export_dxf, export_dxf_lines, export_dxf_r12, export_obj, export_off,
@@ -88,6 +95,11 @@ pub use roof::{roof_extrude, RoofMethod};
 pub use simplify::{simplify_mesh, SimplifyOptions, SimplifyReport, SimplifyResult};
 pub use surface::{make_surface_from_dat, make_surface_from_png};
 pub use text::{make_text_2d, measure_text_2d, TextMetricsResult, TextParams};
+pub use threemf_multi::{
+    build_3mf_assembly_from_groups, build_3mf_assembly_from_mesh, export_3mf_assembly,
+    export_3mf_multi, format_rgba_hex, import_3mf_assembly, ThreeMfAssembly,
+    ThreeMfAssemblySummary, ThreeMfMaterial, ThreeMfObjectPart, ThreeMfObjectSummary,
+};
 
 /// Translate all vertices of a mesh by `(dx, dy, dz)`.
 pub fn translate_mesh(mut mesh: TriangleMesh, dx: f64, dy: f64, dz: f64) -> TriangleMesh {
@@ -4275,6 +4287,296 @@ COFF 12 8 0
             if let Ok(sr) = res {
                 prop_assert!(analyze_mesh(&sr.mesh).all_vertices_finite);
             }
+        }
+    }
+
+    #[test]
+    fn test_127_threemf_multi_material_assembly_export_and_roundtrip() {
+        // 1. 3-material PCB enclosure + elastomeric gasket + translucent light-pipe
+        let scad = r##"
+            $fn = 24;
+            color("#264653") difference() {
+                cube([50, 34, 12]);
+                translate([3, 3, 2]) cube([44, 28, 11]);
+                translate([10, 10, -1]) cylinder(r = 2.5, h = 4);
+            }
+            color("#E76F51") translate([3, 3, 12]) difference() {
+                cube([44, 28, 2]);
+                translate([2, 2, -1]) cube([40, 24, 4]);
+            }
+            color("#90E0EF", 0.7) translate([10, 10, 0]) cylinder(r = 2.5, h = 14);
+        "##;
+        let compiled = compile_scad_full(scad, &CompileOptions::default()).unwrap();
+        assert_eq!(compiled.color_groups.len(), 3);
+        let asm = compiled.to_3mf_assembly(Some("pcb_kit"));
+        assert_eq!(asm.materials.len(), 3);
+        assert_eq!(asm.objects.len(), 3);
+        assert!(asm.all_watertight());
+        assert_eq!(asm.materials[0].display_color, "#264653FF");
+        assert_eq!(asm.materials[1].display_color, "#E76F51FF");
+        assert_eq!(asm.materials[2].display_color, "#90E0EFB3");
+
+        let bytes_a = export_3mf_assembly(&asm);
+        let bytes_b = asm.to_3mf_bytes();
+        assert_eq!(bytes_a, bytes_b, "3MF export must be byte-deterministic");
+
+        let entries = inspect_3mf_zip(&bytes_a).unwrap();
+        assert!(entries.contains_key("[Content_Types].xml"));
+        assert!(entries.contains_key("_rels/.rels"));
+        let xml = entries.get("3D/3dmodel.model").unwrap();
+        assert!(xml.contains("<basematerials id=\"1\">"));
+        assert!(xml.contains("displaycolor=\"#264653FF\""));
+        assert!(xml.contains("displaycolor=\"#E76F51FF\""));
+        assert!(xml.contains("displaycolor=\"#90E0EFB3\""));
+        assert_eq!(xml.matches("<object ").count(), 3);
+        assert_eq!(xml.matches("<item ").count(), 3);
+
+        // Full multi-object round-trip parsing
+        let rt_asm = import_3mf_assembly(&bytes_a).unwrap();
+        assert_eq!(rt_asm.materials.len(), 3);
+        assert_eq!(rt_asm.objects.len(), 3);
+        assert!(rt_asm.all_watertight());
+        assert_eq!(rt_asm.total_triangles, asm.total_triangles);
+        for (orig, rt) in asm.objects.iter().zip(rt_asm.objects.iter()) {
+            assert_eq!(orig.triangle_count, rt.triangle_count);
+            assert_eq!(orig.color_hex, rt.color_hex);
+            assert_eq!(orig.material_index, rt.material_index);
+            assert_close(orig.volume_mm3, rt.volume_mm3, 1e-2);
+            assert_eq!(orig.euler_characteristic, rt.euler_characteristic);
+        }
+
+        // Unified mesh parity + flat import_3mf parity
+        let unified_m = analyze_mesh(&compiled.mesh);
+        assert_close(rt_asm.total_volume_mm3, unified_m.volume, 1e-1);
+        let rt_flat = import_3mf(&bytes_a).unwrap();
+        assert_close(analyze_mesh(&rt_flat).volume, unified_m.volume, 1e-1);
+
+        // 2. Touching inlaid 2-color keycap: BOTH objects individually watertight + exact volume sum
+        let keycap = r##"
+            color("#2B2D42") difference() {
+                cube([18, 18, 8]);
+                translate([5, 5, 6]) cube([8, 8, 3]);
+            }
+            color("#EDF2F4") translate([5, 5, 6]) cube([8, 8, 2]);
+        "##;
+        let kc = compile_scad_full(keycap, &CompileOptions::default()).unwrap();
+        let kc_asm = kc.to_3mf_assembly(Some("keycap"));
+        assert_eq!(kc_asm.objects.len(), 2);
+        assert!(kc_asm.all_watertight());
+        let kc_rt = import_3mf_assembly(&export_3mf_assembly(&kc_asm)).unwrap();
+        assert_eq!(kc_rt.objects.len(), 2);
+        assert!(kc_rt.all_watertight());
+        // Total volume = 18*18*8 = 2592 exactly (inlay fills the 8*8*2 = 128 pocket)
+        assert_close(kc_rt.objects[0].volume_mm3, 2464.0, 1e-2);
+        assert_close(kc_rt.objects[1].volume_mm3, 128.0, 1e-2);
+        assert_close(kc_rt.total_volume_mm3, 2592.0, 1e-2);
+        assert_close(analyze_mesh(&kc.mesh).volume, 2592.0, 1e-2);
+
+        // 3. Flat mesh export_3mf_multi + security guards on import_3mf_assembly
+        let flat_multi = export_3mf_multi(&kc.mesh);
+        let flat_rt = import_3mf_assembly(&flat_multi).unwrap();
+        assert_eq!(flat_rt.objects.len(), 2);
+        assert_eq!(flat_rt.materials.len(), 2);
+        assert!(import_3mf_assembly(&[]).is_err());
+        let mut tampered = bytes_a.clone();
+        if let Some(last_data) = tampered.get_mut(80) {
+            *last_data ^= 0xFF;
+        }
+        assert!(import_3mf_assembly(&tampered).is_err());
+    }
+
+    #[test]
+    fn test_128_csg_opt_transform_folding_empty_and_disjoint_aabb_pruning() {
+        // 1. Transform folding across nested translate/rotate/scale/mirror/color + identity cancel
+        let chain_scad = r#"
+            translate([10, 0, 0])
+                translate([-10, 0, 0])
+                    translate([5, 3, 2])
+                        rotate([0, 0, 90])
+                            color("steelblue")
+                                scale([2, 1, 0.5])
+                                    mirror([1, 0, 0])
+                                        mirror([1, 0, 0])
+                                            cube([4, 6, 8]);
+        "#;
+        let raw_chain = compile_scad_raw_csg(chain_scad, &CompileOptions::default()).unwrap();
+        let (opt_chain, stats_chain) = optimize_csg_tree(&raw_chain);
+        assert!(
+            stats_chain.transforms_folded >= 5,
+            "expected >=5 folded transforms, got {}",
+            stats_chain.transforms_folded
+        );
+        let u_chain = analyze_mesh(&eval_csg_tree_unoptimized(&raw_chain));
+        let o_chain = analyze_mesh(&eval_csg_tree(&opt_chain));
+        assert_close(o_chain.volume, u_chain.volume, 1e-6);
+        assert!(o_chain.is_watertight);
+        assert_eq!(o_chain.euler_characteristic, u_chain.euler_characteristic);
+
+        // 2. Disjoint AABB subtractor pruning (100 cutouts: 91 off-plate, 9 intersecting)
+        let plate_scad = r#"
+            $fn = 20;
+            difference() {
+                cube([60, 60, 6]);
+                for (ix = [0 : 9], iy = [0 : 9])
+                    translate([ix * 20 + 10, iy * 20 + 10, -1])
+                        cylinder(r = 3, h = 8);
+            }
+        "#;
+        let raw_plate = compile_scad_raw_csg(plate_scad, &CompileOptions::default()).unwrap();
+        let (opt_plate, stats_plate) = optimize_csg_tree(&raw_plate);
+        assert_eq!(stats_plate.difference_subtractors_pruned, 91);
+        let u_plate = analyze_mesh(&eval_csg_tree_unoptimized(&raw_plate));
+        let o_plate = analyze_mesh(&eval_csg_tree(&opt_plate));
+        assert_close(o_plate.volume, u_plate.volume, 1e-5);
+        assert!(o_plate.is_watertight);
+        assert_eq!(o_plate.euler_characteristic, u_plate.euler_characteristic);
+
+        // 3. Disjoint intersection short-circuits immediately (2-way, 3-way triple-empty, union branch)
+        let inter_scad = r#"
+            union() {
+                cube([10, 10, 10]);
+                // 2-way disjoint intersection with heavy $fn=128 spheres (pruned before tessellation!)
+                intersection() {
+                    sphere(r = 5, $fn = 128);
+                    translate([40, 0, 0]) sphere(r = 5, $fn = 128);
+                }
+                // 3-way pairwise-overlapping but empty triple intersection
+                intersection() {
+                    cube([10, 10, 10]);
+                    translate([5, 0, 0]) cube([10, 10, 10]);
+                    translate([12, 0, 0]) cube([10, 10, 10]);
+                }
+                // Union inside intersection whose overall AABB overlaps, but every limb misses
+                intersection() {
+                    cube([10, 10, 10]);
+                    union() {
+                        translate([50, 0, 0]) sphere(r = 4, $fn = 64);
+                        translate([0, 50, 0]) sphere(r = 4, $fn = 64);
+                    }
+                }
+                // Zero-scale degenerate subtree eliminated
+                scale([0, 1, 1]) sphere(r = 20, $fn = 64);
+            }
+        "#;
+        let raw_inter = compile_scad_raw_csg(inter_scad, &CompileOptions::default()).unwrap();
+        let (opt_inter, stats_inter) = optimize_csg_tree(&raw_inter);
+        assert!(
+            stats_inter.intersections_short_circuited >= 3,
+            "expected >=3 short-circuited intersections, got {}",
+            stats_inter.intersections_short_circuited
+        );
+        assert!(stats_inter.empty_subtrees_eliminated >= 4);
+        assert!(stats_inter.intersection_union_branches_pruned >= 2);
+        let o_inter = analyze_mesh(&eval_csg_tree(&opt_inter));
+        assert_close(o_inter.volume, 1000.0, 1e-6);
+        assert!(o_inter.is_watertight);
+        assert_eq!(o_inter.euler_characteristic, 2);
+
+        // 4. L-shaped union base prunes subtractor in empty inner quadrant
+        let l_scad = r#"
+            difference() {
+                union() {
+                    cube([40, 10, 6]);
+                    cube([10, 40, 6]);
+                }
+                translate([25, 25, -1]) cylinder(r = 4, h = 8, $fn = 32);
+            }
+        "#;
+        let raw_l = compile_scad_raw_csg(l_scad, &CompileOptions::default()).unwrap();
+        let (opt_l, stats_l) = optimize_csg_tree(&raw_l);
+        assert_eq!(stats_l.difference_subtractors_pruned, 1);
+        let u_l = analyze_mesh(&eval_csg_tree_unoptimized(&raw_l));
+        let o_l = analyze_mesh(&eval_csg_tree(&opt_l));
+        assert_close(o_l.volume, u_l.volume, 1e-5);
+        assert_close(o_l.volume, 4200.0, 1e-4);
+    }
+
+    proptest! {
+        #[test]
+        fn prop_csg_opt_zero_volume_diff_and_exact_bbox(
+            w in 12.0f64..30.0,
+            d in 12.0f64..30.0,
+            h in 4.0f64..12.0,
+            dx in -20.0f64..20.0,
+            dy in -20.0f64..20.0,
+            rot_deg in 0.0f64..360.0,
+            off_count in 2usize..8,
+        ) {
+            let mut sub_lines = String::new();
+            // One real centered hole + `off_count` strictly disjoint off-plate cutters
+            sub_lines.push_str("translate([0, 0, -1]) cylinder(r = 2.0, h = 20, $fn = 12);\n");
+            for k in 0..off_count {
+                let ox = w + 15.0 + (k as f64) * 12.0;
+                sub_lines.push_str(&format!(
+                    "translate([{ox:.3}, 0, -1]) rotate([0, 0, {rot_deg:.2}]) cube([4, 4, 20]);\n"
+                ));
+            }
+            let scad = format!(
+                "translate([{dx:.3}, {dy:.3}, 0]) rotate([0, 0, {rot_deg:.2}]) \
+                 translate([0, 0, 0]) difference() {{ \
+                     cube([{w:.3}, {d:.3}, {h:.3}], center = true); \
+                     {sub_lines} \
+                 }} \
+                 intersection() {{ \
+                     cube([5, 5, 5]); \
+                     translate([50, 50, 0]) cube([5, 5, 5]); \
+                 }}"
+            );
+            let raw = compile_scad_raw_csg(&scad, &CompileOptions::default()).unwrap();
+            let (opt, stats) = optimize_csg_tree(&raw);
+            let unopt_m = analyze_mesh(&eval_csg_tree_unoptimized(&raw));
+            let opt_m = analyze_mesh(&eval_csg_tree(&opt));
+            prop_assert!(stats.difference_subtractors_pruned >= off_count);
+            prop_assert!(stats.intersections_short_circuited >= 1);
+            prop_assert!(stats.transforms_folded >= 1);
+            prop_assert!((opt_m.volume - unopt_m.volume).abs() <= 1e-3);
+            prop_assert_eq!(opt_m.is_watertight, unopt_m.is_watertight);
+            prop_assert_eq!(opt_m.euler_characteristic, unopt_m.euler_characteristic);
+            for k in 0..3 {
+                prop_assert!((opt_m.bbox_min[k] - unopt_m.bbox_min[k]).abs() <= 1e-3);
+                prop_assert!((opt_m.bbox_max[k] - unopt_m.bbox_max[k]).abs() <= 1e-3);
+            }
+        }
+
+        #[test]
+        fn prop_threemf_multi_roundtrip_preserves_objects_colors_and_volumes(
+            w1 in 4.0f64..15.0,
+            w2 in 4.0f64..15.0,
+            w3 in 4.0f64..15.0,
+            r1 in 0u8..=255,
+            g1 in 0u8..=255,
+            b1 in 0u8..=255,
+            a3 in 64u8..=255,
+        ) {
+            // Ensure 3 distinct RGBA colors deterministically
+            let c1 = [r1, g1, b1, 255];
+            let c2 = [r1.wrapping_add(85), g1.wrapping_add(40), b1, 255];
+            let c3 = [r1.wrapping_add(170), g1, b1.wrapping_add(90), a3];
+            let m1 = make_box(w1, 8.0, 6.0, false);
+            let m2 = translate_mesh(make_box(w2, 8.0, 6.0, false), w1 + 5.0, 0.0, 0.0);
+            let m3 = translate_mesh(make_box(w3, 8.0, 6.0, false), w1 + w2 + 10.0, 0.0, 0.0);
+            let groups = vec![(Some(c1), m1), (Some(c2), m2), (Some(c3), m3)];
+            let asm = build_3mf_assembly_from_groups(&groups, Some("prop_kit"));
+            let bytes = export_3mf_assembly(&asm);
+            let rt = import_3mf_assembly(&bytes).unwrap();
+            prop_assert_eq!(rt.objects.len(), 3);
+            prop_assert_eq!(rt.materials.len(), 3);
+            prop_assert!(rt.all_watertight());
+            prop_assert_eq!(rt.total_triangles, 36);
+            for (orig, rec) in asm.objects.iter().zip(rt.objects.iter()) {
+                prop_assert_eq!(orig.triangle_count, rec.triangle_count);
+                prop_assert_eq!(&orig.color_hex, &rec.color_hex);
+                prop_assert!((orig.volume_mm3 - rec.volume_mm3).abs() <= 1e-2);
+            }
+            let expected_vol = (w1 + w2 + w3) * 48.0;
+            prop_assert!((rt.total_volume_mm3 - expected_vol).abs() <= 2e-2);
+        }
+
+        #[test]
+        fn prop_import_3mf_assembly_never_panics_on_arbitrary_bytes(
+            bytes in proptest::collection::vec(any::<u8>(), 0..512),
+        ) {
+            let _ = import_3mf_assembly(&bytes);
         }
     }
 }

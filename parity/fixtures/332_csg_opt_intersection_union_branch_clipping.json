@@ -1,0 +1,19 @@
+{
+  "scad": "$fn = 24;\nintersection() {\n    cylinder(r = 16, h = 12, center = true);\n    union() {\n        // 2 limbs overlapping the cylinder\n        cube([40, 12, 16], center = true);\n        cube([12, 40, 16], center = true);\n        // 6 distant limbs completely outside the cylinder AABB (pruned before intersection)\n        for (k = [0 : 5])\n            translate([40 + k * 14, 0, 0])\n                cube([8, 8, 16], center = true);\n    }\n}\n",
+  "expected_min": [
+    -16.0,
+    -16.0,
+    -6.0
+  ],
+  "expected_max": [
+    16.0,
+    16.0,
+    6.0
+  ],
+  "expected_volume": 7213.638,
+  "volume_tol": 36.068,
+  "bbox_tol": 0.05,
+  "expected_euler": 2,
+  "expected_watertight": true,
+  "verify_csg_opt": true
+}

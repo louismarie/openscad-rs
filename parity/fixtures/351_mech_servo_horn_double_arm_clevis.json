@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 24;\ndifference() {\n    union() {\n        // Central spline hub boss\n        cylinder(r = 6.5, h = 7.5);\n        // Symmetric tapered double arm\n        hull() {\n            cylinder(r = 5.5, h = 3.5);\n            translate([26, 0, 0]) cylinder(r = 3.2, h = 3.5);\n        }\n        hull() {\n            cylinder(r = 5.5, h = 3.5);\n            translate([-26, 0, 0]) cylinder(r = 3.2, h = 3.5);\n        }\n    }\n    // Stepped spline + screw counterbore\n    translate([0, 0, -1]) cylinder(r = 3.1, h = 5.0);\n    translate([0, 0, 3.8]) cylinder(r = 1.6, h = 5.0);\n    // 8 linkage holes (4 per arm)\n    for (sx = [-1, 1], k = [0 : 3])\n        translate([sx * (11 + k * 4.5), 0, -1])\n            cylinder(r = 1.1, h = 6, $fn = 12);\n}\n",
+  "expected_min": [
+    -29.2,
+    -6.5,
+    0.0
+  ],
+  "expected_max": [
+    29.2,
+    6.5,
+    7.5
+  ],
+  "expected_volume": 2009.977,
+  "volume_tol": 10.05,
+  "bbox_tol": 0.05,
+  "expected_euler": -16,
+  "expected_watertight": true
+}

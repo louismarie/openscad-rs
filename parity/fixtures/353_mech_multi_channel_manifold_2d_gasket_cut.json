@@ -1,0 +1,13 @@
+{
+  "scad": "$fn = 24;\nprojection(cut = true)\ndifference() {\n    linear_extrude(height = 10, center = true)\n        offset(r = 3, $fn = 16) square([58, 24], center = true);\n    // 4 fluid port bores\n    for (k = [0 : 3])\n        translate([-21 + k * 14, 0, 0]) cylinder(r = 3.2, h = 14, center = true);\n    // 4 corner M4 clamping bolt holes\n    for (sx = [-26, 26], sy = [-10, 10])\n        translate([sx, sy, 0]) cylinder(r = 2.1, h = 14, center = true);\n}\n",
+  "mode": "2d",
+  "expected_area_2d": 1729.552,
+  "expected_bbox_2d": [
+    -32.0,
+    -15.0,
+    32.0,
+    15.0
+  ],
+  "volume_tol": 25.943,
+  "bbox_tol": 0.05
+}

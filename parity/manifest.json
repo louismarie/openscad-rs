@@ -1587,6 +1587,186 @@
       "id": "317_mech_heatpipe_coldplate_manifold_2d_cut",
       "description": "3D liquid-cooling manifold coldplate sliced via projection(cut=true) into a laser-cut DXF R12 + SVG gasket profile",
       "fixture": "fixtures/317_mech_heatpipe_coldplate_manifold_2d_cut.json"
+    },
+    {
+      "id": "318_3mf_multi_ams_indicator_badge",
+      "description": "4-color AMS/MMU machine status indicator badge (navy rounded baseplate, amber bezel rim, emerald OK bar, crimson alert disc) verified as multi-material 3MF assembly",
+      "fixture": "fixtures/318_3mf_multi_ams_indicator_badge.json"
+    },
+    {
+      "id": "319_3mf_multi_dual_color_mechanical_keycap",
+      "description": "dual-color sculpted MX mechanical keycap with Cherry cross stem and flush inlaid geometric arrow legend verified as 2-object watertight 3MF",
+      "fixture": "fixtures/319_3mf_multi_dual_color_mechanical_keycap.json"
+    },
+    {
+      "id": "320_3mf_multi_pcb_enclosure_gasket_lightpipe",
+      "description": "3-material PCB enclosure + elastomeric TPU perimeter gasket + translucent optical status light-pipe exported & round-tripped as multi-material 3MF",
+      "fixture": "fixtures/320_3mf_multi_pcb_enclosure_gasket_lightpipe.json"
+    },
+    {
+      "id": "321_3mf_multi_control_panel_dial_and_bezel",
+      "description": "3-color rotary encoder control dial (matte black faceplate, brushed silver fluted knob, bright orange pointer inlay) verified as multi-material 3MF",
+      "fixture": "fixtures/321_3mf_multi_control_panel_dial_and_bezel.json"
+    },
+    {
+      "id": "322_3mf_multi_multicolor_toolhead_fan_shroud",
+      "description": "3-material 3D-printer toolhead cooling shroud (dark PETG duct body, crimson front accent trim, golden filament guide funnel) verified as multi-material 3MF",
+      "fixture": "fixtures/322_3mf_multi_multicolor_toolhead_fan_shroud.json"
+    },
+    {
+      "id": "323_3mf_multi_braille_tactile_sign_plate",
+      "description": "dual-color tactile wayfinding sign plate (royal blue mounting backing + raised white tactile dot cells and directional chevron) verified as multi-material 3MF",
+      "fixture": "fixtures/323_3mf_multi_braille_tactile_sign_plate.json"
+    },
+    {
+      "id": "324_3mf_multi_stacked_pcb_case_and_lid_plate",
+      "description": "4-material field-instrument kit (case body, bumper feet, translucent window pane, snap-fit lid) verified with multi-material 3MF AND build-plate auto-arranger",
+      "fixture": "fixtures/324_3mf_multi_stacked_pcb_case_and_lid_plate.json"
+    },
+    {
+      "id": "325_3mf_multi_color_coded_wire_terminal_block",
+      "description": "5-material color-coded 4-channel wire terminal block (insulator housing + red/blue/green/yellow entry ferrules) verified as 5-object multi-material 3MF",
+      "fixture": "fixtures/325_3mf_multi_color_coded_wire_terminal_block.json"
+    },
+    {
+      "id": "326_csg_opt_100_hole_plate_disjoint_cutouts",
+      "description": "CSG AABB pruning stress assembly: 100-cutout punch grid over mounting plate where 75 non-intersecting cutouts are pruned before tessellation (0.000% dV vs unopt + live CGAL)",
+      "fixture": "fixtures/326_csg_opt_100_hole_plate_disjoint_cutouts.json"
+    },
+    {
+      "id": "327_csg_opt_stacked_affine_transform_chains",
+      "description": "deep 6-level stacked affine transform chains (translate/rotate/scale/mirror/multmatrix/color + canceling pairs) folded into single matrices (0.000% dV vs unopt + live CGAL)",
+      "fixture": "fixtures/327_csg_opt_stacked_affine_transform_chains.json"
+    },
+    {
+      "id": "328_csg_opt_empty_intersection_guards",
+      "description": "drilled block guarded by disjoint 2-way, 3-way triple-empty, and union-limb-miss intersection() guards + zero-dimension subtrees eliminated at tree optimization time",
+      "fixture": "fixtures/328_csg_opt_empty_intersection_guards.json"
+    },
+    {
+      "id": "329_csg_opt_l_bracket_quadrant_pruning",
+      "description": "L-shaped union structural gusset bracket where 20 cutouts sit in the empty inner quadrant and are pruned via recursive Union-limb AABB overlap checks",
+      "fixture": "fixtures/329_csg_opt_l_bracket_quadrant_pruning.json"
+    },
+    {
+      "id": "330_csg_opt_nested_union_transform_subtractor_plate",
+      "description": "plate drilled by translate()-wrapped union() of 48 grid cutouts where 23 strictly disjoint cutters miss the plate and are pruned after Transform(Union) flattening",
+      "fixture": "fixtures/330_csg_opt_nested_union_transform_subtractor_plate.json"
+    },
+    {
+      "id": "331_csg_opt_mirrored_redundant_color_truss",
+      "description": "symmetric mirrored space-frame truss bar with nested redundant color() wrappers, canceling mirror() pairs, and folded rotation chains",
+      "fixture": "fixtures/331_csg_opt_mirrored_redundant_color_truss.json"
+    },
+    {
+      "id": "332_csg_opt_intersection_union_branch_clipping",
+      "description": "cylindrical housing clipped by intersection() against a multi-limb union() template where 6 of 8 distant limbs miss the housing AABB and are pruned",
+      "fixture": "fixtures/332_csg_opt_intersection_union_branch_clipping.json"
+    },
+    {
+      "id": "333_csg_opt_combined_multi_color_and_pruned_manifold",
+      "description": "combined CSG optimizer + 3-color multi-material 3MF heatsink/base/clip assembly with stacked transforms, off-part drill grid pruning, and empty intersection guards",
+      "fixture": "fixtures/333_csg_opt_combined_multi_color_and_pruned_manifold.json"
+    },
+    {
+      "id": "334_mech_nema17_stepper_motor_mount",
+      "description": "reinforced NEMA-17 stepper motor L-mount with 31mm bolt square, 22mm pilot bore, triangular side gussets, and slotted base tension rails",
+      "fixture": "fixtures/334_mech_nema17_stepper_motor_mount.json"
+    },
+    {
+      "id": "335_mech_linear_rail_mgn12_carriage_block",
+      "description": "precision MGN12H linear rail carriage block with dovetail guide channel, 20x20mm 4x M3 mount bores, recessed grease port, and chamfered dust wipers",
+      "fixture": "fixtures/335_mech_linear_rail_mgn12_carriage_block.json"
+    },
+    {
+      "id": "336_mech_belt_tensioner_slider",
+      "description": "CoreXY GT2 belt tensioner slider block with dovetail guide rails, M5 idler axle bore, belt channel, and M4 leadscrew tensioning nut pocket",
+      "fixture": "fixtures/336_mech_belt_tensioner_slider.json"
+    },
+    {
+      "id": "337_mech_planetary_bearing_cage",
+      "description": "precision 6-pocket ball/roller planetary bearing retainer cage with concentric guide rims, cylindrical roller pockets, and lubrication slots",
+      "fixture": "fixtures/337_mech_planetary_bearing_cage.json"
+    },
+    {
+      "id": "338_mech_pipe_flange_adapter",
+      "description": "stepped 6-bolt concentric ANSI-style pipe flange adapter (26mm to 16mm ID) with raised gasket face, tapered transition neck, and 6 bolt holes",
+      "fixture": "fixtures/338_mech_pipe_flange_adapter.json"
+    },
+    {
+      "id": "339_mech_spiral_peristaltic_pump_rotor",
+      "description": "3-lobe curved-arm peristaltic pump rotor with central D-shaft hub, 3 precision roller pin bores with recessed bearing clearances, and balance webs",
+      "fixture": "fixtures/339_mech_spiral_peristaltic_pump_rotor.json"
+    },
+    {
+      "id": "340_mech_optical_lens_hood",
+      "description": "petal-style camera optical lens hood with stepped bayonet mounting ring, conical light-baffle barrel, internal anti-glare ridge, and 4 sculpted petal cutouts",
+      "fixture": "fixtures/340_mech_optical_lens_hood.json"
+    },
+    {
+      "id": "341_mech_drone_arm_clamp",
+      "description": "quadcopter 16mm carbon-tube split boom clamp with dual clamping ears, M3 pinch-bolt bosses, anti-rotation keyway, and frame mounting flange",
+      "fixture": "fixtures/341_mech_drone_arm_clamp.json"
+    },
+    {
+      "id": "342_mech_quick_release_lever_cam",
+      "description": "eccentric quick-release clamping cam lever with contoured thumb handle, offset pivot axle bore, curved cam lobe, and fork clearance slot",
+      "fixture": "fixtures/342_mech_quick_release_lever_cam.json"
+    },
+    {
+      "id": "343_mech_multi_channel_fluid_manifold",
+      "description": "4-port cross-drilled CNC hydraulic/pneumatic fluid distribution manifold with main header bore, 4 perpendicular branch ports, O-ring counterbores, and mounting feet",
+      "fixture": "fixtures/343_mech_multi_channel_fluid_manifold.json"
+    },
+    {
+      "id": "344_mech_planetary_gear_carrier_spider",
+      "description": "3-arm planetary gearbox carrier spider with stepped central spline shaft bore, 3 precision planet-pin bosses, and weight-saving truss pockets",
+      "fixture": "fixtures/344_mech_planetary_gear_carrier_spider.json"
+    },
+    {
+      "id": "345_mech_ball_screw_nut_housing_sfd1605",
+      "description": "SFU1605 ballscrew flange nut mounting block with 28mm barrel bore, 6-hole bolt circle, base T-slot mounting feet, and top grease nipple port",
+      "fixture": "fixtures/345_mech_ball_screw_nut_housing_sfd1605.json"
+    },
+    {
+      "id": "346_mech_extruder_idler_tension_arm",
+      "description": "direct-drive 3D-printer filament extruder spring-loaded idler tension arm with 608 bearing pocket, pivot bushing bore, thumb release lever, and spring seat",
+      "fixture": "fixtures/346_mech_extruder_idler_tension_arm.json"
+    },
+    {
+      "id": "347_mech_centrifugal_blower_scroll_housing",
+      "description": "logarithmic-spiral centrifugal blower fan scroll volute with tangential discharge nozzle, circular intake shroud, and 3 perimeter mounting ears",
+      "fixture": "fixtures/347_mech_centrifugal_blower_scroll_housing.json"
+    },
+    {
+      "id": "348_mech_spindle_mount_clamp_52mm",
+      "description": "CNC router 52mm spindle mount clamp block with split clamping kerf, dual horizontal M6 pinch bolts, side stiffening ribs, and 4-bolt Z-carriage backplate",
+      "fixture": "fixtures/348_mech_spindle_mount_clamp_52mm.json"
+    },
+    {
+      "id": "349_mech_universal_v_block_inspection_jig",
+      "description": "machinist 90-degree V-block shaft inspection jig with central apex relief groove, side clamp-rail slots, and cross-drilled lightening bores",
+      "fixture": "fixtures/349_mech_universal_v_block_inspection_jig.json"
+    },
+    {
+      "id": "350_mech_bellows_flexible_shaft_coupler",
+      "description": "high-torque slotted diaphragm flexible shaft coupler with alternating orthogonal flexure cuts, dual clamping hubs, and central shaft bore",
+      "fixture": "fixtures/350_mech_bellows_flexible_shaft_coupler.json"
+    },
+    {
+      "id": "351_mech_servo_horn_double_arm_clevis",
+      "description": "heavy-duty robotics double-arm servo horn with central stepped spline hub, tapered web arms, and 8 stepped linkage mounting holes",
+      "fixture": "fixtures/351_mech_servo_horn_double_arm_clevis.json"
+    },
+    {
+      "id": "352_mech_heat_exchanger_pin_fin_coldplate",
+      "description": "liquid-cooled staggered pin-fin heat exchanger coldplate with perimeter O-ring seal groove, inlet/outlet plenums, and 4 corner mounting ears",
+      "fixture": "fixtures/352_mech_heat_exchanger_pin_fin_coldplate.json"
+    },
+    {
+      "id": "353_mech_multi_channel_manifold_2d_gasket_cut",
+      "description": "4-port hydraulic fluid manifold cross-section gasket sliced via projection(cut=true) into exact laser-cut DXF R12 + SVG contours verified live against Docker OpenSCAD",
+      "fixture": "fixtures/353_mech_multi_channel_manifold_2d_gasket_cut.json"
     }
   ]
 }

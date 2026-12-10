@@ -1,0 +1,20 @@
+{
+  "scad": "$fn = 16;\nmodule strut_bay(x0) {\n    color(\"gray\")\n    color(\"steelblue\")\n    translate([x0, 0, 0])\n        translate([0, 0, 0])\n            scale([1, 1, 1])\n                difference() {\n                    cube([16, 12, 6]);\n                    translate([8, 6, -1]) cylinder(r = 3.2, h = 8);\n                }\n}\nunion() {\n    for (k = [0 : 3])\n        strut_bay(k * 14);\n    mirror([0, 1, 0])\n        mirror([0, 1, 0])\n            translate([0, -2, 0])\n                cube([58, 2.5, 6]);\n    translate([0, 11.5, 0])\n        cube([58, 2.5, 6]);\n}\n",
+  "expected_min": [
+    0.0,
+    -2.0,
+    0.0
+  ],
+  "expected_max": [
+    58.0,
+    14.0,
+    6.0
+  ],
+  "expected_volume": 4815.614,
+  "volume_tol": 24.078,
+  "bbox_tol": 0.05,
+  "expected_euler": -6,
+  "expected_watertight": true,
+  "verify_csg_opt": true,
+  "expected_min_transforms_folded": 2
+}

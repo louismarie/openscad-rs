@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 36;\ndifference() {\n    // Annular retainer body\n    difference() {\n        cylinder(r = 22, h = 8, center = true);\n        cylinder(r = 13, h = 10, center = true);\n    }\n    // 6 radial roller pockets spaced every 60 degrees\n    for (a = [0 : 60 : 300])\n        rotate([0, 0, a]) {\n            translate([17.5, 0, 0]) cylinder(r = 3.4, h = 12, center = true, $fn = 20);\n            // Outer radial oil entry slot\n            translate([20.5, 0, 0]) cube([4, 2.0, 4.0], center = true);\n        }\n    // Top & bottom lubrication relief grooves\n    for (sz = [-4, 4])\n        translate([0, 0, sz])\n            difference() {\n                cylinder(r = 19.2, h = 1.2, center = true);\n                cylinder(r = 15.8, h = 1.6, center = true);\n            }\n}\n",
+  "expected_min": [
+    -22.0,
+    -22.0,
+    -4.0
+  ],
+  "expected_max": [
+    22.0,
+    22.0,
+    4.0
+  ],
+  "expected_volume": 5818.429,
+  "volume_tol": 29.092,
+  "bbox_tol": 0.05,
+  "expected_euler": -24,
+  "expected_watertight": true
+}

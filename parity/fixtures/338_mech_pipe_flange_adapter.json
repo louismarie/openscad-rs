@@ -1,0 +1,22 @@
+{
+  "scad": "$fn = 32;\ndifference() {\n    union() {\n        // Base flange disc\n        cylinder(r = 30, h = 6);\n        // Raised sealing gasket face\n        translate([0, 0, 6]) cylinder(r = 20, h = 1.5);\n        // Tapered reducer neck\n        translate([0, 0, 7.5]) cylinder(r1 = 18, r2 = 12, h = 12);\n        // Upper spigot barrel\n        translate([0, 0, 19.5]) cylinder(r = 12, h = 10);\n    }\n    // Stepped internal flow bore\n    translate([0, 0, -1]) cylinder(r = 13, h = 8.5);\n    translate([0, 0, 7.4]) cylinder(r1 = 13, r2 = 8, h = 12.2);\n    translate([0, 0, 19.4]) cylinder(r = 8, h = 12);\n    // 6-bolt flange circle (PCD 48mm)\n    for (a = [0 : 60 : 300])\n        rotate([0, 0, a])\n            translate([24, 0, -1]) cylinder(r = 2.6, h = 9, $fn = 16);\n}\n",
+  "expected_min": [
+    -30.0,
+    -30.0,
+    0.0
+  ],
+  "expected_max": [
+    30.0,
+    30.0,
+    29.5
+  ],
+  "expected_volume": 20859.358,
+  "volume_tol": 104.297,
+  "bbox_tol": 0.05,
+  "expected_euler": -12,
+  "expected_watertight": true,
+  "verify_simplify": true,
+  "simplify_target_ratio": 0.5,
+  "simplify_min_reduction_pct": 35.0,
+  "simplify_max_volume_err_pct": 1.0
+}

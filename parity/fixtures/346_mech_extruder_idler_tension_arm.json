@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 24;\ndifference() {\n    union() {\n        // Pivot boss to bearing housing to thumb release tab\n        hull() {\n            cylinder(r = 6.5, h = 12);\n            translate([16, 4, 0]) cylinder(r = 8.0, h = 12);\n        }\n        hull() {\n            translate([16, 4, 0]) cylinder(r = 6.0, h = 12);\n            translate([38, 12, 0]) cylinder(r = 5.5, h = 12);\n        }\n        // Spring locator cup boss on underside\n        translate([30, 1, 6]) rotate([72, 0, 0]) cylinder(r = 4.2, h = 6);\n    }\n    // Pivot bushing bore\n    translate([0, 0, -1]) cylinder(r = 2.6, h = 14);\n    // Central 608 idler bearing fork slot + M4 axle bore\n    translate([16, 4, 6]) cube([18, 18, 5.4], center = true);\n    translate([16, 4, -1]) cylinder(r = 2.1, h = 14);\n    // Filament clearance notch\n    translate([16, -4.5, 6]) cube([10, 6, 4.0], center = true);\n}\n",
+  "expected_min": [
+    -6.5,
+    -6.5,
+    -0.0
+  ],
+  "expected_max": [
+    43.5,
+    17.5,
+    12.0
+  ],
+  "expected_volume": 6162.806,
+  "volume_tol": 30.814,
+  "bbox_tol": 0.05,
+  "expected_euler": -6,
+  "expected_watertight": true
+}

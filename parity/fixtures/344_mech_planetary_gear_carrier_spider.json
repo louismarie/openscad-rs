@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 24;\ndifference() {\n    union() {\n        // Central output hub\n        cylinder(r = 10, h = 14);\n        // 3 radial spider arms with planet-pin bosses\n        for (a = [0 : 120 : 240])\n            rotate([0, 0, a]) {\n                hull() {\n                    cylinder(r = 7.5, h = 6);\n                    translate([20, 0, 0]) cylinder(r = 6.0, h = 6);\n                }\n                translate([20, 0, 0]) cylinder(r = 5.5, h = 10);\n            }\n    }\n    // Central shaft bore + 4 axial keyway notches\n    translate([0, 0, -1]) cylinder(r = 4.5, h = 17);\n    for (a = [0 : 90 : 270])\n        rotate([0, 0, a]) translate([4.2, -1.1, -1]) cube([2.0, 2.2, 17]);\n    // 3 precision planet-pin bores\n    for (a = [0 : 120 : 240])\n        rotate([0, 0, a])\n            translate([20, 0, -1]) cylinder(r = 2.55, h = 13);\n}\n",
+  "expected_min": [
+    -16.0,
+    -23.321,
+    -0.0
+  ],
+  "expected_max": [
+    26.0,
+    23.321,
+    14.0
+  ],
+  "expected_volume": 7297.971,
+  "volume_tol": 36.49,
+  "bbox_tol": 0.05,
+  "expected_euler": -6,
+  "expected_watertight": true
+}

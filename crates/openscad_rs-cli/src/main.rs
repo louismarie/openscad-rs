@@ -3,12 +3,13 @@
 use clap::{Parser, Subcommand, ValueEnum};
 use openscad_rs_core::{
     analyze_geometry_2d, analyze_mesh, arrange_build_plate, build_assembly_bom, check_printability,
-    compile_scad_file_ordered, export_3mf, export_dxf, export_obj, export_off, export_stl_ascii,
-    export_stl_binary, export_svg, extract_customizer_params, import_3mf, import_obj, import_off,
-    import_stl, parse_bed_spec, parse_camera, parse_define_arg, parse_imgsize, parse_projection,
-    parse_shading, render_contact_sheet_png, render_mesh_png, simplify_mesh, CameraSpec,
-    CompileOutput, ParamType, ParamValue, PlateOptions, PrintCheckOptions, ProjectionMode,
-    RenderOptions, ShadingMode, SimplifyOptions,
+    compile_scad_file_ordered, export_3mf, export_3mf_assembly, export_3mf_multi, export_dxf,
+    export_obj, export_off, export_stl_ascii, export_stl_binary, export_svg,
+    extract_customizer_params, import_3mf, import_obj, import_off, import_stl, parse_bed_spec,
+    parse_camera, parse_define_arg, parse_imgsize, parse_projection, parse_shading,
+    render_contact_sheet_png, render_mesh_png, simplify_mesh, CameraSpec, CompileOutput, ParamType,
+    ParamValue, PlateOptions, PrintCheckOptions, ProjectionMode, RenderOptions, ShadingMode,
+    SimplifyOptions,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -439,7 +440,12 @@ fn export_compiled(
             Ok(None)
         }
         ExportFormat::Threemf => {
-            let bytes = export_3mf(&compiled.mesh);
+            let bytes = if !compiled.color_groups.is_empty() || compiled.mesh.has_colors() {
+                let assembly = compiled.to_3mf_assembly(Some(solid_name));
+                export_3mf_assembly(&assembly)
+            } else {
+                export_3mf(&compiled.mesh)
+            };
             write_atomic(out_path, &bytes)?;
             Ok(None)
         }
@@ -768,9 +774,12 @@ fn run_info(input: Option<PathBuf>, raw_defines: Vec<String>, as_json: bool) -> 
         "target": "openscad/openscad (C++/CGAL)",
         "unsafe_code": "forbidden",
         "export_formats": ["stl", "binstl", "asciistl", "obj", "off", "3mf", "svg", "dxf", "png"],
-        "subcommands": ["preview", "check-print", "plate", "info", "params", "watch"],
+        "subcommands": ["preview", "check-print", "plate", "simplify", "info", "params", "watch"],
         "features": [
+            "csg_scene_graph_optimizer",
             "bvh_csg_booleans",
+            "multi_material_3mf_assembly",
+            "watertight_qem_simplifier",
             "headless_png_renderer",
             "4view_contact_sheet",
             "3d_printability_preflight",
@@ -811,6 +820,9 @@ fn run_info(input: Option<PathBuf>, raw_defines: Vec<String>, as_json: bool) -> 
     let metrics = analyze_mesh(&compiled.mesh);
     let bom = build_assembly_bom(&compiled.mesh);
     let printability = check_printability(&compiled.mesh, &PrintCheckOptions::default());
+    let threemf_summary = compiled
+        .to_3mf_assembly(input_path.file_stem().and_then(|s| s.to_str()))
+        .summary();
 
     if as_json {
         let payload = serde_json::json!({
@@ -821,6 +833,8 @@ fn run_info(input: Option<PathBuf>, raw_defines: Vec<String>, as_json: bool) -> 
             "dependencies": compiled.dependencies.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
             "area_2d": compiled.geometry_2d.total_area(),
             "metrics": metrics,
+            "csg_opt": compiled.csg_opt_stats,
+            "threemf_assembly": threemf_summary,
             "bom": bom,
             "printability": printability,
             "customizer": customizer,
@@ -943,7 +957,12 @@ fn run_plate(
                     write_atomic(out_path, export_off(&result.mesh).as_bytes())?;
                 }
                 ExportFormat::Threemf => {
-                    write_atomic(out_path, &export_3mf(&result.mesh))?;
+                    let bytes = if result.mesh.has_colors() {
+                        export_3mf_multi(&result.mesh)
+                    } else {
+                        export_3mf(&result.mesh)
+                    };
+                    write_atomic(out_path, &bytes)?;
                 }
                 ExportFormat::Png => {
                     let rendered = render_mesh_png(&result.mesh, &RenderOptions::default())
@@ -1133,7 +1152,11 @@ fn run_simplify(
                 write_atomic(out_path, text.as_bytes())?;
             }
             ExportFormat::Threemf => {
-                let bytes = export_3mf(&result.mesh);
+                let bytes = if result.mesh.has_colors() {
+                    export_3mf_multi(&result.mesh)
+                } else {
+                    export_3mf(&result.mesh)
+                };
                 write_atomic(out_path, &bytes)?;
             }
             ExportFormat::Png => {
@@ -1508,6 +1531,7 @@ fn run(cli: Cli) -> Result<(), String> {
             "echoes": compiled.echoes,
             "area_2d": compiled.geometry_2d.total_area(),
             "metrics_2d": metrics_2d,
+            "csg_opt": compiled.csg_opt_stats,
             "preview": png_meta,
             "metrics": metrics,
         });
@@ -1926,6 +1950,46 @@ mod tests {
             "expected updated volume 2500 after include change, got {}",
             metrics.volume
         );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_cli_multi_material_3mf_export_and_roundtrip() {
+        let dir = std::env::temp_dir().join(format!(
+            "openscad_rs_multi3mf_cli_test_{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let scad_path = dir.join("badge.scad");
+        let out_3mf = dir.join("badge.3mf");
+        fs::write(
+            &scad_path,
+            r##"
+            color("#1D3557") cube([30, 20, 4]);
+            color("#E63946") translate([4, 4, 4]) cube([10, 12, 2]);
+            color("#F1FAEE") translate([16, 4, 4]) cube([10, 12, 2]);
+            "##,
+        )
+        .unwrap();
+
+        let cli = Cli::try_parse_from([
+            "openscad-rs",
+            "-o",
+            out_3mf.to_str().unwrap(),
+            scad_path.to_str().unwrap(),
+        ])
+        .unwrap();
+        run(cli).unwrap();
+
+        let raw = fs::read(&out_3mf).unwrap();
+        let asm = openscad_rs_core::import_3mf_assembly(&raw).unwrap();
+        assert_eq!(asm.objects.len(), 3);
+        assert_eq!(asm.materials.len(), 3);
+        assert!(asm.all_watertight());
+        assert!((asm.total_volume_mm3 - (2400.0 + 240.0 + 240.0)).abs() < 1e-2);
 
         let _ = fs::remove_dir_all(&dir);
     }

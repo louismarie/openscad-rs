@@ -1,0 +1,23 @@
+{
+  "scad": "$fn = 20;\n// Material 1: Molded light-gray insulator housing with 4 conductor channels and clamp screw bores\ncolor(\"#6C757D\")\ndifference() {\n    cube([44, 20, 14]);\n    for (i = [0 : 3]) {\n        cx = 6.5 + i * 10.3;\n        translate([cx, -1, 7]) rotate([-90, 0, 0]) cylinder(r = 2.6, h = 22);\n        translate([cx, 10, 7]) cylinder(r = 1.8, h = 9);\n    }\n}\n// Materials 2..5: Color-coded wire entry collars mounted flush on front face Y = -3..0\ncolors_list = [\"#E63946\", \"#1D3557\", \"#2A9D8F\", \"#E9C46A\"];\nfor (i = [0 : 3]) {\n    cx = 6.5 + i * 10.3;\n    color(colors_list[i])\n    translate([cx, 0, 7])\n    rotate([90, 0, 0])\n    difference() {\n        cylinder(r = 3.6, h = 3.2);\n        translate([0, 0, -1]) cylinder(r = 2.2, h = 5.2);\n    }\n}\n",
+  "expected_min": [
+    0.0,
+    -3.2,
+    0.0
+  ],
+  "expected_max": [
+    44.0,
+    20.0,
+    14.0
+  ],
+  "expected_volume": 10786.328,
+  "volume_tol": 53.932,
+  "bbox_tol": 0.05,
+  "expected_euler": -14,
+  "expected_watertight": true,
+  "verify_3mf_multi": true,
+  "expected_3mf_objects": 5,
+  "expected_3mf_materials": 5,
+  "expected_3mf_all_watertight": true,
+  "verify_3mf": true
+}

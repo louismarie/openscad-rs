@@ -1,0 +1,19 @@
+{
+  "scad": "$fn = 24;\ndifference() {\n    union() {\n        // Vertical motor faceplate (44x44x5)\n        translate([-22, 0, 0]) cube([44, 5, 44]);\n        // Horizontal slotted baseplate (44x40x5)\n        translate([-22, 0, 0]) cube([44, 40, 5]);\n        // Left & right triangular gusset ribs\n        for (sx = [-22, 18])\n            translate([sx, 5, 5])\n                rotate([90, 0, 90])\n                    linear_extrude(height = 4)\n                        polygon(points = [[0, 0], [32, 0], [0, 35]]);\n    }\n    // 22mm NEMA-17 center pilot bore\n    translate([0, -1, 22]) rotate([-90, 0, 0]) cylinder(r = 11.2, h = 8);\n    // 4x M3 NEMA-17 bolt square (31mm spacing)\n    for (mx = [-15.5, 15.5], mz = [6.5, 37.5])\n        translate([mx, -1, mz]) rotate([-90, 0, 0]) cylinder(r = 1.75, h = 8);\n    // 2 slotted adjustment channels in horizontal base\n    for (bx = [-11, 11])\n        translate([bx, 18, -1])\n            hull() {\n                cylinder(r = 2.2, h = 8);\n                translate([0, 14, 0]) cylinder(r = 2.2, h = 8);\n            }\n}\n",
+  "expected_min": [
+    -22.0,
+    0.0,
+    0.0
+  ],
+  "expected_max": [
+    22.0,
+    40.0,
+    44.0
+  ],
+  "expected_volume": 18954.324,
+  "volume_tol": 94.772,
+  "bbox_tol": 0.05,
+  "expected_euler": -12,
+  "expected_watertight": true,
+  "verify_formats": true
+}

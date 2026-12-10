@@ -184,6 +184,50 @@ impl Aabb {
             && p.2 >= self.min[2] - eps
             && p.2 <= self.max[2] + eps
     }
+
+    /// Compute the conservative intersection of two AABBs using spatial tolerance `eps`.
+    ///
+    /// Returns [`Aabb::empty`] only when the two boxes are separated by strictly more than `eps`
+    /// along at least one axis, guaranteeing zero false negatives for touching geometry.
+    pub fn intersect_conservative(&self, other: &Self, eps: f64) -> Self {
+        if !self.overlaps(other, eps) {
+            return Self::empty();
+        }
+        let mut min = [0.0; 3];
+        let mut max = [0.0; 3];
+        for k in 0..3 {
+            let lo = self.min[k].max(other.min[k]);
+            let hi = self.max[k].min(other.max[k]);
+            if lo <= hi {
+                min[k] = lo;
+                max[k] = hi;
+            } else {
+                let mid = 0.5 * (lo + hi);
+                min[k] = mid;
+                max[k] = mid;
+            }
+        }
+        Self { min, max }
+    }
+
+    /// Conservatively transform this AABB by an affine matrix `mat` using all 8 box corners.
+    pub fn transform(&self, mat: &Mat4) -> Self {
+        if self.is_empty() {
+            return Self::empty();
+        }
+        let mut out = Self::empty();
+        for &x in &[self.min[0], self.max[0]] {
+            for &y in &[self.min[1], self.max[1]] {
+                for &z in &[self.min[2], self.max[2]] {
+                    let p = mat.transform_point(Vec3(x, y, z));
+                    if p.is_finite() {
+                        out.expand_point(p);
+                    }
+                }
+            }
+        }
+        out
+    }
 }
 
 /// 4x4 affine transformation matrix (row-major).
@@ -352,6 +396,31 @@ impl Mat4 {
         let h = self.m[2][1];
         let i = self.m[2][2];
         a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g)
+    }
+
+    /// Return `true` if every matrix entry is finite.
+    pub fn is_finite(&self) -> bool {
+        self.m
+            .iter()
+            .all(|row| row.iter().all(|cell| cell.is_finite()))
+    }
+
+    /// Return `true` if every entry is within `eps` of the 4x4 identity matrix.
+    pub fn is_identity(&self, eps: f64) -> bool {
+        let id = Self::identity().m;
+        for r in 0..4 {
+            for c in 0..4 {
+                if (self.m[r][c] - id[r][c]).abs() > eps {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    /// Return `true` if the matrix is non-finite or collapses 3D volume (`|det3| <= eps`).
+    pub fn is_singular(&self, eps: f64) -> bool {
+        !self.is_finite() || self.det3().abs() <= eps
     }
 }
 

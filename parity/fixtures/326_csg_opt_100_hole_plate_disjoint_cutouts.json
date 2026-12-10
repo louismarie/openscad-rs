@@ -1,0 +1,20 @@
+{
+  "scad": "difference() {\n    cube([54, 54, 5]);\n    for (ix = [0 : 9], iy = [0 : 9])\n        translate([5 + ix * 10, 5 + iy * 10, -1])\n            cube([4, 4, 7]);\n}\n",
+  "expected_min": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "expected_max": [
+    54.0,
+    54.0,
+    5.0
+  ],
+  "expected_volume": 12580.0,
+  "volume_tol": 62.9,
+  "bbox_tol": 0.05,
+  "expected_euler": -48,
+  "expected_watertight": true,
+  "verify_csg_opt": true,
+  "expected_min_subtractors_pruned": 75
+}

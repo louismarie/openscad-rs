@@ -3,15 +3,15 @@ use crate::math::{Mat4, Vec3};
 use crate::mesh::{merge_many_meshes, weld_mesh, TriangleMesh};
 use std::collections::BTreeMap;
 
-const MAX_3MF_ARCHIVE_BYTES: usize = 32 * 1024 * 1024;
+pub(crate) const MAX_3MF_ARCHIVE_BYTES: usize = 32 * 1024 * 1024;
 const MAX_3MF_ENTRIES: usize = 512;
 const MAX_3MF_ENTRY_BYTES: usize = 32 * 1024 * 1024;
 const MAX_3MF_TOTAL_BYTES: usize = 64 * 1024 * 1024;
 const MAX_3MF_COMPRESSION_RATIO: usize = 100;
 const RATIO_CHECK_MIN_BYTES: usize = 256 * 1024;
-const MAX_3MF_VERTICES: usize = 1_000_000;
-const MAX_3MF_TRIANGLES: usize = 1_000_000;
-const MAX_3MF_COMPONENT_DEPTH: usize = 32;
+pub(crate) const MAX_3MF_VERTICES: usize = 1_000_000;
+pub(crate) const MAX_3MF_TRIANGLES: usize = 1_000_000;
+pub(crate) const MAX_3MF_COMPONENT_DEPTH: usize = 32;
 
 /// Parse a 3MF (OPC ZIP + XML) archive byte buffer into a welded [`TriangleMesh`].
 ///
@@ -181,7 +181,7 @@ fn validate_archive_entry_path(raw: &str, allow_leading_slash: bool) -> ScadResu
 
 /// Extract and CRC32-verify all entries from a ZIP archive using its Central Directory,
 /// supporting STORE (0) and DEFLATE (8) with strict zip-bomb guards.
-fn extract_zip_entries(bytes: &[u8]) -> ScadResult<BTreeMap<String, Vec<u8>>> {
+pub(crate) fn extract_zip_entries(bytes: &[u8]) -> ScadResult<BTreeMap<String, Vec<u8>>> {
     if bytes.len() < 22 {
         return Err(ScadError::ExportError(
             "3MF archive too short to be a valid ZIP".to_string(),
@@ -818,7 +818,7 @@ pub(crate) fn inflate_raw(data: &[u8], max_out: usize) -> ScadResult<Vec<u8>> {
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone)]
-enum XmlToken {
+pub(crate) enum XmlToken {
     Start {
         name: String,
         attrs: BTreeMap<String, String>,
@@ -836,7 +836,7 @@ fn strip_xml_ns(raw: &str) -> String {
     }
 }
 
-fn tokenize_xml_tags(xml: &str) -> Vec<XmlToken> {
+pub(crate) fn tokenize_xml_tags(xml: &str) -> Vec<XmlToken> {
     let bytes = xml.as_bytes();
     let n = bytes.len();
     let mut i = 0usize;
@@ -989,7 +989,7 @@ fn parse_xml_attrs(s: &str) -> BTreeMap<String, String> {
     attrs
 }
 
-fn resolve_3mf_model_path(entries: &BTreeMap<String, Vec<u8>>) -> ScadResult<String> {
+pub(crate) fn resolve_3mf_model_path(entries: &BTreeMap<String, Vec<u8>>) -> ScadResult<String> {
     if let Some(rels_bytes) = entries.get("_rels/.rels") {
         if let Ok(rels_xml) = std::str::from_utf8(rels_bytes) {
             for tok in tokenize_xml_tags(rels_xml) {
@@ -1030,7 +1030,7 @@ struct ThreeMfObject {
     components: Vec<(String, Mat4)>,
 }
 
-fn parse_hex_color_rgba(hex: &str) -> Option<[u8; 4]> {
+pub(crate) fn parse_hex_color_rgba(hex: &str) -> Option<[u8; 4]> {
     let s = hex.trim().strip_prefix('#')?;
     if s.len() == 6 {
         let r = u8::from_str_radix(s.get(0..2)?, 16).ok()?;
@@ -1050,7 +1050,7 @@ fn parse_hex_color_rgba(hex: &str) -> Option<[u8; 4]> {
 
 /// Parse 3MF 12-float row-vector transform `"m00 m01 m02 m10 m11 m12 m20 m21 m22 m30 m31 m32"`
 /// into our column-vector [`Mat4`].
-fn parse_3mf_transform(raw: &str) -> ScadResult<Mat4> {
+pub(crate) fn parse_3mf_transform(raw: &str) -> ScadResult<Mat4> {
     let mut vals = [0.0f64; 12];
     let mut count = 0usize;
     for tok in raw.split_whitespace() {
@@ -1335,7 +1335,7 @@ fn lookup_material_color(
     materials.get(pid)?.get(idx).copied().flatten()
 }
 
-fn parse_attr_f64(attrs: &BTreeMap<String, String>, key: &str) -> ScadResult<f64> {
+pub(crate) fn parse_attr_f64(attrs: &BTreeMap<String, String>, key: &str) -> ScadResult<f64> {
     let raw = attrs
         .get(key)
         .ok_or_else(|| ScadError::ExportError(format!("missing 3MF attribute '{key}'")))?;
@@ -1350,7 +1350,7 @@ fn parse_attr_f64(attrs: &BTreeMap<String, String>, key: &str) -> ScadResult<f64
     Ok(v)
 }
 
-fn parse_attr_usize(attrs: &BTreeMap<String, String>, key: &str) -> ScadResult<usize> {
+pub(crate) fn parse_attr_usize(attrs: &BTreeMap<String, String>, key: &str) -> ScadResult<usize> {
     let raw = attrs
         .get(key)
         .ok_or_else(|| ScadError::ExportError(format!("missing 3MF attribute '{key}'")))?;

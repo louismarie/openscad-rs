@@ -874,7 +874,7 @@ fn crc32_ieee(data: &[u8]) -> u32 {
 }
 
 /// Build a deterministic uncompressed (STORE) ZIP archive valid under PKZIP / 3MF OPC.
-fn build_deterministic_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
+pub(crate) fn build_deterministic_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut central_dir = Vec::new();
 

@@ -1,0 +1,23 @@
+{
+  "scad": "$fn = 24;\n// Material 1: Matte charcoal square faceplate with central shaft opening and 4 corner holes\ncolor(\"#1F2421\")\ndifference() {\n    cube([48, 48, 3], center = true);\n    cylinder(r = 11.5, h = 6, center = true);\n    for (sx = [-18, 18], sy = [-18, 18])\n        translate([sx, sy, 0]) cylinder(r = 2.0, h = 6, center = true);\n}\n// Material 2: Brushed silver rotary knob with central D-shaft recess and top pointer slot\ncolor(\"#C0C5CE\")\ntranslate([0, 0, 1.5])\ndifference() {\n    union() {\n        cylinder(r = 11.2, h = 12.5);\n        for (a = [0 : 45 : 315])\n            rotate([0, 0, a]) translate([11.0, 0, 2.0]) cylinder(r = 1.0, h = 9.5, $fn = 12);\n    }\n    translate([0, 0, -1]) cylinder(r = 3.2, h = 9.0);\n    // Pointer inlay channel at top face\n    translate([-1.1, 2.0, 11.0]) cube([2.2, 8.2, 2.5]);\n}\n// Material 3: High-contrast orange index pointer bar inlaid cleanly in top slot\ncolor(\"#FF6B35\")\ntranslate([-1.1, 2.0, 12.5]) cube([2.2, 8.2, 1.5]);\n",
+  "expected_min": [
+    -24.0,
+    -24.0,
+    -1.5
+  ],
+  "expected_max": [
+    24.0,
+    24.0,
+    14.0
+  ],
+  "expected_volume": 10239.897,
+  "volume_tol": 51.199,
+  "bbox_tol": 0.05,
+  "expected_euler": -6,
+  "expected_watertight": true,
+  "verify_3mf_multi": true,
+  "expected_3mf_objects": 3,
+  "expected_3mf_materials": 3,
+  "expected_3mf_all_watertight": true,
+  "verify_3mf": true
+}
