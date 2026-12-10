@@ -1,0 +1,19 @@
+{
+  "scad": "$fn = 28;\ndifference() {\n    union() {\n        // Revolved dual-ended stepped hose barb profile\n        rotate_extrude()\n            polygon([\n                [2.5, 0], [6.2, 0], [7.2, 4], [5.8, 4], [7.2, 8], [5.8, 8], [7.2, 12], [6.2, 12],\n                [6.2, 18],\n                [5.0, 18], [5.8, 22], [4.5, 22], [5.8, 26], [4.5, 26], [5.4, 30], [2.5, 30]\n            ]);\n        // Central 16mm hex wrench collar\n        translate([0, 0, 12]) cylinder(r=9.2, h=6, $fn=6);\n    }\n    // Full-length smooth internal flow bore\n    translate([0, 0, -1]) cylinder(r=2.5, h=32);\n}",
+  "expected_watertight": true,
+  "expected_min_triangles": 400,
+  "expected_volume": 3355.2,
+  "volume_tol": 33.55,
+  "expected_euler": 0,
+  "expected_min": [
+    -9.2,
+    -7.967,
+    0.0
+  ],
+  "expected_max": [
+    9.2,
+    7.967,
+    30.0
+  ],
+  "bbox_tol": 0.05
+}

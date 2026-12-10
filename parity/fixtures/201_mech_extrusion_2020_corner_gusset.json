@@ -1,0 +1,19 @@
+{
+  "scad": "$fn = 18;\ndifference() {\n    union() {\n        // Triangular corner bracket body\n        linear_extrude(height=18)\n            polygon([[0, 0], [28, 0], [28, 5], [5, 28], [0, 28]]);\n        // Dual T-slot alignment key tabs on outer faces\n        translate([8, -1.5, 6.5]) cube([14, 2, 5]);\n        translate([-1.5, 8, 6.5]) cube([2, 14, 5]);\n    }\n    // Interior triangular lightening & wrench-clearance pocket\n    translate([5, 5, 3])\n        linear_extrude(height=12)\n            polygon([[0, 0], [18, 0], [0, 18]]);\n    // M5 mounting slots on both legs\n    hull() {\n        translate([11, -3, 9]) rotate([-90, 0, 0]) cylinder(r=2.7, h=10);\n        translate([19, -3, 9]) rotate([-90, 0, 0]) cylinder(r=2.7, h=10);\n    }\n    hull() {\n        translate([-3, 11, 9]) rotate([0, 90, 0]) cylinder(r=2.7, h=10);\n        translate([-3, 19, 9]) rotate([0, 90, 0]) cylinder(r=2.7, h=10);\n    }\n}",
+  "expected_watertight": true,
+  "expected_min_triangles": 200,
+  "expected_volume": 6776.99,
+  "volume_tol": 67.77,
+  "expected_euler": 0,
+  "expected_min": [
+    -1.5,
+    -1.5,
+    0.0
+  ],
+  "expected_max": [
+    28.0,
+    28.0,
+    18.0
+  ],
+  "bbox_tol": 0.05
+}

@@ -1,0 +1,19 @@
+{
+  "scad": "$fn = 22;\ndifference() {\n    union() {\n        // Vertical NEMA-17 faceplate (44x5x46)\n        cube([44, 5, 46]);\n        // Horizontal baseplate (44x46x5)\n        cube([44, 46, 5]);\n        // Twin triangular side gussets\n        for (x = [0, 40])\n            translate([x, 5, 5])\n                rotate([90, 0, 90])\n                    linear_extrude(height=4)\n                        polygon([[0, 0], [34, 0], [0, 34]]);\n    }\n    // NEMA-17 22mm center pilot bore\n    translate([22, -1, 25]) rotate([-90, 0, 0]) cylinder(r=11.2, h=7);\n    // 4 NEMA-17 M3 mounting holes (31mm square pattern)\n    for (dx = [-15.5, 15.5], dz = [-15.5, 15.5])\n        translate([22 + dx, -1, 25 + dz]) rotate([-90, 0, 0]) cylinder(r=1.7, h=7, $fn=14);\n    // Twin elongated M5 base adjustment slots\n    for (x = [12, 32])\n        hull() {\n            translate([x, 18, -1]) cylinder(r=2.7, h=7, $fn=16);\n            translate([x, 36, -1]) cylinder(r=2.7, h=7, $fn=16);\n        }\n}",
+  "expected_watertight": true,
+  "expected_min_triangles": 250,
+  "expected_volume": 20449.55,
+  "volume_tol": 204.5,
+  "expected_euler": -12,
+  "expected_min": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "expected_max": [
+    44.0,
+    46.0,
+    46.0
+  ],
+  "bbox_tol": 0.05
+}

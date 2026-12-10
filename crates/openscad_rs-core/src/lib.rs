@@ -17,6 +17,7 @@ pub mod mesh;
 pub mod minkowski;
 pub mod parser;
 pub mod primitives;
+pub mod printability;
 pub mod render;
 pub mod roof;
 pub mod surface;
@@ -60,9 +61,15 @@ pub use primitives::{
     fragments_for_radius, make_box, make_circle, make_cylinder, make_cylinder_full, make_polygon,
     make_polyhedron, make_sphere, make_square, Geometry2D, Polygon2D,
 };
+pub use printability::{
+    build_assembly_bom, check_printability, AssemblyBom, BomColorGroup, BomPart, BuildPlateFit,
+    ComponentSummary, FilamentEstimate, OverhangReport, PrintCheckOptions, PrintIssue,
+    PrintabilityReport, WallThicknessReport,
+};
 pub use render::{
     encode_png_rgb, inspect_png, parse_camera, parse_imgsize, parse_projection, parse_shading,
-    render_mesh_png, CameraSpec, PngInfo, ProjectionMode, RenderOptions, RenderOutput, ShadingMode,
+    render_contact_sheet_png, render_mesh_png, CameraSpec, ContactSheetOutput, PngInfo,
+    ProjectionMode, RenderOptions, RenderOutput, ShadingMode, ViewPanelMetrics,
     OPENSCAD_DEFAULT_BG, OPENSCAD_DEFAULT_COLOR,
 };
 pub use roof::{roof_extrude, RoofMethod};
@@ -3182,5 +3189,192 @@ COFF 12 8 0
             .dependencies
             .contains(&std::fs::canonicalize(&use_path).unwrap()));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_103_check_printability_clean_solid_vs_overhang_vs_floating_vs_thin_wall() {
+        // 1. Clean printable solid block (20x20x20 sitting on Z=0)
+        let clean = compile_scad("cube([20, 20, 20]);").unwrap();
+        let rep = check_printability(&clean, &PrintCheckOptions::default());
+        assert!(rep.printable);
+        assert!(rep.ready_without_supports);
+        assert_eq!(rep.connected_components, 1);
+        assert_eq!(rep.floating_islands, 0);
+        assert!(!rep.overhangs.needs_supports);
+        assert_close(rep.overhangs.overhang_area_mm2, 0.0, 1e-6);
+        assert_close(rep.overhangs.bed_contact_area_mm2, 400.0, 1e-2);
+        assert!(!rep.wall_thickness.has_thin_walls);
+        assert!(rep.wall_thickness.min_wall_mm.unwrap() >= 19.9);
+        assert!(rep.build_plates.iter().all(|bp| bp.fits));
+        assert_eq!(rep.filament_estimates.len(), 4);
+        let pla = rep
+            .filament_estimates
+            .iter()
+            .find(|f| f.material == "PLA")
+            .unwrap();
+        // 8 cm^3 * 1.24 g/cm^3 = 9.92 g
+        assert_close(pla.mass_g, 9.92, 0.02);
+
+        // 2. 90-degree horizontal cantilever overhang
+        let overhang = compile_scad(
+            "union() { cube([10, 10, 20]); translate([0, 0, 14]) cube([28, 10, 6]); }",
+        )
+        .unwrap();
+        let orep = check_printability(&overhang, &PrintCheckOptions::default());
+        assert!(orep.printable);
+        assert!(!orep.ready_without_supports);
+        assert!(orep.overhangs.needs_supports);
+        assert!(orep.overhangs.worst_overhang_deg >= 89.0);
+        assert_close(orep.overhangs.overhang_area_mm2, 180.0, 1.0);
+
+        // 3. Floating disconnected island above base
+        let floating =
+            compile_scad("cube([20, 20, 4]); translate([5, 5, 12]) cube([10, 10, 6]);").unwrap();
+        let frep = check_printability(&floating, &PrintCheckOptions::default());
+        assert_eq!(frep.connected_components, 2);
+        assert_eq!(frep.floating_islands, 1);
+        assert!(frep.overhangs.needs_supports);
+        assert!(frep.issues.iter().any(|i| i.code == "floating_island"));
+        assert!(frep
+            .issues
+            .iter()
+            .any(|i| i.code == "disconnected_components"));
+
+        // 4. Ultra-thin 0.4mm wall enclosure
+        let thin = compile_scad(
+            "difference() { cube([20, 20, 12]); translate([0.4, 0.4, 0.4]) cube([19.2, 19.2, 13]); }",
+        )
+        .unwrap();
+        let trep = check_printability(&thin, &PrintCheckOptions::default());
+        assert!(trep.wall_thickness.has_thin_walls);
+        assert!(trep.wall_thickness.min_wall_mm.unwrap() < 0.8);
+        assert!(trep.issues.iter().any(|i| i.code == "thin_wall"));
+
+        // 5. Oversized part exceeding both 220x220x250 and 256x256x256 plates
+        let huge = compile_scad("cube([300, 100, 10]);").unwrap();
+        let hrep = check_printability(&huge, &PrintCheckOptions::default());
+        assert!(hrep
+            .build_plates
+            .iter()
+            .all(|bp| !bp.fits && !bp.fits_rotated_xy));
+        assert!(hrep.issues.iter().any(|i| i.code == "exceeds_build_plate"));
+    }
+
+    #[test]
+    fn test_104_parametric_assembly_bom_multi_color_and_volume_conservation() {
+        let scad = r#"
+            color([0.85, 0.2, 0.2, 1.0]) cube([10, 10, 10]);
+            color([0.2, 0.5, 0.9, 1.0]) translate([20, 0, 0]) cube([12, 8, 6]);
+            color([0.85, 0.2, 0.2, 1.0]) translate([40, 0, 0]) cube([6, 6, 6]);
+        "#;
+        let mesh = compile_scad(scad).unwrap();
+        let bom = build_assembly_bom(&mesh);
+        assert_eq!(bom.total_parts, 3);
+        assert_eq!(bom.color_groups.len(), 2);
+        let sum_vol: f64 = bom.parts.iter().map(|p| p.volume_mm3).sum();
+        assert_close(sum_vol, 1000.0 + 576.0 + 216.0, 1e-2);
+        assert_close(bom.total_volume_mm3, sum_vol, 1e-2);
+    }
+
+    #[test]
+    fn test_105_render_contact_sheet_png_4view_deterministic_and_valid() {
+        let scad = r#"
+            $fn = 20;
+            difference() {
+                union() {
+                    cube([36, 22, 10]);
+                    translate([0, 0, 10]) cube([12, 22, 14]);
+                }
+                translate([24, 11, -1]) cylinder(r=4, h=14);
+            }
+        "#;
+        let mesh = compile_scad(scad).unwrap();
+        let opts = RenderOptions {
+            width: 800,
+            height: 600,
+            ..RenderOptions::default()
+        };
+        let sheet1 = render_contact_sheet_png(&mesh, &opts).unwrap();
+        let sheet2 = render_contact_sheet_png(&mesh, &opts).unwrap();
+        assert_eq!(sheet1.png_bytes, sheet2.png_bytes);
+        assert_eq!(sheet1.width, 800);
+        assert_eq!(sheet1.height, 600);
+        assert_eq!(sheet1.views.len(), 4);
+        assert_eq!(sheet1.views[0].name, "FRONT");
+        assert_eq!(sheet1.views[1].name, "TOP");
+        assert_eq!(sheet1.views[2].name, "RIGHT");
+        assert_eq!(sheet1.views[3].name, "ISO");
+        for v in &sheet1.views {
+            assert!(
+                v.coverage_ratio > 0.08,
+                "expected non-trivial geometry in view {}, got {:.4}",
+                v.name,
+                v.coverage_ratio
+            );
+        }
+        let info = inspect_png(&sheet1.png_bytes, OPENSCAD_DEFAULT_BG).unwrap();
+        assert_eq!(info.width, 800);
+        assert_eq!(info.height, 600);
+        assert!(info.distinct_colors >= 20);
+
+        // Reject degenerate dimensions
+        let tiny_opts = RenderOptions {
+            width: 2,
+            height: 2,
+            ..RenderOptions::default()
+        };
+        assert!(render_contact_sheet_png(&mesh, &tiny_opts).is_err());
+    }
+
+    proptest! {
+        #[test]
+        fn prop_check_printability_and_bom_invariants(
+            w in 2.0f64..80.0,
+            d in 2.0f64..80.0,
+            h in 2.0f64..80.0,
+            max_ovh in 10.0f64..85.0,
+            min_wall in 0.2f64..5.0
+        ) {
+            let mesh = make_box(w, d, h, false);
+            let opts = PrintCheckOptions {
+                max_overhang_deg: max_ovh,
+                min_wall_mm: min_wall,
+                ..PrintCheckOptions::default()
+            };
+            let rep = check_printability(&mesh, &opts);
+            prop_assert!(rep.printable);
+            prop_assert_eq!(rep.connected_components, 1);
+            prop_assert_eq!(rep.floating_islands, 0);
+            prop_assert!((0.0..=100.0).contains(&rep.overhangs.overhang_area_pct));
+            prop_assert!((rep.volume_mm3 - w * d * h).abs() < 0.05);
+            let min_dim = w.min(d).min(h);
+            if let Some(mw) = rep.wall_thickness.min_wall_mm {
+                prop_assert!((mw - min_dim).abs() < 0.05);
+            }
+            let bom = build_assembly_bom(&mesh);
+            prop_assert_eq!(bom.total_parts, 1);
+            prop_assert!((bom.total_volume_mm3 - rep.volume_mm3).abs() < 0.05);
+        }
+
+        #[test]
+        fn prop_contact_sheet_png_always_valid(
+            w in 64u32..320,
+            h in 64u32..240,
+            sx in 4.0f64..30.0,
+            sy in 4.0f64..30.0,
+            sz in 4.0f64..30.0
+        ) {
+            let mesh = make_box(sx, sy, sz, true);
+            let opts = RenderOptions {
+                width: w,
+                height: h,
+                ..RenderOptions::default()
+            };
+            let sheet = render_contact_sheet_png(&mesh, &opts).unwrap();
+            let info = inspect_png(&sheet.png_bytes, OPENSCAD_DEFAULT_BG).unwrap();
+            prop_assert_eq!(info.width, w);
+            prop_assert_eq!(info.height, h);
+            prop_assert!(sheet.views.iter().all(|v| v.covered_pixels > 0));
+        }
     }
 }

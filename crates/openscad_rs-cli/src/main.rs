@@ -2,10 +2,11 @@
 
 use clap::{Parser, Subcommand, ValueEnum};
 use openscad_rs_core::{
-    analyze_mesh, compile_scad_file_ordered, export_3mf, export_dxf, export_obj, export_off,
-    export_stl_ascii, export_stl_binary, export_svg, extract_customizer_params, parse_camera,
-    parse_define_arg, parse_imgsize, parse_projection, parse_shading, render_mesh_png, CameraSpec,
-    CompileOutput, ParamType, ParamValue, ProjectionMode, RenderOptions, ShadingMode,
+    analyze_mesh, build_assembly_bom, check_printability, compile_scad_file_ordered, export_3mf,
+    export_dxf, export_obj, export_off, export_stl_ascii, export_stl_binary, export_svg,
+    extract_customizer_params, parse_camera, parse_define_arg, parse_imgsize, parse_projection,
+    parse_shading, render_contact_sheet_png, render_mesh_png, CameraSpec, CompileOutput, ParamType,
+    ParamValue, PrintCheckOptions, ProjectionMode, RenderOptions, ShadingMode,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -71,6 +72,10 @@ enum Command {
         #[arg(long = "edges")]
         edges: bool,
 
+        /// Render a 2x2 4-view orthographic + isometric contact sheet (Front / Top / Right / Iso)
+        #[arg(long = "sheet")]
+        sheet: bool,
+
         /// Override top-level variables (`-D var=val`), repeatable in order
         #[arg(short = 'D', long = "define", value_name = "VAR=VAL")]
         defines: Vec<String>,
@@ -78,6 +83,48 @@ enum Command {
         /// Print compile + PNG render metrics as JSON
         #[arg(long = "stats")]
         stats: bool,
+    },
+
+    /// Analyze a .scad model for FDM/SLA 3D-printability (watertightness, overhangs, wall thickness, islands, build plate, filament mass/cost)
+    CheckPrint {
+        /// Input .scad script file
+        #[arg(value_name = "INPUT.scad")]
+        input: PathBuf,
+
+        /// Maximum unsupported overhang angle from vertical in degrees (default: 45)
+        #[arg(long = "max-overhang-deg", default_value_t = 45.0)]
+        max_overhang_deg: f64,
+
+        /// Minimum acceptable wall thickness in mm (default: 0.8)
+        #[arg(long = "min-wall-mm", default_value_t = 0.8)]
+        min_wall_mm: f64,
+
+        /// Effective material fill percentage for filament mass/cost estimate (default: 100)
+        #[arg(long = "infill-pct", default_value_t = 100.0)]
+        infill_pct: f64,
+
+        /// Override top-level variables (`-D var=val`), repeatable in order
+        #[arg(short = 'D', long = "define", value_name = "VAR=VAL")]
+        defines: Vec<String>,
+
+        /// Emit full 3D-printability preflight report as structured JSON
+        #[arg(long = "json")]
+        json: bool,
+    },
+
+    /// Display engine metadata, or inspect a .scad model with geometry, Customizer params, and parametric assembly BOM
+    Info {
+        /// Optional input .scad script file to inspect (if omitted, prints engine capabilities)
+        #[arg(value_name = "INPUT.scad")]
+        input: Option<PathBuf>,
+
+        /// Override top-level variables (`-D var=val`), repeatable in order
+        #[arg(short = 'D', long = "define", value_name = "VAR=VAL")]
+        defines: Vec<String>,
+
+        /// Emit structured JSON output
+        #[arg(long = "json")]
+        json: bool,
     },
 
     /// Watch a .scad file and all its include/use/import dependencies, re-rendering on changes
@@ -175,6 +222,10 @@ struct Cli {
     #[arg(long = "edges")]
     edges: bool,
 
+    /// Render a 2x2 4-view orthographic + isometric contact sheet when exporting .png
+    #[arg(long = "sheet")]
+    sheet: bool,
+
     /// Print mesh geometry & topology metrics as JSON
     #[arg(long = "stats")]
     stats: bool,
@@ -264,6 +315,7 @@ fn export_compiled(
     out_path: &Path,
     fmt: ExportFormat,
     render_opts: &RenderOptions,
+    sheet: bool,
 ) -> Result<Option<serde_json::Value>, String> {
     let solid_name = input_path
         .file_stem()
@@ -313,20 +365,40 @@ fn export_compiled(
         }
         ExportFormat::Png => {
             let t_ren = Instant::now();
-            let rendered =
-                render_mesh_png(&compiled.mesh, render_opts).map_err(|e| e.to_string())?;
-            let render_ms = t_ren.elapsed().as_secs_f64() * 1000.0;
-            write_atomic(out_path, &rendered.png_bytes)?;
-            Ok(Some(serde_json::json!({
-                "width": rendered.width,
-                "height": rendered.height,
-                "png_bytes": rendered.png_bytes.len(),
-                "render_ms": (render_ms * 1000.0).round() / 1000.0,
-                "rendered_triangles": rendered.rendered_triangles,
-                "covered_pixels": rendered.covered_pixels,
-                "coverage_pct": (rendered.coverage_ratio * 10_000.0).round() / 100.0,
-                "distinct_colors": rendered.distinct_colors,
-            })))
+            if sheet {
+                let rendered = render_contact_sheet_png(&compiled.mesh, render_opts)
+                    .map_err(|e| e.to_string())?;
+                let render_ms = t_ren.elapsed().as_secs_f64() * 1000.0;
+                write_atomic(out_path, &rendered.png_bytes)?;
+                Ok(Some(serde_json::json!({
+                    "sheet": true,
+                    "width": rendered.width,
+                    "height": rendered.height,
+                    "png_bytes": rendered.png_bytes.len(),
+                    "render_ms": (render_ms * 1000.0).round() / 1000.0,
+                    "rendered_triangles": rendered.rendered_triangles,
+                    "covered_pixels": rendered.covered_pixels,
+                    "coverage_pct": (rendered.coverage_ratio * 10_000.0).round() / 100.0,
+                    "distinct_colors": rendered.distinct_colors,
+                    "views": rendered.views,
+                })))
+            } else {
+                let rendered =
+                    render_mesh_png(&compiled.mesh, render_opts).map_err(|e| e.to_string())?;
+                let render_ms = t_ren.elapsed().as_secs_f64() * 1000.0;
+                write_atomic(out_path, &rendered.png_bytes)?;
+                Ok(Some(serde_json::json!({
+                    "sheet": false,
+                    "width": rendered.width,
+                    "height": rendered.height,
+                    "png_bytes": rendered.png_bytes.len(),
+                    "render_ms": (render_ms * 1000.0).round() / 1000.0,
+                    "rendered_triangles": rendered.rendered_triangles,
+                    "covered_pixels": rendered.covered_pixels,
+                    "coverage_pct": (rendered.coverage_ratio * 10_000.0).round() / 100.0,
+                    "distinct_colors": rendered.distinct_colors,
+                })))
+            }
         }
     }
 }
@@ -424,6 +496,7 @@ fn run_preview(
     projection: String,
     shading: String,
     edges: bool,
+    sheet: bool,
     raw_defines: Vec<String>,
     stats: bool,
 ) -> Result<(), String> {
@@ -439,7 +512,14 @@ fn run_preview(
         eprintln!("{line}");
     }
 
-    let png_meta = export_compiled(&compiled, &input, &output, ExportFormat::Png, &render_opts)?;
+    let png_meta = export_compiled(
+        &compiled,
+        &input,
+        &output,
+        ExportFormat::Png,
+        &render_opts,
+        sheet,
+    )?;
 
     if stats {
         let metrics = analyze_mesh(&compiled.mesh);
@@ -454,6 +534,244 @@ fn run_preview(
             .map_err(|e| format!("failed to format preview stats: {e}"))?;
         println!("{pretty}");
     }
+    Ok(())
+}
+
+fn run_check_print(
+    input: PathBuf,
+    max_overhang_deg: f64,
+    min_wall_mm: f64,
+    infill_pct: f64,
+    raw_defines: Vec<String>,
+    as_json: bool,
+) -> Result<(), String> {
+    if !max_overhang_deg.is_finite() || !(0.0..=90.0).contains(&max_overhang_deg) {
+        return Err(format!(
+            "invalid --max-overhang-deg '{max_overhang_deg}': expected value in 0..=90"
+        ));
+    }
+    if !min_wall_mm.is_finite() || min_wall_mm < 0.0 {
+        return Err(format!(
+            "invalid --min-wall-mm '{min_wall_mm}': expected non-negative finite value"
+        ));
+    }
+    if !infill_pct.is_finite() || !(0.0..=100.0).contains(&infill_pct) {
+        return Err(format!(
+            "invalid --infill-pct '{infill_pct}': expected value in 0..=100"
+        ));
+    }
+
+    let defines = parse_defines(&raw_defines)?;
+    let t0 = Instant::now();
+    let compiled = compile_scad_file_ordered(&input, &defines).map_err(|e| e.to_string())?;
+    let compile_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+    for line in &compiled.echoes {
+        eprintln!("{line}");
+    }
+
+    let t1 = Instant::now();
+    let opts = PrintCheckOptions {
+        max_overhang_deg,
+        min_wall_mm,
+        infill_pct,
+        ..PrintCheckOptions::default()
+    };
+    let report = check_printability(&compiled.mesh, &opts);
+    let check_ms = t1.elapsed().as_secs_f64() * 1000.0;
+
+    if as_json {
+        let payload = serde_json::json!({
+            "file": input.display().to_string(),
+            "compile_ms": (compile_ms * 1000.0).round() / 1000.0,
+            "check_ms": (check_ms * 1000.0).round() / 1000.0,
+            "report": report,
+        });
+        let pretty = serde_json::to_string_pretty(&payload)
+            .map_err(|e| format!("failed to format check-print JSON: {e}"))?;
+        println!("{pretty}");
+        return Ok(());
+    }
+
+    let status = if report.ready_without_supports {
+        "READY (no supports needed)"
+    } else if report.printable {
+        "PRINTABLE (warnings / supports recommended)"
+    } else {
+        "NOT PRINTABLE (topology errors)"
+    };
+    println!(
+        "3D-Printability Preflight: {}  [{}]",
+        input.display(),
+        status
+    );
+    println!(
+        "  Geometry:  {} tris, {} verts | watertight={} manifold={} euler={} genus={:?}",
+        report.metrics.triangle_count,
+        report.metrics.vertex_count,
+        report.metrics.is_watertight,
+        report.metrics.is_manifold,
+        report.metrics.euler_characteristic,
+        report.metrics.genus
+    );
+    println!(
+        "  Size:      {:.2} x {:.2} x {:.2} mm | volume={:.2} mm^3 ({:.2} cm^3)",
+        report.dimensions_mm[0],
+        report.dimensions_mm[1],
+        report.dimensions_mm[2],
+        report.volume_mm3,
+        report.volume_cm3
+    );
+    println!(
+        "  Bodies:    {} component(s), {} floating island(s) | bed contact={:.2} mm^2",
+        report.connected_components, report.floating_islands, report.overhangs.bed_contact_area_mm2
+    );
+    println!(
+        "  Overhangs: max={:.1} deg (limit {:.1} deg) | area={:.2} mm^2 ({:.2}%, {} tris) | supports={}",
+        report.overhangs.worst_overhang_deg,
+        report.overhangs.threshold_deg,
+        report.overhangs.overhang_area_mm2,
+        report.overhangs.overhang_area_pct,
+        report.overhangs.overhang_triangles,
+        report.overhangs.needs_supports
+    );
+    println!(
+        "  Walls:     min={:?} mm, median={:?} mm (limit {:.2} mm) | thin={:.2}% ({} sampled facets)",
+        report.wall_thickness.min_wall_mm,
+        report.wall_thickness.median_wall_mm,
+        report.wall_thickness.threshold_mm,
+        report.wall_thickness.thin_wall_area_pct,
+        report.wall_thickness.sampled_facets
+    );
+    for bp in &report.build_plates {
+        println!(
+            "  Plate {}: fits={} (rotated_xy={})",
+            bp.name, bp.fits, bp.fits_rotated_xy
+        );
+    }
+    println!("  Filament ({:.0}% fill):", infill_pct);
+    for f in &report.filament_estimates {
+        println!(
+            "    {:<4}: {:>6.2} g | {:>5.2} m (1.75mm) | ~${:.3}",
+            f.material, f.mass_g, f.filament_length_m_175mm, f.estimated_cost_usd
+        );
+    }
+    if !report.issues.is_empty() {
+        println!("  Issues ({}):", report.issues.len());
+        for issue in &report.issues {
+            println!("    [{}] {}: {}", issue.severity, issue.code, issue.message);
+        }
+    }
+    Ok(())
+}
+
+fn run_info(input: Option<PathBuf>, raw_defines: Vec<String>, as_json: bool) -> Result<(), String> {
+    let engine_meta = serde_json::json!({
+        "name": "openscad-rs",
+        "version": env!("CARGO_PKG_VERSION"),
+        "target": "openscad/openscad (C++/CGAL)",
+        "unsafe_code": "forbidden",
+        "export_formats": ["stl", "binstl", "asciistl", "obj", "off", "3mf", "svg", "dxf", "png"],
+        "subcommands": ["preview", "check-print", "info", "params", "watch"],
+        "features": [
+            "bvh_csg_booleans",
+            "headless_png_renderer",
+            "4view_contact_sheet",
+            "3d_printability_preflight",
+            "parametric_assembly_bom",
+            "customizer_params",
+            "live_watch"
+        ]
+    });
+
+    let Some(input_path) = input else {
+        if as_json {
+            let pretty = serde_json::to_string_pretty(&engine_meta)
+                .map_err(|e| format!("failed to serialize info JSON: {e}"))?;
+            println!("{pretty}");
+        } else {
+            println!(
+                "openscad-rs v{} targeting compatibility with openscad/openscad (C++/CGAL)",
+                env!("CARGO_PKG_VERSION")
+            );
+            println!(
+                "  Export formats: stl, obj, off, 3mf, svg, dxf, png (single & 4-view --sheet)"
+            );
+            println!("  Subcommands:    preview, check-print, info, params, watch");
+        }
+        return Ok(());
+    };
+
+    let defines = parse_defines(&raw_defines)?;
+    let src = fs::read_to_string(&input_path)
+        .map_err(|e| format!("failed to read '{}': {e}", input_path.display()))?;
+    let customizer = extract_customizer_params(&src);
+
+    let t0 = Instant::now();
+    let compiled = compile_scad_file_ordered(&input_path, &defines).map_err(|e| e.to_string())?;
+    let compile_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+    let metrics = analyze_mesh(&compiled.mesh);
+    let bom = build_assembly_bom(&compiled.mesh);
+    let printability = check_printability(&compiled.mesh, &PrintCheckOptions::default());
+
+    if as_json {
+        let payload = serde_json::json!({
+            "engine": engine_meta,
+            "file": input_path.display().to_string(),
+            "compile_ms": (compile_ms * 1000.0).round() / 1000.0,
+            "echoes": compiled.echoes,
+            "dependencies": compiled.dependencies.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
+            "area_2d": compiled.geometry_2d.total_area(),
+            "metrics": metrics,
+            "bom": bom,
+            "printability": printability,
+            "customizer": customizer,
+        });
+        let pretty = serde_json::to_string_pretty(&payload)
+            .map_err(|e| format!("failed to serialize model info JSON: {e}"))?;
+        println!("{pretty}");
+        return Ok(());
+    }
+
+    println!(
+        "Model Info: {} ({:.2} ms)",
+        input_path.display(),
+        compile_ms
+    );
+    println!(
+        "  Assembly BOM: {} part(s), {} tris, {:.2} mm^3 ({:.2} cm^3), PLA {:.2} g, PETG {:.2} g",
+        bom.total_parts,
+        bom.total_triangles,
+        bom.total_volume_mm3,
+        bom.total_volume_cm3,
+        bom.pla_mass_g,
+        bom.petg_mass_g
+    );
+    for part in &bom.parts {
+        println!(
+            "    {} [{}]: {:.1}x{:.1}x{:.1} mm | {:.2} mm^3 | PLA {:.2} g",
+            part.part_id,
+            part.color_hex,
+            part.dimensions_mm[0],
+            part.dimensions_mm[1],
+            part.dimensions_mm[2],
+            part.volume_mm3,
+            part.pla_mass_g
+        );
+    }
+    println!(
+        "  Printability: printable={} ready_without_supports={} overhangs={:.2}% islands={}",
+        printability.printable,
+        printability.ready_without_supports,
+        printability.overhangs.overhang_area_pct,
+        printability.floating_islands
+    );
+    println!(
+        "  Customizer:   {} tab(s), {} parameter(s)",
+        customizer.tabs.len(),
+        customizer.parameters.len()
+    );
     Ok(())
 }
 
@@ -537,7 +855,7 @@ fn run_watch(
                         watched.insert(dep.clone());
                     }
 
-                    match export_compiled(&compiled, &input, &output, fmt, &render_opts) {
+                    match export_compiled(&compiled, &input, &output, fmt, &render_opts, false) {
                         Ok(png_meta) => {
                             render_count += 1;
                             eprintln!(
@@ -599,11 +917,32 @@ fn run(cli: Cli) -> Result<(), String> {
                 projection,
                 shading,
                 edges,
+                sheet,
                 defines,
                 stats,
             } => run_preview(
-                input, output, imgsize, camera, projection, shading, edges, defines, stats,
+                input, output, imgsize, camera, projection, shading, edges, sheet, defines, stats,
             ),
+            Command::CheckPrint {
+                input,
+                max_overhang_deg,
+                min_wall_mm,
+                infill_pct,
+                defines,
+                json,
+            } => run_check_print(
+                input,
+                max_overhang_deg,
+                min_wall_mm,
+                infill_pct,
+                defines,
+                json,
+            ),
+            Command::Info {
+                input,
+                defines,
+                json,
+            } => run_info(input, defines, json),
             Command::Watch {
                 input,
                 output,
@@ -669,7 +1008,14 @@ fn run(cli: Cli) -> Result<(), String> {
     let mut png_meta = None;
     if let Some(ref out_path) = cli.output {
         let fmt = infer_format(out_path, cli.export_format);
-        png_meta = export_compiled(&compiled, &input_path, out_path, fmt, &render_opts)?;
+        png_meta = export_compiled(
+            &compiled,
+            &input_path,
+            out_path,
+            fmt,
+            &render_opts,
+            cli.sheet,
+        )?;
     }
 
     if cli.stats || cli.output.is_none() {
@@ -858,6 +1204,59 @@ mod tests {
             infer_format(Path::new("a.png"), None),
             ExportFormat::Png
         ));
+    }
+
+    #[test]
+    fn test_cli_check_print_and_info_and_sheet_subcommands() {
+        let cp = Cli::try_parse_from([
+            "openscad-rs",
+            "check-print",
+            "bracket.scad",
+            "--max-overhang-deg",
+            "40",
+            "--min-wall-mm",
+            "1.2",
+            "--json",
+        ])
+        .unwrap();
+        match cp.command {
+            Some(Command::CheckPrint {
+                input,
+                max_overhang_deg,
+                min_wall_mm,
+                json,
+                ..
+            }) => {
+                assert_eq!(input, PathBuf::from("bracket.scad"));
+                assert!((max_overhang_deg - 40.0).abs() < 1e-9);
+                assert!((min_wall_mm - 1.2).abs() < 1e-9);
+                assert!(json);
+            }
+            _ => panic!("expected check-print subcommand"),
+        }
+
+        let info = Cli::try_parse_from(["openscad-rs", "info", "assembly.scad", "--json"]).unwrap();
+        match info.command {
+            Some(Command::Info { input, json, .. }) => {
+                assert_eq!(input, Some(PathBuf::from("assembly.scad")));
+                assert!(json);
+            }
+            _ => panic!("expected info subcommand"),
+        }
+
+        let sheet_cli = Cli::try_parse_from([
+            "openscad-rs",
+            "preview",
+            "part.scad",
+            "-o",
+            "sheet.png",
+            "--sheet",
+        ])
+        .unwrap();
+        match sheet_cli.command {
+            Some(Command::Preview { sheet, .. }) => assert!(sheet),
+            _ => panic!("expected preview --sheet"),
+        }
     }
 
     #[test]

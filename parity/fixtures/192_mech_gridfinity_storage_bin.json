@@ -1,0 +1,19 @@
+{
+  "scad": "$fn = 18;\ndifference() {\n    union() {\n        // Stepped Gridfinity base foot (36x78x4)\n        translate([3, 3, 0]) cube([36, 78, 4]);\n        // Main bin body (41.5x83.5x28)\n        translate([0.25, 0.25, 4]) cube([41.5, 83.5, 28]);\n    }\n    // Twin interior storage compartments separated by 2mm center wall\n    translate([2.5, 2.5, 7]) cube([37, 38.5, 26]);\n    translate([2.5, 43.0, 7]) cube([37, 38.5, 26]);\n    // Upper inner stacking step lip\n    translate([1.4, 1.4, 29]) cube([39.2, 81.2, 4]);\n    // 4 bottom corner 6x2mm magnet recesses\n    for (x = [8, 34], y = [8, 76])\n        translate([x, y, -0.5]) cylinder(r=3.1, h=2.5);\n}",
+  "expected_watertight": true,
+  "expected_min_triangles": 200,
+  "expected_volume": 35795.23,
+  "volume_tol": 357.95,
+  "expected_euler": 2,
+  "expected_min": [
+    0.25,
+    0.25,
+    0.0
+  ],
+  "expected_max": [
+    41.75,
+    83.75,
+    32.0
+  ],
+  "bbox_tol": 0.05
+}

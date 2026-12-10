@@ -1,0 +1,19 @@
+{
+  "scad": "$fn = 18;\ndifference() {\n    union() {\n        // Slotted mounting baseplate\n        cube([42, 18, 4]);\n        // Vertical PCB standoff pedestal\n        translate([6, 2, 4]) cube([24, 14, 10]);\n        // Twin optical gate guard walls\n        translate([6, 2, 14]) cube([4, 14, 10]);\n        translate([26, 2, 14]) cube([4, 14, 10]);\n    }\n    // Elongated mounting slot on right wing\n    hull() {\n        translate([34, 9, -1]) cylinder(r=2.2, h=6);\n        translate([38, 9, -1]) cylinder(r=2.2, h=6);\n    }\n    // Two M3 PCB mounting bores\n    for (x = [11, 25])\n        translate([x, 9, -1]) cylinder(r=1.6, h=16);\n    // Center flag pass-through channel\n    translate([13, -1, 10]) cube([10, 20, 16]);\n}",
+  "expected_watertight": true,
+  "expected_min_triangles": 180,
+  "expected_volume": 6592.44,
+  "volume_tol": 65.92,
+  "expected_euler": -4,
+  "expected_min": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "expected_max": [
+    42.0,
+    18.0,
+    24.0
+  ],
+  "bbox_tol": 0.05
+}

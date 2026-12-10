@@ -1,0 +1,26 @@
+{
+  "scad": "$fn = 18;\ndifference() {\n    union() {\n        // Vertical support tower\n        cube([14, 24, 28]);\n        // Unsupported 90-degree horizontal cantilever beam\n        translate([0, 0, 22]) cube([42, 24, 6]);\n    }\n    translate([32, 12, 20]) cylinder(r=3.5, h=10);\n}",
+  "expected_watertight": true,
+  "verify_check_print": true,
+  "check_print_max_overhang_deg": 45.0,
+  "check_print_min_wall_mm": 0.8,
+  "expected_printable": true,
+  "expected_needs_supports": true,
+  "expected_floating_islands": 0,
+  "expected_connected_components": 1,
+  "expected_has_thin_walls": false,
+  "expected_volume": 13213.75,
+  "volume_tol": 132.14,
+  "expected_euler": 0,
+  "expected_min": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "expected_max": [
+    42.0,
+    24.0,
+    28.0
+  ],
+  "bbox_tol": 0.05
+}

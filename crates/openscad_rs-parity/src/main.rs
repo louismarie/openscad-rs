@@ -2,11 +2,12 @@
 
 use clap::{Parser, Subcommand};
 use openscad_rs_core::{
-    analyze_mesh, compile_scad_full, export_3mf, export_dxf, export_obj, export_off,
-    export_stl_ascii, export_stl_binary, export_svg, import_3mf, import_obj, import_off,
-    import_stl, inspect_3mf_zip, inspect_png, parse_camera, parse_define_arg, parse_imgsize,
-    parse_projection, parse_shading, render_mesh_png, CameraSpec, CompileOptions, MeshMetrics,
-    RenderOptions, OPENSCAD_DEFAULT_BG,
+    analyze_mesh, build_assembly_bom, check_printability, compile_scad_full, export_3mf,
+    export_dxf, export_obj, export_off, export_stl_ascii, export_stl_binary, export_svg,
+    import_3mf, import_obj, import_off, import_stl, inspect_3mf_zip, inspect_png, parse_camera,
+    parse_define_arg, parse_imgsize, parse_projection, parse_shading, render_contact_sheet_png,
+    render_mesh_png, CameraSpec, CompileOptions, MeshMetrics, PrintCheckOptions, RenderOptions,
+    OPENSCAD_DEFAULT_BG,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -91,6 +92,8 @@ struct Fixture {
     #[serde(default)]
     verify_png: Option<bool>,
     #[serde(default)]
+    verify_png_sheet: Option<bool>,
+    #[serde(default)]
     png_imgsize: Option<String>,
     #[serde(default)]
     png_camera: Option<String>,
@@ -104,6 +107,24 @@ struct Fixture {
     png_min_coverage: Option<f64>,
     #[serde(default)]
     png_min_colors: Option<usize>,
+    #[serde(default)]
+    verify_check_print: Option<bool>,
+    #[serde(default)]
+    check_print_max_overhang_deg: Option<f64>,
+    #[serde(default)]
+    check_print_min_wall_mm: Option<f64>,
+    #[serde(default)]
+    expected_printable: Option<bool>,
+    #[serde(default)]
+    expected_needs_supports: Option<bool>,
+    #[serde(default)]
+    expected_floating_islands: Option<usize>,
+    #[serde(default)]
+    expected_connected_components: Option<usize>,
+    #[serde(default)]
+    expected_has_thin_walls: Option<bool>,
+    #[serde(default)]
+    expected_bom_parts: Option<usize>,
     #[serde(default)]
     expected_error: Option<String>,
     #[serde(default)]
@@ -815,6 +836,112 @@ fn eval_fixture(
         );
     }
 
+    if fixture.verify_png_sheet.unwrap_or(false) && !mesh.is_empty() {
+        let mut ropts = RenderOptions::default();
+        if let Some(ref sz) = fixture.png_imgsize {
+            let (w, h) = parse_imgsize(sz)?;
+            ropts.width = w;
+            ropts.height = h;
+        }
+        if let Some(ref cam) = fixture.png_camera {
+            ropts.camera = parse_camera(cam)?;
+        } else {
+            ropts.camera = CameraSpec::Auto;
+        }
+        if let Some(ref proj) = fixture.png_projection {
+            ropts.projection = parse_projection(proj)?;
+        }
+        if let Some(ref sh) = fixture.png_shading {
+            ropts.shading = parse_shading(sh)?;
+        }
+        if let Some(ed) = fixture.png_edges {
+            ropts.draw_edges = ed;
+        }
+        let t_png = Instant::now();
+        let sheet = render_contact_sheet_png(&mesh, &ropts)?;
+        let png_ms = t_png.elapsed().as_secs_f64() * 1000.0;
+        let info = inspect_png(&sheet.png_bytes, OPENSCAD_DEFAULT_BG)?;
+        let min_cov = fixture.png_min_coverage.unwrap_or(0.05);
+        let min_cols = fixture.png_min_colors.unwrap_or(8);
+        let all_quads_ok = sheet
+            .views
+            .iter()
+            .all(|v| v.covered_pixels > 0 && v.coverage_ratio >= 0.02);
+        let sheet_ok = info.width == ropts.width
+            && info.height == ropts.height
+            && sheet.coverage_ratio >= min_cov
+            && sheet.distinct_colors >= min_cols
+            && all_quads_ok;
+        if !sheet_ok {
+            reasons.push("png_sheet");
+        }
+        png_note.push_str(&format!(
+            " sheet={}x{}(4-view {:.1}% cov, {} cols, {}B, {:.2}ms)",
+            info.width,
+            info.height,
+            sheet.coverage_ratio * 100.0,
+            sheet.distinct_colors,
+            sheet.png_bytes.len(),
+            png_ms
+        ));
+    }
+
+    if fixture.verify_check_print.unwrap_or(false) && !mesh.is_empty() {
+        let mut popts = PrintCheckOptions::default();
+        if let Some(deg) = fixture.check_print_max_overhang_deg {
+            popts.max_overhang_deg = deg;
+        }
+        if let Some(wall) = fixture.check_print_min_wall_mm {
+            popts.min_wall_mm = wall;
+        }
+        let pr = check_printability(&mesh, &popts);
+        if let Some(exp) = fixture.expected_printable {
+            if pr.printable != exp {
+                reasons.push("check_print_printable");
+            }
+        }
+        if let Some(exp) = fixture.expected_needs_supports {
+            if pr.overhangs.needs_supports != exp {
+                reasons.push("check_print_supports");
+            }
+        }
+        if let Some(exp) = fixture.expected_floating_islands {
+            if pr.floating_islands != exp {
+                reasons.push("check_print_islands");
+            }
+        }
+        if let Some(exp) = fixture.expected_connected_components {
+            if pr.connected_components != exp {
+                reasons.push("check_print_components");
+            }
+        }
+        if let Some(exp) = fixture.expected_has_thin_walls {
+            if pr.wall_thickness.has_thin_walls != exp {
+                reasons.push("check_print_thin_walls");
+            }
+        }
+        png_note.push_str(&format!(
+            " print(ok={},sup={},isl={},ovh={:.1}%,wall={:?})",
+            pr.printable,
+            pr.overhangs.needs_supports,
+            pr.floating_islands,
+            pr.overhangs.overhang_area_pct,
+            pr.wall_thickness.min_wall_mm
+        ));
+    }
+
+    if let Some(exp_parts) = fixture.expected_bom_parts {
+        let bom = build_assembly_bom(&mesh);
+        if bom.total_parts != exp_parts {
+            reasons.push("bom_parts");
+        }
+        png_note.push_str(&format!(
+            " bom(parts={},colors={})",
+            bom.total_parts,
+            bom.color_groups.len()
+        ));
+    }
+
     let bbox_tol = fixture.bbox_tol.unwrap_or(1e-3);
     let exp_vol = fixture.expected_volume.unwrap_or(m.signed_volume);
     let vol_tol = fixture
@@ -1127,6 +1254,39 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     warmup.coverage_ratio * 100.0,
                     warmup.distinct_colors
                 );
+
+                // 4-View Contact Sheet PNG benchmark (Front / Top / Right / Isometric).
+                let warmup_sheet = render_contact_sheet_png(&sample.mesh, &ropts)?;
+                let t_sheet = Instant::now();
+                for _ in 0..iters {
+                    let _ = render_contact_sheet_png(&sample.mesh, &ropts)?;
+                }
+                let avg_sheet_ms = t_sheet.elapsed().as_secs_f64() * 1000.0 / (iters as f64);
+                println!(
+                    "Headless 4-View Contact Sheet 800x600 ({} tris): avg {:.2} ms/sheet ({} bytes, {:.1}% coverage, {} distinct shaded colors)",
+                    sample.mesh.triangles.len(),
+                    avg_sheet_ms,
+                    warmup_sheet.png_bytes.len(),
+                    warmup_sheet.coverage_ratio * 100.0,
+                    warmup_sheet.distinct_colors
+                );
+
+                // 3D-printability check-print preflight benchmark.
+                let popts = PrintCheckOptions::default();
+                let warmup_cp = check_printability(&sample.mesh, &popts);
+                let t_cp = Instant::now();
+                for _ in 0..iters {
+                    let _ = check_printability(&sample.mesh, &popts);
+                }
+                let avg_cp_ms = t_cp.elapsed().as_secs_f64() * 1000.0 / (iters as f64);
+                println!(
+                    "3D-Printability check-print ({} tris): avg {:.2} ms/check (printable={}, min_wall={:?}mm, overhang={:.1}%)",
+                    sample.mesh.triangles.len(),
+                    avg_cp_ms,
+                    warmup_cp.printable,
+                    warmup_cp.wall_thickness.min_wall_mm,
+                    warmup_cp.overhangs.overhang_area_pct
+                );
             }
 
             // Head-to-head live oracle comparison when upstream OpenSCAD (CLI or Docker) is available.
@@ -1160,6 +1320,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         || c.id.contains("worm_gear")
                         || c.id.contains("gopro")
                         || c.id.contains("preview")
+                        || c.id.contains("rackmount")
+                        || c.id.contains("sbc_din")
+                        || c.id.contains("gridfinity")
+                        || c.id.contains("impeller")
+                        || c.id.contains("check_print")
                     {
                         if let Some(ous) = c.oracle_elapsed_us {
                             let sp = (ous as f64) / (c.elapsed_us.max(1) as f64);

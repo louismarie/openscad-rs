@@ -1,0 +1,19 @@
+{
+  "scad": "$fn = 24;\ndifference() {\n    cylinder(r=12, h=34);\n    // Central 8mm shaft bore\n    translate([0, 0, -1]) cylinder(r=4.0, h=36);\n    // Top & bottom clamping split slots\n    translate([-1, 0, -1]) cube([2, 14, 9]);\n    translate([-1, 0, 26]) cube([2, 14, 9]);\n    // Staggered flex relief cuts in center spring zone\n    for (i = [0:3])\n        rotate([0, 0, i * 90])\n            translate([-14, -1.5, 11 + i * 3.2])\n                cube([21, 3.0, 1.8]);\n    // Clamp pinch-screw cross bores\n    for (z = [4.5, 29.5])\n        translate([-14, 8, z]) rotate([0, 90, 0]) cylinder(r=1.6, h=28, $fn=14);\n}",
+  "expected_watertight": true,
+  "expected_min_triangles": 400,
+  "expected_volume": 12777.87,
+  "volume_tol": 127.78,
+  "expected_euler": -16,
+  "expected_min": [
+    -12.0,
+    -12.0,
+    0.0
+  ],
+  "expected_max": [
+    12.0,
+    12.0,
+    34.0
+  ],
+  "bbox_tol": 0.05
+}

@@ -1,0 +1,19 @@
+{
+  "scad": "$fn = 24;\ndifference() {\n    union() {\n        // Base skirt plate linking spindle & vacuum port\n        hull() {\n            cylinder(r=32, h=8);\n            translate([52, 0, 0]) cylinder(r=20, h=8);\n        }\n        // Raised spindle clamp collar\n        cylinder(r=31, h=20);\n        // Split pinch-bolt ears on -X side\n        translate([-42, -9, 0]) cube([14, 18, 20]);\n        // Raised 32mm vacuum hose port collar\n        translate([52, 0, 0]) cylinder(r=19, h=24);\n    }\n    // 52mm spindle bore\n    translate([0, 0, -1]) cylinder(r=26, h=22);\n    // Split gap through pinch ears\n    translate([-44, -1.5, -1]) cube([20, 3.0, 22]);\n    // M5 pinch bolt cross bore\n    translate([-36, -11, 12]) rotate([-90, 0, 0]) cylinder(r=2.7, h=22, $fn=16);\n    // 32mm vacuum hose bore\n    translate([52, 0, -1]) cylinder(r=16, h=26);\n}",
+  "expected_watertight": true,
+  "expected_min_triangles": 400,
+  "expected_volume": 35293.29,
+  "volume_tol": 352.93,
+  "expected_euler": -4,
+  "expected_min": [
+    -42.0,
+    -32.0,
+    0.0
+  ],
+  "expected_max": [
+    72.0,
+    32.0,
+    24.0
+  ],
+  "bbox_tol": 0.05
+}

@@ -2,6 +2,7 @@ use crate::error::{ScadError, ScadResult};
 use crate::import3mf::inflate_raw;
 use crate::math::{deg_to_rad, Mat4, Vec3};
 use crate::mesh::TriangleMesh;
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -91,6 +92,31 @@ pub struct RenderOutput {
     pub total_pixels: usize,
     pub coverage_ratio: f64,
     pub distinct_colors: usize,
+}
+
+/// Per-quadrant metrics inside a 2×2 orthographic + isometric contact sheet.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ViewPanelMetrics {
+    pub name: String,
+    pub projection: ProjectionMode,
+    pub rendered_triangles: usize,
+    pub covered_pixels: usize,
+    pub total_pixels: usize,
+    pub coverage_ratio: f64,
+}
+
+/// Rendered 2×2 4-view (Front / Top / Right / Isometric) PNG contact sheet.
+#[derive(Debug, Clone)]
+pub struct ContactSheetOutput {
+    pub png_bytes: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+    pub rendered_triangles: usize,
+    pub covered_pixels: usize,
+    pub total_pixels: usize,
+    pub coverage_ratio: f64,
+    pub distinct_colors: usize,
+    pub views: [ViewPanelMetrics; 4],
 }
 
 /// Decoded PNG validation metadata produced by [`inspect_png`].
@@ -518,26 +544,37 @@ fn blend_pixel(dst: [u8; 3], src: [u8; 3], alpha: f64) -> [u8; 3] {
     ]
 }
 
-/// Render a 3D [`TriangleMesh`] into a deterministic pure-Rust PNG image without GPU or X11.
-pub fn render_mesh_png(mesh: &TriangleMesh, opts: &RenderOptions) -> ScadResult<RenderOutput> {
-    validate_dimensions(opts.width, opts.height)?;
+struct PanelBuffer {
+    rgb: Vec<u8>,
+    width: usize,
+    height: usize,
+    rendered_triangles: usize,
+    covered_pixels: usize,
+    packed_colors: Vec<u32>,
+}
 
-    let width = opts.width as usize;
-    let height = opts.height as usize;
+#[allow(clippy::too_many_arguments)]
+fn rasterize_panel_buffer(
+    mesh: &TriangleMesh,
+    corner_normals: &[[Vec3; 3]],
+    width: usize,
+    height: usize,
+    cam: CameraFrame,
+    projection: ProjectionMode,
+    ortho_scale_override: Option<f64>,
+    opts: &RenderOptions,
+) -> PanelBuffer {
     let total_pixels = width.saturating_mul(height);
-
     let mut rgb = vec![0u8; total_pixels.saturating_mul(3)];
     for px in rgb.as_chunks_mut::<3>().0 {
         *px = opts.background;
     }
     let mut zbuf = vec![f32::INFINITY; total_pixels];
-
     let mut rendered_triangles = 0usize;
 
-    if !mesh.is_empty() {
-        let cam = build_camera_frame(mesh, opts);
-        let smooth = matches!(opts.shading, ShadingMode::Phong);
-        let corner_normals = compute_corner_normals(mesh, smooth);
+    if !mesh.is_empty() && width > 0 && height > 0 {
+        let mut panel_opts = opts.clone();
+        panel_opts.projection = projection;
 
         let wf = width as f64;
         let hf = height as f64;
@@ -547,7 +584,8 @@ pub fn render_mesh_png(mesh: &TriangleMesh, opts: &RenderOptions) -> ScadResult<
         let fov_rad = deg_to_rad(opts.fov_deg.clamp(5.0, 120.0));
         let half_fov_tan = (fov_rad * 0.5).tan().max(1e-4);
         let persp_focal = (min_dim * 0.5) / half_fov_tan;
-        let ortho_scale = (min_dim * 0.5) / (cam.distance * half_fov_tan).max(1e-6);
+        let ortho_scale = ortho_scale_override
+            .unwrap_or_else(|| (min_dim * 0.5) / (cam.distance * half_fov_tan).max(1e-6));
         let z_near = (cam.distance * 1e-4).max(1e-4);
 
         let to_cam = |p: Vec3, n: Vec3| -> CamVert {
@@ -559,7 +597,7 @@ pub fn render_mesh_png(mesh: &TriangleMesh, opts: &RenderOptions) -> ScadResult<
         };
 
         let project = |v: CamVert| -> ScreenVert {
-            match opts.projection {
+            match projection {
                 ProjectionMode::Perspective => {
                     let inv_z = persp_focal / v.pos.2.max(z_near);
                     ScreenVert {
@@ -601,7 +639,7 @@ pub fn render_mesh_png(mesh: &TriangleMesh, opts: &RenderOptions) -> ScadResult<
                 continue;
             }
 
-            let clipped = match opts.projection {
+            let clipped = match projection {
                 ProjectionMode::Perspective => clip_near_plane(c0, c1, c2, z_near),
                 ProjectionMode::Orthographic => ([Some([c0, c1, c2]), None], 1),
             };
@@ -635,7 +673,7 @@ pub fn render_mesh_png(mesh: &TriangleMesh, opts: &RenderOptions) -> ScadResult<
 
         // Rasterize opaque triangles with depth testing.
         for tri in &opaque_tris {
-            if rasterize_triangle(tri, width, height, opts, &mut rgb, &mut zbuf, true) {
+            if rasterize_triangle(tri, width, height, &panel_opts, &mut rgb, &mut zbuf, true) {
                 rendered_triangles += 1;
             }
         }
@@ -644,14 +682,13 @@ pub fn render_mesh_png(mesh: &TriangleMesh, opts: &RenderOptions) -> ScadResult<
         if !alpha_tris.is_empty() {
             alpha_tris.sort_by(|a, b| b.centroid_z.total_cmp(&a.centroid_z));
             for tri in &alpha_tris {
-                if rasterize_triangle(tri, width, height, opts, &mut rgb, &mut zbuf, false) {
+                if rasterize_triangle(tri, width, height, &panel_opts, &mut rgb, &mut zbuf, false) {
                     rendered_triangles += 1;
                 }
             }
         }
     }
 
-    // Coverage and color statistics (deterministic, O(N) without per-pixel tree allocations).
     let mut covered_pixels = 0usize;
     let mut packed_colors: Vec<u32> = Vec::with_capacity(total_pixels / 4);
     for (&z, &p) in zbuf.iter().zip(rgb.as_chunks::<3>().0) {
@@ -663,6 +700,405 @@ pub fn render_mesh_png(mesh: &TriangleMesh, opts: &RenderOptions) -> ScadResult<
     packed_colors.sort_unstable();
     packed_colors.dedup();
 
+    PanelBuffer {
+        rgb,
+        width,
+        height,
+        rendered_triangles,
+        covered_pixels,
+        packed_colors,
+    }
+}
+
+/// Build an auto-fitted orthographic camera frame and pixel scale for a given cardinal basis.
+fn build_ortho_cardinal_view(
+    mesh: &TriangleMesh,
+    right: Vec3,
+    up: Vec3,
+    forward: Vec3,
+    panel_w: usize,
+    panel_h: usize,
+) -> (CameraFrame, f64) {
+    let aabb = mesh.aabb();
+    if aabb.is_empty() {
+        let dist = 40.0;
+        return (
+            CameraFrame {
+                eye: -forward.scale(dist),
+                right,
+                up,
+                forward,
+                distance: dist,
+            },
+            1.0,
+        );
+    }
+
+    let center = Vec3(
+        0.5 * (aabb.min[0] + aabb.max[0]),
+        0.5 * (aabb.min[1] + aabb.max[1]),
+        0.5 * (aabb.min[2] + aabb.max[2]),
+    );
+    let half_ext = Vec3(
+        0.5 * (aabb.max[0] - aabb.min[0]),
+        0.5 * (aabb.max[1] - aabb.min[1]),
+        0.5 * (aabb.max[2] - aabb.min[2]),
+    );
+    let proj_half_x =
+        half_ext.0 * right.0.abs() + half_ext.1 * right.1.abs() + half_ext.2 * right.2.abs();
+    let proj_half_y = half_ext.0 * up.0.abs() + half_ext.1 * up.1.abs() + half_ext.2 * up.2.abs();
+    let proj_half_z =
+        half_ext.0 * forward.0.abs() + half_ext.1 * forward.1.abs() + half_ext.2 * forward.2.abs();
+
+    let dist = (proj_half_z * 2.5 + 10.0).max(1.0);
+    let eye = center - forward.scale(dist);
+    let scale_x = ((panel_w as f64) * 0.41) / proj_half_x.max(1e-4);
+    let scale_y = ((panel_h as f64) * 0.41) / proj_half_y.max(1e-4);
+    let ortho_scale = scale_x.min(scale_y);
+
+    (
+        CameraFrame {
+            eye,
+            right,
+            up,
+            forward,
+            distance: dist,
+        },
+        ortho_scale,
+    )
+}
+
+/// Minimal 5x7 bitmap glyph rows for contact-sheet quadrant labels (`FRONT`, `TOP`, `RIGHT`, `ISO`).
+fn glyph_5x7(ch: char) -> [u8; 7] {
+    match ch {
+        'F' => [
+            0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b10000,
+        ],
+        'G' => [
+            0b01110, 0b10001, 0b10000, 0b10111, 0b10001, 0b10001, 0b01110,
+        ],
+        'H' => [
+            0b10001, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001,
+        ],
+        'I' => [
+            0b01110, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110,
+        ],
+        'N' => [
+            0b10001, 0b11001, 0b10101, 0b10011, 0b10001, 0b10001, 0b10001,
+        ],
+        'O' => [
+            0b01110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110,
+        ],
+        'P' => [
+            0b11110, 0b10001, 0b10001, 0b11110, 0b10000, 0b10000, 0b10000,
+        ],
+        'R' => [
+            0b11110, 0b10001, 0b10001, 0b11110, 0b10100, 0b10010, 0b10001,
+        ],
+        'S' => [
+            0b01111, 0b10000, 0b10000, 0b01110, 0b00001, 0b00001, 0b11110,
+        ],
+        'T' => [
+            0b11111, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100,
+        ],
+        _ => [0; 7],
+    }
+}
+
+fn draw_label_5x7(
+    rgb: &mut [u8],
+    img_w: usize,
+    img_h: usize,
+    origin_x: usize,
+    origin_y: usize,
+    label: &str,
+    color: [u8; 3],
+) {
+    let mut cursor_x = origin_x;
+    for ch in label.chars() {
+        let rows = glyph_5x7(ch);
+        for (ry, &bits) in rows.iter().enumerate() {
+            let py = origin_y.saturating_add(ry);
+            if py >= img_h {
+                continue;
+            }
+            for rx in 0..5usize {
+                if ((bits >> (4 - rx)) & 1) != 0 {
+                    let px = cursor_x.saturating_add(rx);
+                    if px < img_w {
+                        let base = (py * img_w + px) * 3;
+                        if let Some(dst) = rgb.get_mut(base..base + 3) {
+                            dst.copy_from_slice(&color);
+                        }
+                    }
+                }
+            }
+        }
+        cursor_x = cursor_x.saturating_add(6);
+    }
+}
+
+/// Render a 3D [`TriangleMesh`] into a deterministic pure-Rust PNG image without GPU or X11.
+pub fn render_mesh_png(mesh: &TriangleMesh, opts: &RenderOptions) -> ScadResult<RenderOutput> {
+    validate_dimensions(opts.width, opts.height)?;
+
+    let width = opts.width as usize;
+    let height = opts.height as usize;
+    let total_pixels = width.saturating_mul(height);
+
+    let panel = if mesh.is_empty() {
+        rasterize_panel_buffer(
+            mesh,
+            &[],
+            width,
+            height,
+            build_camera_frame(mesh, opts),
+            opts.projection,
+            None,
+            opts,
+        )
+    } else {
+        let cam = build_camera_frame(mesh, opts);
+        let smooth = matches!(opts.shading, ShadingMode::Phong);
+        let corner_normals = compute_corner_normals(mesh, smooth);
+        rasterize_panel_buffer(
+            mesh,
+            &corner_normals,
+            width,
+            height,
+            cam,
+            opts.projection,
+            None,
+            opts,
+        )
+    };
+
+    let png_bytes = encode_png_rgb(opts.width, opts.height, &panel.rgb)?;
+    let coverage_ratio = if total_pixels == 0 {
+        0.0
+    } else {
+        (panel.covered_pixels as f64) / (total_pixels as f64)
+    };
+
+    Ok(RenderOutput {
+        png_bytes,
+        width: opts.width,
+        height: opts.height,
+        rendered_triangles: panel.rendered_triangles,
+        covered_pixels: panel.covered_pixels,
+        total_pixels,
+        coverage_ratio,
+        distinct_colors: panel.packed_colors.len(),
+    })
+}
+
+/// Render a deterministic 2×2 4-view orthographic + isometric contact sheet PNG
+/// (Front / Top / Right / Isometric) in a single pure-Rust pass without GPU or X11.
+pub fn render_contact_sheet_png(
+    mesh: &TriangleMesh,
+    opts: &RenderOptions,
+) -> ScadResult<ContactSheetOutput> {
+    validate_dimensions(opts.width, opts.height)?;
+    if opts.width < 4 || opts.height < 4 {
+        return Err(ScadError::ExportError(format!(
+            "contact sheet dimensions {}x{} too small (minimum 4x4)",
+            opts.width, opts.height
+        )));
+    }
+
+    let width = opts.width as usize;
+    let height = opts.height as usize;
+    let left_w = width / 2;
+    let right_w = width.saturating_sub(left_w);
+    let top_h = height / 2;
+    let bot_h = height.saturating_sub(top_h);
+
+    let smooth = matches!(opts.shading, ShadingMode::Phong);
+    let corner_normals = if mesh.is_empty() {
+        Vec::new()
+    } else {
+        compute_corner_normals(mesh, smooth)
+    };
+
+    // Build the 4 view definitions: Front, Top, Right (all Orthographic), and Isometric.
+    let (front_cam, front_scale) = build_ortho_cardinal_view(
+        mesh,
+        Vec3(1.0, 0.0, 0.0),
+        Vec3(0.0, 0.0, 1.0),
+        Vec3(0.0, 1.0, 0.0),
+        left_w,
+        top_h,
+    );
+    let (top_cam, top_scale) = build_ortho_cardinal_view(
+        mesh,
+        Vec3(1.0, 0.0, 0.0),
+        Vec3(0.0, 1.0, 0.0),
+        Vec3(0.0, 0.0, -1.0),
+        right_w,
+        top_h,
+    );
+    let (right_cam, right_scale) = build_ortho_cardinal_view(
+        mesh,
+        Vec3(0.0, 1.0, 0.0),
+        Vec3(0.0, 0.0, 1.0),
+        Vec3(-1.0, 0.0, 0.0),
+        left_w,
+        bot_h,
+    );
+    let iso_cam = build_camera_frame(mesh, opts);
+
+    struct ViewSpec {
+        name: &'static str,
+        x0: usize,
+        y0: usize,
+        w: usize,
+        h: usize,
+        cam: CameraFrame,
+        projection: ProjectionMode,
+        ortho_scale: Option<f64>,
+    }
+
+    let specs = [
+        ViewSpec {
+            name: "FRONT",
+            x0: 0,
+            y0: 0,
+            w: left_w,
+            h: top_h,
+            cam: front_cam,
+            projection: ProjectionMode::Orthographic,
+            ortho_scale: Some(front_scale),
+        },
+        ViewSpec {
+            name: "TOP",
+            x0: left_w,
+            y0: 0,
+            w: right_w,
+            h: top_h,
+            cam: top_cam,
+            projection: ProjectionMode::Orthographic,
+            ortho_scale: Some(top_scale),
+        },
+        ViewSpec {
+            name: "RIGHT",
+            x0: 0,
+            y0: top_h,
+            w: left_w,
+            h: bot_h,
+            cam: right_cam,
+            projection: ProjectionMode::Orthographic,
+            ortho_scale: Some(right_scale),
+        },
+        ViewSpec {
+            name: "ISO",
+            x0: left_w,
+            y0: top_h,
+            w: right_w,
+            h: bot_h,
+            cam: iso_cam,
+            projection: opts.projection,
+            ortho_scale: None,
+        },
+    ];
+
+    // Rasterize all 4 quadrants in parallel (deterministic order preserved by collect).
+    let panels: Vec<PanelBuffer> = specs
+        .par_iter()
+        .map(|spec| {
+            rasterize_panel_buffer(
+                mesh,
+                &corner_normals,
+                spec.w,
+                spec.h,
+                spec.cam,
+                spec.projection,
+                spec.ortho_scale,
+                opts,
+            )
+        })
+        .collect();
+
+    // Composite into unified RGB framebuffer.
+    let total_pixels = width.saturating_mul(height);
+    let mut rgb = vec![0u8; total_pixels.saturating_mul(3)];
+    let mut rendered_triangles = 0usize;
+    let mut covered_pixels = 0usize;
+    let mut all_colors: Vec<u32> = Vec::new();
+    let mut view_metrics: Vec<ViewPanelMetrics> = Vec::with_capacity(4);
+
+    for (spec, panel) in specs.iter().zip(panels.iter()) {
+        for py in 0..panel.height {
+            let src_start = py * panel.width * 3;
+            let src_end = src_start + panel.width * 3;
+            let dst_start = ((spec.y0 + py) * width + spec.x0) * 3;
+            let dst_end = dst_start + panel.width * 3;
+            if let (Some(src), Some(dst)) = (
+                panel.rgb.get(src_start..src_end),
+                rgb.get_mut(dst_start..dst_end),
+            ) {
+                dst.copy_from_slice(src);
+            }
+        }
+        rendered_triangles += panel.rendered_triangles;
+        covered_pixels += panel.covered_pixels;
+        all_colors.extend_from_slice(&panel.packed_colors);
+
+        let panel_pixels = panel.width.saturating_mul(panel.height);
+        let panel_cov = if panel_pixels == 0 {
+            0.0
+        } else {
+            (panel.covered_pixels as f64) / (panel_pixels as f64)
+        };
+        view_metrics.push(ViewPanelMetrics {
+            name: spec.name.to_string(),
+            projection: spec.projection,
+            rendered_triangles: panel.rendered_triangles,
+            covered_pixels: panel.covered_pixels,
+            total_pixels: panel_pixels,
+            coverage_ratio: panel_cov,
+        });
+    }
+
+    all_colors.sort_unstable();
+    all_colors.dedup();
+
+    // Draw crisp divider lines and corner quadrant labels.
+    let divider_rgb: [u8; 3] = [176, 178, 162];
+    let label_rgb: [u8; 3] = [56, 60, 70];
+    for y in 0..height {
+        for dx in [left_w.saturating_sub(1), left_w] {
+            if dx < width {
+                let base = (y * width + dx) * 3;
+                if let Some(px) = rgb.get_mut(base..base + 3) {
+                    px.copy_from_slice(&divider_rgb);
+                }
+            }
+        }
+    }
+    for dy in [top_h.saturating_sub(1), top_h] {
+        if dy < height {
+            for x in 0..width {
+                let base = (dy * width + x) * 3;
+                if let Some(px) = rgb.get_mut(base..base + 3) {
+                    px.copy_from_slice(&divider_rgb);
+                }
+            }
+        }
+    }
+    for spec in &specs {
+        if spec.w >= 48 && spec.h >= 24 {
+            draw_label_5x7(
+                &mut rgb,
+                width,
+                height,
+                spec.x0 + 8,
+                spec.y0 + 8,
+                spec.name,
+                label_rgb,
+            );
+        }
+    }
+
     let png_bytes = encode_png_rgb(opts.width, opts.height, &rgb)?;
     let coverage_ratio = if total_pixels == 0 {
         0.0
@@ -670,7 +1106,11 @@ pub fn render_mesh_png(mesh: &TriangleMesh, opts: &RenderOptions) -> ScadResult<
         (covered_pixels as f64) / (total_pixels as f64)
     };
 
-    Ok(RenderOutput {
+    let views: [ViewPanelMetrics; 4] = view_metrics.try_into().map_err(|_| {
+        ScadError::ExportError("internal error: expected 4 contact sheet views".to_string())
+    })?;
+
+    Ok(ContactSheetOutput {
         png_bytes,
         width: opts.width,
         height: opts.height,
@@ -678,7 +1118,8 @@ pub fn render_mesh_png(mesh: &TriangleMesh, opts: &RenderOptions) -> ScadResult<
         covered_pixels,
         total_pixels,
         coverage_ratio,
-        distinct_colors: packed_colors.len(),
+        distinct_colors: all_colors.len(),
+        views,
     })
 }
 

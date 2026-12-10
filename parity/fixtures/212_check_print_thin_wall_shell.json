@@ -1,0 +1,24 @@
+{
+  "scad": "difference() {\n    cube([28, 22, 14]);\n    translate([0.45, 0.45, 0.45]) cube([27.1, 21.1, 15]);\n}",
+  "expected_watertight": true,
+  "verify_check_print": true,
+  "check_print_min_wall_mm": 0.8,
+  "expected_printable": true,
+  "expected_floating_islands": 0,
+  "expected_connected_components": 1,
+  "expected_has_thin_walls": true,
+  "expected_volume": 875.97,
+  "volume_tol": 8.76,
+  "expected_euler": 2,
+  "expected_min": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "expected_max": [
+    28.0,
+    22.0,
+    14.0
+  ],
+  "bbox_tol": 0.05
+}

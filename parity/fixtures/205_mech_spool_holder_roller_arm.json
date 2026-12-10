@@ -1,0 +1,19 @@
+{
+  "scad": "$fn = 22;\ndifference() {\n    union() {\n        // Mounting base flange\n        cube([44, 16, 6]);\n        // Tapered cantilevered arm\n        hull() {\n            translate([8, 4, 6]) cube([28, 8, 2]);\n            translate([16, 4, 58]) cube([12, 8, 2]);\n        }\n        // Horizontal 8mm 608-bearing roller axle pin\n        translate([22, 12, 54]) rotate([-90, 0, 0]) cylinder(r=4.0, h=38);\n        // Axle end retention lip\n        translate([22, 48, 54]) rotate([-90, 0, 0]) cylinder(r=5.4, h=3);\n    }\n    // 2 M5 flange mounting holes\n    for (x = [6, 38])\n        translate([x, 8, -1]) cylinder(r=2.7, h=8);\n    // Triangular weight-reduction window through arm\n    translate([22, 2, 20])\n        rotate([90, 0, 0])\n            linear_extrude(height=12, center=true)\n                polygon([[-8, 0], [8, 0], [0, 22]]);\n}",
+  "expected_watertight": true,
+  "expected_min_triangles": 250,
+  "expected_volume": 14069.72,
+  "volume_tol": 140.7,
+  "expected_euler": -2,
+  "expected_min": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "expected_max": [
+    44.0,
+    51.0,
+    60.0
+  ],
+  "bbox_tol": 0.05
+}

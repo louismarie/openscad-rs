@@ -1,0 +1,19 @@
+{
+  "scad": "$fn = 28;\ndifference() {\n    union() {\n        cylinder(r=15, h=12);\n        // Raised clamping ear block\n        translate([6, -8, 0]) cube([14, 16, 12]);\n    }\n    // 12mm shaft bore\n    translate([0, 0, -1]) cylinder(r=6.0, h=14);\n    // Radial split gap through clamping ear\n    translate([5, -1.2, -1]) cube([17, 2.4, 14]);\n    // M4 pinch bolt cross-bore\n    translate([14.5, -10, 6]) rotate([-90, 0, 0]) cylinder(r=2.2, h=20, $fn=16);\n    // Socket cap-screw counterbore\n    translate([14.5, 4.5, 6]) rotate([-90, 0, 0]) cylinder(r=3.8, h=5, $fn=16);\n}",
+  "expected_watertight": true,
+  "expected_min_triangles": 250,
+  "expected_volume": 7463.49,
+  "volume_tol": 74.63,
+  "expected_euler": -2,
+  "expected_min": [
+    -15.0,
+    -15.0,
+    0.0
+  ],
+  "expected_max": [
+    20.0,
+    15.0,
+    12.0
+  ],
+  "bbox_tol": 0.05
+}

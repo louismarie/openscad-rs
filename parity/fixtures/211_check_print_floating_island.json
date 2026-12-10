@@ -1,0 +1,24 @@
+{
+  "scad": "$fn = 18;\n// Grounded baseplate on Z=0\ncube([32, 32, 4]);\n// Disconnected floating boss suspended at Z=14\ntranslate([16, 16, 14]) cylinder(r=7, h=10);",
+  "expected_watertight": true,
+  "verify_check_print": true,
+  "expected_printable": true,
+  "expected_needs_supports": true,
+  "expected_floating_islands": 1,
+  "expected_connected_components": 2,
+  "expected_bom_parts": 2,
+  "expected_volume": 5604.31,
+  "volume_tol": 56.04,
+  "expected_euler": 4,
+  "expected_min": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "expected_max": [
+    32.0,
+    32.0,
+    24.0
+  ],
+  "bbox_tol": 0.05
+}

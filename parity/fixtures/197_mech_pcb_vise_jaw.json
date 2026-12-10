@@ -1,0 +1,19 @@
+{
+  "scad": "$fn = 22;\ndifference() {\n    // Main jaw block 76x22x28\n    cube([76, 22, 28]);\n    // Horizontal 90-deg V-groove along front clamping face for holding PCBs\n    translate([-1, 0, 21])\n        rotate([0, 90, 0])\n            linear_extrude(height=78)\n                polygon([[-3, -1], [0, 3], [3, -1]]);\n    // Stepped upper clearance ledge\n    translate([-1, -1, 25]) cube([78, 5, 4]);\n    // Dual 8mm smooth guide-rod bores\n    for (x = [14, 62])\n        translate([x, -1, 10]) rotate([-90, 0, 0]) cylinder(r=4.1, h=24);\n    // Central M8 leadscrew bore\n    translate([38, -1, 10]) rotate([-90, 0, 0]) cylinder(r=4.4, h=24);\n}",
+  "expected_watertight": true,
+  "expected_min_triangles": 200,
+  "expected_volume": 41778.87,
+  "volume_tol": 417.79,
+  "expected_euler": -4,
+  "expected_min": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "expected_max": [
+    76.0,
+    22.0,
+    28.0
+  ],
+  "bbox_tol": 0.05
+}

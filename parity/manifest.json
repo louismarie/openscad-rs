@@ -932,6 +932,146 @@
       "id": "186_preview_png_wireframe_edges",
       "description": "Headless PNG Preview: look-at --camera with wireframe edge overlay on mechanical bracket",
       "fixture": "fixtures/186_preview_png_wireframe_edges.json"
+    },
+    {
+      "id": "187_mech_rackmount_ear_bracket",
+      "description": "Mechanical: 1U 19-inch rackmount ear bracket with EIA-310 mounting slots, gusset, and side chassis bores",
+      "fixture": "fixtures/187_mech_rackmount_ear_bracket.json"
+    },
+    {
+      "id": "188_mech_sbc_din_enclosure_case",
+      "description": "Mechanical: Raspberry Pi / SBC DIN-rail enclosure tray with 4 M2.5 standoffs, I/O cutouts, and ventilation louvers",
+      "fixture": "fixtures/188_mech_sbc_din_enclosure_case.json"
+    },
+    {
+      "id": "189_mech_helical_cooling_fan_impeller",
+      "description": "Mechanical: 6-blade helical axial cooling fan impeller with twisted blades, motor hub, and shaft bore",
+      "fixture": "fixtures/189_mech_helical_cooling_fan_impeller.json"
+    },
+    {
+      "id": "190_mech_flexible_helical_shaft_coupling",
+      "description": "Mechanical: flexible CNC shaft coupling with staggered flex relief slots, clamp splits, and pinch screw bores",
+      "fixture": "fixtures/190_mech_flexible_helical_shaft_coupling.json"
+    },
+    {
+      "id": "191_mech_dovetail_camera_rail",
+      "description": "Mechanical: Arca-Swiss 38mm dovetail camera rail with beveled flanks, 1/4-20 slot, and safety-stop counterbores",
+      "fixture": "fixtures/191_mech_dovetail_camera_rail.json"
+    },
+    {
+      "id": "192_mech_gridfinity_storage_bin",
+      "description": "Mechanical: modular Gridfinity-style 1x2 storage bin with stepped stacking lip, divider, and 4 magnet recesses",
+      "fixture": "fixtures/192_mech_gridfinity_storage_bin.json"
+    },
+    {
+      "id": "193_mech_threadless_leadscrew_nut",
+      "description": "Mechanical: parametric threadless anti-backlash leadscrew nut housing with 3 angled bearing pockets and flange",
+      "fixture": "fixtures/193_mech_threadless_leadscrew_nut.json"
+    },
+    {
+      "id": "194_mech_split_shaft_collar",
+      "description": "Mechanical: split clamping shaft collar with pinch bolt ear, radial slit, and counterbored M4 clamping bore",
+      "fixture": "fixtures/194_mech_split_shaft_collar.json"
+    },
+    {
+      "id": "195_mech_cable_drag_chain_segment",
+      "description": "Mechanical: articulated CNC cable drag-chain segment with side pivot pins, mating bores, and crossbar bridge",
+      "fixture": "fixtures/195_mech_cable_drag_chain_segment.json"
+    },
+    {
+      "id": "196_mech_precision_caliper_holder",
+      "description": "Mechanical: wall-mounted precision digital caliper holder with forked jaw cradle, beam slot, and countersunk bores",
+      "fixture": "fixtures/196_mech_precision_caliper_holder.json"
+    },
+    {
+      "id": "197_mech_pcb_vise_jaw",
+      "description": "Mechanical: V-grooved PCB vise jaw with dual 8mm guide-rod bores, M8 leadscrew bore, and board rest ledge",
+      "fixture": "fixtures/197_mech_pcb_vise_jaw.json"
+    },
+    {
+      "id": "198_mech_tripod_quick_release_plate",
+      "description": "Mechanical: parametric tripod quick-release plate with tapered beveled base, rubber pad recess, and 1/4-20 slot",
+      "fixture": "fixtures/198_mech_tripod_quick_release_plate.json"
+    },
+    {
+      "id": "199_mech_nema17_right_angle_bracket",
+      "description": "Mechanical: NEMA-17 stepper motor 90-degree L-bracket with pilot bore, 4 M3 holes, slots, and stiffening gussets",
+      "fixture": "fixtures/199_mech_nema17_right_angle_bracket.json"
+    },
+    {
+      "id": "200_mech_gt2_idler_pulley_flanged",
+      "description": "Mechanical: flanged GT2 timing belt idler pulley via rotate_extrude with dual retention lips and 608 bearing seat",
+      "fixture": "fixtures/200_mech_gt2_idler_pulley_flanged.json"
+    },
+    {
+      "id": "201_mech_extrusion_2020_corner_gusset",
+      "description": "Mechanical: 2020 aluminum extrusion 90-degree corner gusset with alignment tabs and twin M5 bolt slots",
+      "fixture": "fixtures/201_mech_extrusion_2020_corner_gusset.json"
+    },
+    {
+      "id": "202_mech_hose_barb_reducer_fitting",
+      "description": "Mechanical: stepped multi-ridge hose barb reducer fitting with central hex wrench collar and flow bore",
+      "fixture": "fixtures/202_mech_hose_barb_reducer_fitting.json"
+    },
+    {
+      "id": "203_mech_ergonomic_star_knob_m6",
+      "description": "Mechanical (BVH CSG): 5-lobe ergonomic star clamping knob with embedded M6 hex nut pocket and through-bore",
+      "fixture": "fixtures/203_mech_ergonomic_star_knob_m6.json"
+    },
+    {
+      "id": "204_mech_optical_endstop_flag_mount",
+      "description": "Mechanical: optical limit-switch endstop mount with slotted adjustment rail, PCB cradle, and U-gate guard",
+      "fixture": "fixtures/204_mech_optical_endstop_flag_mount.json"
+    },
+    {
+      "id": "205_mech_spool_holder_roller_arm",
+      "description": "Mechanical: 3D printer filament spool holder arm with lightening pockets, mounting flange, and 608 bearing axle",
+      "fixture": "fixtures/205_mech_spool_holder_roller_arm.json"
+    },
+    {
+      "id": "206_mech_din_fuse_relay_clip",
+      "description": "Mechanical: snap-fit 35mm DIN rail relay mount with cantilevered flex latch, rail hook, and terminal bosses",
+      "fixture": "fixtures/206_mech_din_fuse_relay_clip.json"
+    },
+    {
+      "id": "207_mech_microscope_slide_tray",
+      "description": "Mechanical: 6-slot laboratory microscope slide storage tray with divider ribs and central finger-lift channel",
+      "fixture": "fixtures/207_mech_microscope_slide_tray.json"
+    },
+    {
+      "id": "208_mech_cnc_dust_shoe_collar",
+      "description": "Mechanical: CNC spindle dust-shoe clamp collar with split pinch ears, 32mm vacuum hose port, and skirt flange",
+      "fixture": "fixtures/208_mech_cnc_dust_shoe_collar.json"
+    },
+    {
+      "id": "209_check_print_clean_printable_bracket",
+      "description": "3D-Printability check-print: clean self-supporting chamfered mounting block (0% overhangs, wall >= 4mm, fits standard plates)",
+      "fixture": "fixtures/209_check_print_clean_printable_bracket.json"
+    },
+    {
+      "id": "210_check_print_overhang_cantilever",
+      "description": "3D-Printability check-print: 90-degree horizontal cantilever shelf triggering overhang > 45 deg & support recommendation",
+      "fixture": "fixtures/210_check_print_overhang_cantilever.json"
+    },
+    {
+      "id": "211_check_print_floating_island",
+      "description": "3D-Printability check-print: baseplate with disconnected floating island at Z=14 triggering island & multi-body warnings",
+      "fixture": "fixtures/211_check_print_floating_island.json"
+    },
+    {
+      "id": "212_check_print_thin_wall_shell",
+      "description": "3D-Printability check-print: ultra-thin 0.45mm walled enclosure triggering thin-wall warning (< 0.8mm threshold)",
+      "fixture": "fixtures/212_check_print_thin_wall_shell.json"
+    },
+    {
+      "id": "213_preview_sheet_4view_engineering_part",
+      "description": "Headless 4-View Contact Sheet PNG: Front/Top/Right/Iso 800x600 sheet of asymmetric flanged pillow bracket",
+      "fixture": "fixtures/213_preview_sheet_4view_engineering_part.json"
+    },
+    {
+      "id": "214_preview_sheet_4view_colored_assembly",
+      "description": "Headless 4-View Contact Sheet PNG + Parametric Assembly BOM: 3-part multi-color mechanical sub-assembly",
+      "fixture": "fixtures/214_preview_sheet_4view_colored_assembly.json"
     }
   ]
 }

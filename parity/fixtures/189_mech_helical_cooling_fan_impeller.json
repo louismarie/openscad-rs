@@ -1,0 +1,19 @@
+{
+  "scad": "$fn = 24;\ndifference() {\n    union() {\n        // Central motor hub\n        cylinder(r=10, h=14);\n        // 6 helically twisted fan blades\n        for (a = [0:60:300])\n            rotate([0, 0, a])\n                linear_extrude(height=12, twist=36, slices=8)\n                    translate([8.5, -1.2]) square([18, 2.4]);\n    }\n    // Central shaft bore\n    translate([0, 0, -1]) cylinder(r=3.2, h=16);\n    // Top weight-reduction hub recess\n    translate([0, 0, 9]) cylinder(r=6.8, h=6);\n}",
+  "expected_watertight": true,
+  "expected_min_triangles": 500,
+  "expected_volume": 6507.98,
+  "volume_tol": 65.08,
+  "expected_euler": 0,
+  "expected_min": [
+    -26.512,
+    -26.526,
+    0.0
+  ],
+  "expected_max": [
+    26.512,
+    26.526,
+    14.0
+  ],
+  "bbox_tol": 0.05
+}

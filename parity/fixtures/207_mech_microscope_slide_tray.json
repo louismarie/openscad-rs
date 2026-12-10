@@ -1,0 +1,19 @@
+{
+  "scad": "$fn = 16;\ndifference() {\n    union() {\n        // Outer walled tray 86x52x12\n        difference() {\n            cube([86, 52, 12]);\n            translate([3, 3, 2.5]) cube([80, 46, 11]);\n        }\n        // 5 internal slide separator ribs (6 slots)\n        for (i = [1:5])\n            translate([3 + i * 13.3, 3, 2]) cube([2.0, 46, 9]);\n    }\n    // Central finger-lift scoop slot across dividers\n    translate([1, 20, 5]) cube([84, 12, 9]);\n}",
+  "expected_watertight": true,
+  "expected_min_triangles": 120,
+  "expected_volume": 21558.0,
+  "volume_tol": 215.58,
+  "expected_euler": 2,
+  "expected_min": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "expected_max": [
+    86.0,
+    52.0,
+    12.0
+  ],
+  "bbox_tol": 0.05
+}

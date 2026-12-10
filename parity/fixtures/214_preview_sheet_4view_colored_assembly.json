@@ -1,0 +1,28 @@
+{
+  "scad": "$fn = 22;\n// Part 1: anodized dark-blue base plate\ncolor([0.16, 0.38, 0.72, 1.0])\n    difference() {\n        cube([50, 30, 6]);\n        for (x = [8, 42], y = [8, 22])\n            translate([x, y, -1]) cylinder(r=2.2, h=8);\n    }\n// Part 2: crimson motor block separated by clearance gap\ncolor([0.82, 0.20, 0.22, 1.0])\n    translate([10, 4, 8])\n        difference() {\n            cube([22, 22, 16]);\n            translate([11, 11, -1]) cylinder(r=5, h=18);\n        }\n// Part 3: brass encoder cap\ncolor([0.92, 0.74, 0.22, 1.0])\n    translate([40, 15, 8])\n        cylinder(r=6, h=10);",
+  "expected_watertight": true,
+  "verify_png_sheet": true,
+  "png_imgsize": "800,600",
+  "png_shading": "phong",
+  "png_min_coverage": 0.1,
+  "png_min_colors": 30,
+  "expected_bom_parts": 3,
+  "verify_check_print": true,
+  "expected_printable": true,
+  "expected_connected_components": 3,
+  "expected_floating_islands": 2,
+  "expected_volume": 16260.05,
+  "volume_tol": 162.6,
+  "expected_euler": -4,
+  "expected_min": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "expected_max": [
+    50.0,
+    30.0,
+    24.0
+  ],
+  "bbox_tol": 0.05
+}

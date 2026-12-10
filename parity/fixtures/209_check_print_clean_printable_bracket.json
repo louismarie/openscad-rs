@@ -1,0 +1,27 @@
+{
+  "scad": "$fn = 20;\ndifference() {\n    // Tapered self-supporting frustum block (45-deg slopes, flat base on Z=0)\n    hull() {\n        cube([44, 30, 6]);\n        translate([4, 4, 18]) cube([36, 22, 4]);\n    }\n    // Twin vertical M5 bolt bores (no overhangs, vertical walls)\n    for (x = [11, 33])\n        translate([x, 15, -1]) cylinder(r=2.6, h=24);\n}",
+  "expected_watertight": true,
+  "verify_check_print": true,
+  "check_print_max_overhang_deg": 45.0,
+  "check_print_min_wall_mm": 0.8,
+  "expected_printable": true,
+  "expected_needs_supports": false,
+  "expected_floating_islands": 0,
+  "expected_connected_components": 1,
+  "expected_has_thin_walls": false,
+  "expected_bom_parts": 1,
+  "expected_volume": 23726.22,
+  "volume_tol": 237.26,
+  "expected_euler": -2,
+  "expected_min": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "expected_max": [
+    44.0,
+    30.0,
+    22.0
+  ],
+  "bbox_tol": 0.05
+}

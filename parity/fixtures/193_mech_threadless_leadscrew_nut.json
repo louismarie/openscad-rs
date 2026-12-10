@@ -1,0 +1,19 @@
+{
+  "scad": "$fn = 22;\ndifference() {\n    union() {\n        // Base mounting flange\n        cylinder(r=20, h=5);\n        // Main bearing housing body\n        cylinder(r=14, h=22);\n    }\n    // Central 8mm leadscrew clearance bore\n    translate([0, 0, -1]) cylinder(r=4.6, h=24);\n    // 3 radial pockets for 623ZZ pressure bearings spaced 120 deg\n    for (a = [0:120:240])\n        rotate([0, 0, a])\n            translate([6, -4.5, 7]) cube([10, 9, 10]);\n    // 4 flange M3 mounting bores\n    for (a = [45:90:315])\n        rotate([0, 0, a])\n            translate([16.5, 0, -1]) cylinder(r=1.7, h=7, $fn=14);\n}",
+  "expected_watertight": true,
+  "expected_min_triangles": 300,
+  "expected_volume": 12838.21,
+  "volume_tol": 128.38,
+  "expected_euler": -8,
+  "expected_min": [
+    -20.0,
+    -19.796,
+    0.0
+  ],
+  "expected_max": [
+    20.0,
+    19.796,
+    22.0
+  ],
+  "bbox_tol": 0.05
+}

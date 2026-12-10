@@ -1,0 +1,19 @@
+{
+  "scad": "$fn = 18;\ndifference() {\n    union() {\n        // Outer shell 92x62x22\n        difference() {\n            cube([92, 62, 22]);\n            translate([2.5, 2.5, 2.5]) cube([87, 57, 21]);\n        }\n        // 4 internal M2.5 PCB standoffs\n        for (x = [14, 72], y = [8, 54])\n            translate([x, y, 2.0]) cylinder(r=3.2, h=5.5);\n        // Rear DIN rail mounting boss tabs\n        for (x = [20, 72])\n            translate([x - 5, -3, 0]) cube([10, 4, 8]);\n    }\n    // M2.5 pilot bores\n    for (x = [14, 72], y = [8, 54])\n        translate([x, y, 3.0]) cylinder(r=1.2, h=5.5);\n    // Side USB-C & dual micro-HDMI cutouts\n    translate([16, -1, 8]) cube([10, 5, 5]);\n    translate([32, -1, 8]) cube([8, 5, 5]);\n    translate([46, -1, 8]) cube([8, 5, 5]);\n    // End Ethernet / USB-A port bay cutout\n    translate([88, 10, 7]) cube([6, 42, 13]);\n    // 6 side ventilation louver slots\n    for (i = [0:5])\n        translate([14 + i * 11, 58, 9]) cube([6, 6, 9]);\n}",
+  "expected_watertight": true,
+  "expected_min_triangles": 400,
+  "expected_volume": 27318.12,
+  "volume_tol": 273.18,
+  "expected_euler": -18,
+  "expected_min": [
+    0.0,
+    -3.0,
+    0.0
+  ],
+  "expected_max": [
+    92.0,
+    62.0,
+    22.0
+  ],
+  "bbox_tol": 0.05
+}

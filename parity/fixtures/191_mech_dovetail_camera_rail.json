@@ -1,0 +1,19 @@
+{
+  "scad": "$fn = 20;\ndifference() {\n    // 80mm extruded 38mm Arca-Swiss dovetail profile\n    rotate([90, 0, 0])\n        linear_extrude(height=80, center=true)\n            polygon([[-19, 0], [19, 0], [19, 3], [14, 8], [19, 10], [-19, 10], [-14, 8], [-19, 3]]);\n    // Central 1/4-20 tripod slot\n    hull() {\n        translate([0, -24, -1]) cylinder(r=3.3, h=12);\n        translate([0, 24, -1]) cylinder(r=3.3, h=12);\n    }\n    // Lower screw-head recess channel\n    hull() {\n        translate([0, -24, -1]) cylinder(r=6.0, h=5);\n        translate([0, 24, -1]) cylinder(r=6.0, h=5);\n    }\n    // Safety stop M3 bores near both ends\n    for (y = [-34, 34])\n        translate([0, y, -1]) cylinder(r=1.6, h=12);\n}",
+  "expected_watertight": true,
+  "expected_min_triangles": 200,
+  "expected_volume": 22590.09,
+  "volume_tol": 225.9,
+  "expected_euler": -4,
+  "expected_min": [
+    -19.0,
+    -40.0,
+    0.0
+  ],
+  "expected_max": [
+    19.0,
+    40.0,
+    10.0
+  ],
+  "bbox_tol": 0.05
+}

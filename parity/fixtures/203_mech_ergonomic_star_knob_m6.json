@@ -1,0 +1,19 @@
+{
+  "scad": "$fn = 24;\ndifference() {\n    union() {\n        cylinder(r=22, h=12);\n        translate([0, 0, 12]) cylinder(r=10, h=8);\n    }\n    // 5 ergonomic finger-grip perimeter scallops\n    for (a = [0:72:288])\n        rotate([0, 0, a])\n            translate([25, 0, -1]) cylinder(r=8.2, h=14);\n    // M6 through-bore\n    translate([0, 0, -1]) cylinder(r=3.2, h=22);\n    // Embedded M6 hex nut pocket (10mm across flats -> r = 5.77)\n    translate([0, 0, -0.5]) cylinder(r=5.8, h=5.5, $fn=6);\n}",
+  "expected_watertight": true,
+  "expected_min_triangles": 350,
+  "expected_volume": 16680.2,
+  "volume_tol": 166.8,
+  "expected_euler": 0,
+  "expected_min": [
+    -22.0,
+    -21.966,
+    0.0
+  ],
+  "expected_max": [
+    20.724,
+    21.966,
+    20.0
+  ],
+  "bbox_tol": 0.05
+}

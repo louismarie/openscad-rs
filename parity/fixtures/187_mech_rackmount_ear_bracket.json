@@ -1,0 +1,19 @@
+{
+  "scad": "$fn = 20;\ndifference() {\n    union() {\n        // Front 1U rack ear flange (44mm tall x 28mm wide x 4mm thick)\n        cube([28, 4, 44]);\n        // Side chassis attachment flange (4mm thick x 48mm deep x 44mm tall)\n        translate([24, 0, 0]) cube([4, 48, 44]);\n        // Top & bottom stiffening gussets\n        for (z = [4, 36])\n            translate([4, 4, z])\n                linear_extrude(height=4)\n                    polygon([[0, 0], [20, 0], [20, 24]]);\n    }\n    // Two EIA-310 elongated rack mounting slots\n    for (z = [11, 33])\n        hull() {\n            translate([10, -1, z]) rotate([-90, 0, 0]) cylinder(r=3.2, h=6);\n            translate([15, -1, z]) rotate([-90, 0, 0]) cylinder(r=3.2, h=6);\n        }\n    // Four M4 side chassis mounting bores\n    for (y = [16, 38], z = [12, 32])\n        translate([22, y, z]) rotate([0, 90, 0]) cylinder(r=2.2, h=8);\n}",
+  "expected_watertight": true,
+  "expected_min_triangles": 300,
+  "expected_volume": 13841.07,
+  "volume_tol": 138.41,
+  "expected_euler": -10,
+  "expected_min": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "expected_max": [
+    28.0,
+    48.0,
+    44.0
+  ],
+  "bbox_tol": 0.05
+}

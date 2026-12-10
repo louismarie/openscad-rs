@@ -1,0 +1,19 @@
+{
+  "scad": "$fn = 22;\ndifference() {\n    // Tapered beveled base using 3D hull of bottom & top rectangles\n    hull() {\n        translate([-18, -18, 0]) cube([36, 36, 1.5]);\n        translate([-22, -22, 8.5]) cube([44, 44, 2.5]);\n    }\n    // Top anti-slip rubber pad recess\n    translate([-18, -18, 9.5]) cube([36, 36, 2.5]);\n    // Central captive 1/4-20 tripod screw slot\n    hull() {\n        translate([0, -8, -1]) cylinder(r=3.3, h=13);\n        translate([0, 8, -1]) cylinder(r=3.3, h=13);\n    }\n    // Bottom D-ring screw-head recess\n    hull() {\n        translate([0, -8, -1]) cylinder(r=6.2, h=4.5);\n        translate([0, 8, -1]) cylinder(r=6.2, h=4.5);\n    }\n    // Twin anti-twist video alignment pin bores\n    for (x = [-12, 12])\n        translate([x, 0, -1]) cylinder(r=2.0, h=13, $fn=16);\n}",
+  "expected_watertight": true,
+  "expected_min_triangles": 200,
+  "expected_volume": 14361.22,
+  "volume_tol": 143.61,
+  "expected_euler": -4,
+  "expected_min": [
+    -22.0,
+    -22.0,
+    0.0
+  ],
+  "expected_max": [
+    22.0,
+    22.0,
+    11.0
+  ],
+  "bbox_tol": 0.05
+}
