@@ -4,10 +4,11 @@ use clap::{Parser, Subcommand, ValueEnum};
 use openscad_rs_core::{
     analyze_geometry_2d, analyze_mesh, arrange_build_plate, build_assembly_bom, check_printability,
     compile_scad_file_ordered, export_3mf, export_dxf, export_obj, export_off, export_stl_ascii,
-    export_stl_binary, export_svg, extract_customizer_params, parse_bed_spec, parse_camera,
-    parse_define_arg, parse_imgsize, parse_projection, parse_shading, render_contact_sheet_png,
-    render_mesh_png, CameraSpec, CompileOutput, ParamType, ParamValue, PlateOptions,
-    PrintCheckOptions, ProjectionMode, RenderOptions, ShadingMode,
+    export_stl_binary, export_svg, extract_customizer_params, import_3mf, import_obj, import_off,
+    import_stl, parse_bed_spec, parse_camera, parse_define_arg, parse_imgsize, parse_projection,
+    parse_shading, render_contact_sheet_png, render_mesh_png, simplify_mesh, CameraSpec,
+    CompileOutput, ParamType, ParamValue, PlateOptions, PrintCheckOptions, ProjectionMode,
+    RenderOptions, ShadingMode, SimplifyOptions,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -173,6 +174,53 @@ enum Command {
         /// Override top-level variables (`-D var=val`), repeatable in order
         #[arg(short = 'D', long = "define", value_name = "VAR=VAL")]
         defines: Vec<String>,
+    },
+
+    /// Decimate a .scad or mesh (.stl/.obj/.off/.3mf) using watertight Garland-Heckbert QEM simplification
+    Simplify {
+        /// Input .scad script or 3D mesh (.stl, .obj, .off, .3mf)
+        #[arg(value_name = "INPUT")]
+        input: PathBuf,
+
+        /// Target fraction of triangles to keep in (0.0, 1.0] (default: 0.5)
+        #[arg(long = "target-ratio", default_value_t = 0.5, value_name = "RATIO")]
+        target_ratio: f64,
+
+        /// Explicit target triangle count (overrides --target-ratio when specified)
+        #[arg(long = "target-triangles", value_name = "COUNT")]
+        target_triangles: Option<usize>,
+
+        /// Optional maximum per-collapse quadric error threshold
+        #[arg(long = "max-error", value_name = "ERR")]
+        max_error: Option<f64>,
+
+        /// Minimum normal cosine similarity to accept a collapse (default: 0.25)
+        #[arg(long = "min-normal-dot", default_value_t = 0.25)]
+        min_normal_dot: f64,
+
+        /// Disable local Lindstrom-Turk volume-preservation placement constraint
+        #[arg(long = "no-preserve-volume")]
+        no_preserve_volume: bool,
+
+        /// Allow collapsing open boundary edges on non-watertight meshes
+        #[arg(long = "allow-boundary-collapse")]
+        allow_boundary_collapse: bool,
+
+        /// Output simplified 3D mesh file (.stl, .3mf, .obj, .off, or .png)
+        #[arg(short = 'o', long = "output", value_name = "OUT.stl")]
+        output: Option<PathBuf>,
+
+        /// Explicit export format for -o output (defaults to extension)
+        #[arg(long = "export-format", value_enum)]
+        export_format: Option<ExportFormat>,
+
+        /// Override top-level variables (`-D var=val`) when input is a .scad file
+        #[arg(short = 'D', long = "define", value_name = "VAR=VAL")]
+        defines: Vec<String>,
+
+        /// Emit simplification geometry/topology report as JSON
+        #[arg(long = "json")]
+        json: bool,
     },
 
     /// Watch a .scad file and all its include/use/import dependencies, re-rendering on changes
@@ -996,6 +1044,166 @@ fn run_plate(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
+fn run_simplify(
+    input: PathBuf,
+    target_ratio: f64,
+    target_triangles: Option<usize>,
+    max_error: Option<f64>,
+    min_normal_dot: f64,
+    no_preserve_volume: bool,
+    allow_boundary_collapse: bool,
+    output: Option<PathBuf>,
+    explicit_fmt: Option<ExportFormat>,
+    raw_defines: Vec<String>,
+    as_json: bool,
+) -> Result<(), String> {
+    let t0 = Instant::now();
+    let ext = input
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase);
+    let mesh = match ext.as_deref() {
+        Some("stl") => {
+            let raw = fs::read(&input)
+                .map_err(|e| format!("failed to read '{}': {e}", input.display()))?;
+            import_stl(&raw).map_err(|e| e.to_string())?
+        }
+        Some("obj") => {
+            let raw = fs::read(&input)
+                .map_err(|e| format!("failed to read '{}': {e}", input.display()))?;
+            import_obj(&raw).map_err(|e| e.to_string())?
+        }
+        Some("off") => {
+            let raw = fs::read(&input)
+                .map_err(|e| format!("failed to read '{}': {e}", input.display()))?;
+            import_off(&raw).map_err(|e| e.to_string())?
+        }
+        Some("3mf") => {
+            let raw = fs::read(&input)
+                .map_err(|e| format!("failed to read '{}': {e}", input.display()))?;
+            import_3mf(&raw).map_err(|e| e.to_string())?
+        }
+        _ => {
+            let defines = parse_defines(&raw_defines)?;
+            let compiled =
+                compile_scad_file_ordered(&input, &defines).map_err(|e| e.to_string())?;
+            for line in &compiled.echoes {
+                eprintln!("{line}");
+            }
+            compiled.mesh
+        }
+    };
+    let load_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+    let sopts = SimplifyOptions {
+        target_ratio,
+        target_triangles,
+        max_error,
+        min_normal_dot,
+        preserve_volume: !no_preserve_volume,
+        preserve_boundary: !allow_boundary_collapse,
+    };
+
+    let t1 = Instant::now();
+    let result = simplify_mesh(&mesh, &sopts).map_err(|e| e.to_string())?;
+    let simplify_ms = t1.elapsed().as_secs_f64() * 1000.0;
+
+    if let Some(ref out_path) = output {
+        let fmt = infer_format(out_path, explicit_fmt);
+        let solid_name = input
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("simplified_mesh");
+        match fmt {
+            ExportFormat::Binstl | ExportFormat::Stl => {
+                let bytes = export_stl_binary(&result.mesh);
+                write_atomic(out_path, &bytes)?;
+            }
+            ExportFormat::Asciistl => {
+                let text = export_stl_ascii(&result.mesh, solid_name);
+                write_atomic(out_path, text.as_bytes())?;
+            }
+            ExportFormat::Obj => {
+                let text = export_obj(&result.mesh);
+                write_atomic(out_path, text.as_bytes())?;
+            }
+            ExportFormat::Off => {
+                let text = export_off(&result.mesh);
+                write_atomic(out_path, text.as_bytes())?;
+            }
+            ExportFormat::Threemf => {
+                let bytes = export_3mf(&result.mesh);
+                write_atomic(out_path, &bytes)?;
+            }
+            ExportFormat::Png => {
+                let rendered = render_mesh_png(&result.mesh, &RenderOptions::default())
+                    .map_err(|e| e.to_string())?;
+                write_atomic(out_path, &rendered.png_bytes)?;
+            }
+            ExportFormat::Svg | ExportFormat::Dxf => {
+                return Err(
+                    "simplify output requires a 3D mesh format (.stl, .3mf, .obj, .off) or .png"
+                        .to_string(),
+                );
+            }
+        }
+    }
+
+    if as_json {
+        let payload = serde_json::json!({
+            "input": input.display().to_string(),
+            "output": output.as_ref().map(|p| p.display().to_string()),
+            "load_ms": (load_ms * 1000.0).round() / 1000.0,
+            "simplify_ms": (simplify_ms * 1000.0).round() / 1000.0,
+            "report": result.report,
+        });
+        let pretty = serde_json::to_string_pretty(&payload)
+            .map_err(|e| format!("failed to format simplify JSON: {e}"))?;
+        println!("{pretty}");
+    } else {
+        let r = &result.report;
+        println!(
+            "Watertight QEM Simplify: {} -> {} tris ({:.1}% reduction, ratio={:.3}) [{:.2} ms]",
+            input.display(),
+            r.simplified_triangles,
+            r.reduction_pct,
+            r.achieved_ratio,
+            simplify_ms
+        );
+        println!(
+            "  Original:   {} verts, {} tris, vol={:.3}, area={:.3}, wt={}, manifold={}, chi={}",
+            r.original_vertices,
+            r.original_triangles,
+            r.original_volume,
+            r.original_surface_area,
+            r.original_watertight,
+            r.original_manifold,
+            r.original_euler
+        );
+        println!(
+            "  Simplified: {} verts, {} tris, vol={:.3} (dV={:.3}%), area={:.3}, wt={}, manifold={}, chi={}",
+            r.simplified_vertices,
+            r.simplified_triangles,
+            r.simplified_volume,
+            r.volume_error_pct,
+            r.simplified_surface_area,
+            r.simplified_watertight,
+            r.simplified_manifold,
+            r.simplified_euler
+        );
+        println!(
+            "  Collapses:  applied={}, rejected_topology={}, rejected_normal={}, max_err={:.3e}",
+            r.collapses_applied,
+            r.collapses_rejected_topology,
+            r.collapses_rejected_normal,
+            r.max_applied_error
+        );
+    }
+
+    Ok(())
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct FileStamp {
     modified: Option<SystemTime>,
@@ -1188,6 +1396,31 @@ fn run(cli: Cli) -> Result<(), String> {
                 max_overhang_deg,
                 allow_overflow,
                 defines,
+            ),
+            Command::Simplify {
+                input,
+                target_ratio,
+                target_triangles,
+                max_error,
+                min_normal_dot,
+                no_preserve_volume,
+                allow_boundary_collapse,
+                output,
+                export_format,
+                defines,
+                json,
+            } => run_simplify(
+                input,
+                target_ratio,
+                target_triangles,
+                max_error,
+                min_normal_dot,
+                no_preserve_volume,
+                allow_boundary_collapse,
+                output,
+                export_format,
+                defines,
+                json,
             ),
             Command::Watch {
                 input,
@@ -1570,6 +1803,82 @@ mod tests {
             }
             _ => panic!("expected plate subcommand"),
         }
+    }
+
+    #[test]
+    fn test_cli_simplify_subcommand_scad_and_stl() {
+        let cli = Cli::try_parse_from([
+            "openscad-rs",
+            "simplify",
+            "torus.scad",
+            "--target-ratio",
+            "0.45",
+            "-o",
+            "torus_decimated.stl",
+            "--json",
+        ])
+        .unwrap();
+        match cli.command {
+            Some(Command::Simplify {
+                input,
+                target_ratio,
+                output,
+                json,
+                ..
+            }) => {
+                assert_eq!(input, PathBuf::from("torus.scad"));
+                assert!((target_ratio - 0.45).abs() < 1e-9);
+                assert_eq!(output, Some(PathBuf::from("torus_decimated.stl")));
+                assert!(json);
+            }
+            _ => panic!("expected simplify subcommand"),
+        }
+
+        // End-to-end .scad -> simplified .stl -> simplified again from .stl
+        let dir =
+            std::env::temp_dir().join(format!("openscad_rs_simplify_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let scad_path = dir.join("sphere.scad");
+        let stl1_path = dir.join("sphere_half.stl");
+        let stl2_path = dir.join("sphere_quarter.stl");
+        fs::write(&scad_path, "sphere(r = 12, $fn = 36);\n").unwrap();
+
+        run_simplify(
+            scad_path,
+            0.5,
+            None,
+            None,
+            0.25,
+            false,
+            false,
+            Some(stl1_path.clone()),
+            None,
+            Vec::new(),
+            false,
+        )
+        .unwrap();
+        let m1 = analyze_mesh(&import_stl(&fs::read(&stl1_path).unwrap()).unwrap());
+        assert!(m1.is_watertight && m1.is_manifold && m1.euler_characteristic == 2);
+
+        run_simplify(
+            stl1_path,
+            0.6,
+            None,
+            None,
+            0.25,
+            false,
+            false,
+            Some(stl2_path.clone()),
+            None,
+            Vec::new(),
+            true,
+        )
+        .unwrap();
+        let m2 = analyze_mesh(&import_stl(&fs::read(&stl2_path).unwrap()).unwrap());
+        assert!(m2.is_watertight && m2.is_manifold && m2.euler_characteristic == 2);
+        assert!(m2.triangle_count < m1.triangle_count);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

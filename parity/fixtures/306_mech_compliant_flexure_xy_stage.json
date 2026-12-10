@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 18;\ndifference() {\n    cube([56, 36, 8], center = true);\n    // Upper and lower flexure cutout cavities leaving 4 symmetric 1.4mm leaf springs\n    for (sy = [-1, 1]) {\n        translate([0, sy * 9.5, 0]) cube([42, 7.2, 10], center = true);\n        for (sx = [-1, 1])\n            translate([sx * 21, sy * 9.5, 0]) cylinder(r = 3.6, h = 10, center = true);\n    }\n    // Left and right decoupling slots isolating the central moving shuttle\n    for (sx = [-1, 1]) {\n        translate([sx * 16.5, 0, 0]) cube([7.0, 14.0, 10], center = true);\n    }\n    // Central payload mounting hole + 4 frame anchor holes\n    cylinder(r = 3.2, h = 10, center = true);\n    for (sx = [-24, 24], sy = [-14, 14])\n        translate([sx, sy, 0]) cylinder(r = 1.8, h = 10, center = true);\n}\n",
+  "expected_euler": -8,
+  "expected_watertight": true,
+  "bbox_tol": 0.05,
+  "expected_min": [
+    -28.0,
+    -18.0,
+    -4.0
+  ],
+  "expected_max": [
+    28.0,
+    18.0,
+    4.0
+  ],
+  "expected_volume": 8758.398,
+  "volume_tol": 131.376
+}

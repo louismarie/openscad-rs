@@ -19,7 +19,7 @@ use crate::primitives::{
 };
 use crate::projection::project_solids_to_2d;
 use crate::roof::{roof_extrude, RoofMethod};
-use crate::surface::make_surface_from_dat;
+use crate::surface::{make_surface_from_dat, make_surface_from_png};
 use crate::text::{make_text_2d, measure_text_2d, TextParams};
 use rayon::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -100,6 +100,8 @@ pub struct FunctionLiteralVal {
     params: Vec<Param>,
     body: Expr,
     captured_scopes: Vec<ScopeFrame>,
+    sibling_closures: BTreeMap<String, (Vec<Param>, Expr)>,
+    sibling_scope_id: u64,
 }
 
 impl PartialEq for FunctionLiteralVal {
@@ -1042,11 +1044,14 @@ impl Evaluator {
             }
             Stmt::Let { bindings, body } => {
                 self.push_scope();
-                for (name, expr) in bindings {
-                    let val = self.eval_expr(expr)?;
-                    self.set_var(name.clone(), val, false);
-                }
-                let res = self.eval_stmt(body);
+                let res = (|| -> ScadResult<Vec<GeomNode>> {
+                    for (name, expr) in bindings {
+                        let val = self.eval_expr(expr)?;
+                        self.set_var(name.clone(), val, false);
+                    }
+                    self.finalize_top_scope_closures();
+                    self.eval_stmt(body)
+                })();
                 self.scopes.pop();
                 res
             }
@@ -1643,7 +1648,11 @@ impl Evaluator {
                     .and_then(Value::as_bool)
                     .unwrap_or(false);
                 let (_, _, bytes) = self.resolve_file_bytes(file_path)?;
-                let mesh = make_surface_from_dat(&bytes, center, invert)?;
+                let mesh = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+                    make_surface_from_png(&bytes, center, invert)?
+                } else {
+                    make_surface_from_dat(&bytes, center, invert)?
+                };
                 if mesh.is_empty() {
                     Ok(Vec::new())
                 } else {
@@ -2450,7 +2459,7 @@ impl Evaluator {
                 Stmt::Assign { .. } | Stmt::FunctionDef { .. } | Stmt::ModuleDef { .. }
             )
         });
-        if has_local_defs {
+        let (caller_scopes, child_special_vars) = if has_local_defs {
             self.push_scope();
             let prep_res = (|| -> ScadResult<()> {
                 for s in children {
@@ -2492,26 +2501,22 @@ impl Evaluator {
                 }
                 Ok(())
             })();
+            let mut child_special_vars: BTreeMap<String, Value> = BTreeMap::new();
             if let Some(local_frame) = self.scopes.pop() {
+                for (k, v) in &local_frame.vars {
+                    if k.starts_with('$') && k != "$children" && k != "$parent_modules" {
+                        child_special_vars.insert(k.clone(), v.clone());
+                    }
+                }
                 child_caller_scopes.push(local_frame);
             }
             prep_res?;
-        }
-        let caller_scopes = child_caller_scopes;
-        let child_stmts: Vec<Stmt> = children
-            .iter()
-            .filter(|s| {
-                !matches!(
-                    s,
-                    Stmt::Empty
-                        | Stmt::Assign { .. }
-                        | Stmt::FunctionDef { .. }
-                        | Stmt::ModuleDef { .. }
-                        | Stmt::Use(_)
-                )
-            })
-            .cloned()
-            .collect();
+            (child_caller_scopes, child_special_vars)
+        } else {
+            (child_caller_scopes, BTreeMap::new())
+        };
+        let mut child_stmts: Vec<Stmt> = Vec::new();
+        collect_user_module_children(children, &mut child_stmts);
 
         let pushed_lib = if let Some(ref lib_env) = user_mod.lib_env {
             self.scopes.push((**lib_env).clone());
@@ -2536,6 +2541,10 @@ impl Evaluator {
             "$parent_modules".to_string(),
             Value::Number(self.module_stack.len() as f64),
         );
+
+        for (k, v) in child_special_vars {
+            frame.vars.insert(k, v);
+        }
 
         for (k, v) in named {
             if k.starts_with('$') {
@@ -2798,11 +2807,14 @@ impl Evaluator {
             }
             Expr::Let { bindings, body } => {
                 self.push_scope();
-                for (name, val_expr) in bindings {
-                    let val = self.eval_expr(val_expr)?;
-                    self.set_var(name.clone(), val, false);
-                }
-                let res = self.eval_expr(body);
+                let res = (|| -> ScadResult<Value> {
+                    for (name, val_expr) in bindings {
+                        let val = self.eval_expr(val_expr)?;
+                        self.set_var(name.clone(), val, false);
+                    }
+                    self.finalize_top_scope_closures();
+                    self.eval_expr(body)
+                })();
                 self.scopes.pop();
                 res
             }
@@ -2828,6 +2840,8 @@ impl Evaluator {
                     params: params.clone(),
                     body: (**body).clone(),
                     captured_scopes: self.scopes.clone(),
+                    sibling_closures: BTreeMap::new(),
+                    sibling_scope_id: 0,
                 })))
             }
         }
@@ -2923,6 +2937,7 @@ impl Evaluator {
                         let val = self.eval_expr(expr)?;
                         self.set_var(name.clone(), val, false);
                     }
+                    self.finalize_top_scope_closures();
                     self.eval_list_elem(body, out)
                 })();
                 self.scopes.pop();
@@ -2954,6 +2969,67 @@ impl Evaluator {
         Ok(())
     }
 
+    /// Upgrade closures bound in the current top scope frame so self-recursive and
+    /// mutually-recursive closures remain callable even after `let(...)` returns.
+    /// Stores sibling definitions as AST `(params, body)` without `Arc` cycles.
+    fn finalize_top_scope_closures(&mut self) {
+        let Some(top) = self.scopes.last() else {
+            return;
+        };
+        let scope_id = top.id;
+        if scope_id == 0 {
+            return;
+        }
+        let mut siblings: BTreeMap<String, (Vec<Param>, Expr)> = BTreeMap::new();
+        for (name, val) in &top.vars {
+            if let Value::Function(lit) = val {
+                if lit.captured_scopes.last().is_some_and(|f| f.id == scope_id) {
+                    siblings.insert(name.clone(), (lit.params.clone(), lit.body.clone()));
+                }
+            }
+        }
+        if siblings.is_empty() {
+            return;
+        }
+        let mut non_fn_frame = ScopeFrame::new(scope_id);
+        for (k, v) in &top.vars {
+            if !siblings.contains_key(k) {
+                non_fn_frame.vars.insert(k.clone(), v.clone());
+            }
+        }
+        non_fn_frame.funcs = top.funcs.clone();
+        non_fn_frame.modules = top.modules.clone();
+
+        let mut updated: Vec<(String, Value)> = Vec::with_capacity(siblings.len());
+        for (name, val) in &top.vars {
+            if let Value::Function(lit) = val {
+                if siblings.contains_key(name) {
+                    let mut cap = lit.captured_scopes.clone();
+                    if let Some(last_cap) = cap.last_mut() {
+                        if last_cap.id == scope_id {
+                            *last_cap = non_fn_frame.clone();
+                        }
+                    }
+                    updated.push((
+                        name.clone(),
+                        Value::Function(Arc::new(FunctionLiteralVal {
+                            params: lit.params.clone(),
+                            body: lit.body.clone(),
+                            captured_scopes: cap,
+                            sibling_closures: siblings.clone(),
+                            sibling_scope_id: scope_id,
+                        })),
+                    ));
+                }
+            }
+        }
+        if let Some(top_mut) = self.scopes.last_mut() {
+            for (k, v) in updated {
+                top_mut.vars.insert(k, v);
+            }
+        }
+    }
+
     fn call_function_literal(
         &mut self,
         lit: &FunctionLiteralVal,
@@ -2970,12 +3046,48 @@ impl Evaluator {
             .map(|f| (f.id, f))
             .collect();
         let mut call_scopes: Vec<ScopeFrame> = Vec::with_capacity(lit.captured_scopes.len() + 2);
+        let mut sibling_hydrated = false;
         for cap in &lit.captured_scopes {
             if let Some(live) = live_by_id.get(&cap.id) {
+                if cap.id == lit.sibling_scope_id {
+                    sibling_hydrated = true;
+                }
                 call_scopes.push((*live).clone());
             } else {
-                call_scopes.push(cap.clone());
+                let mut cloned = cap.clone();
+                if !lit.sibling_closures.is_empty() && cloned.id == lit.sibling_scope_id {
+                    for (sname, (sparams, sbody)) in &lit.sibling_closures {
+                        cloned.vars.insert(
+                            sname.clone(),
+                            Value::Function(Arc::new(FunctionLiteralVal {
+                                params: sparams.clone(),
+                                body: sbody.clone(),
+                                captured_scopes: lit.captured_scopes.clone(),
+                                sibling_closures: lit.sibling_closures.clone(),
+                                sibling_scope_id: lit.sibling_scope_id,
+                            })),
+                        );
+                    }
+                    sibling_hydrated = true;
+                }
+                call_scopes.push(cloned);
             }
+        }
+        if !lit.sibling_closures.is_empty() && !sibling_hydrated {
+            let mut sib_frame = ScopeFrame::new(lit.sibling_scope_id);
+            for (sname, (sparams, sbody)) in &lit.sibling_closures {
+                sib_frame.vars.insert(
+                    sname.clone(),
+                    Value::Function(Arc::new(FunctionLiteralVal {
+                        params: sparams.clone(),
+                        body: sbody.clone(),
+                        captured_scopes: lit.captured_scopes.clone(),
+                        sibling_closures: lit.sibling_closures.clone(),
+                        sibling_scope_id: lit.sibling_scope_id,
+                    })),
+                );
+            }
+            call_scopes.push(sib_frame);
         }
         // Propagate dynamically scoped `$`-variables from caller context.
         let mut dyn_specials: BTreeMap<String, Value> = BTreeMap::new();
@@ -3188,24 +3300,44 @@ impl Evaluator {
                 }
                 _ => Value::Undef,
             },
-            "cross" => {
-                if let (Some(a), Some(b)) =
-                    (arg0.and_then(value_to_vec3), arg1.and_then(value_to_vec3))
+            "cross" => match (arg0, arg1) {
+                (Some(Value::Vector(a)), Some(Value::Vector(b)))
+                    if a.len() == 3 && b.len() == 3 =>
                 {
-                    let c = a.cross(b);
-                    Value::Vector(vec![
-                        Value::Number(c.0),
-                        Value::Number(c.1),
-                        Value::Number(c.2),
-                    ])
-                } else if let (Some(a), Some(b)) =
-                    (arg0.and_then(value_to_vec2), arg1.and_then(value_to_vec2))
-                {
-                    Value::Number(a.0 * b.1 - a.1 * b.0)
-                } else {
-                    Value::Undef
+                    if let (Some(ax), Some(ay), Some(az), Some(bx), Some(by), Some(bz)) = (
+                        a.first().and_then(Value::as_num),
+                        a.get(1).and_then(Value::as_num),
+                        a.get(2).and_then(Value::as_num),
+                        b.first().and_then(Value::as_num),
+                        b.get(1).and_then(Value::as_num),
+                        b.get(2).and_then(Value::as_num),
+                    ) {
+                        let c = Vec3(ax, ay, az).cross(Vec3(bx, by, bz));
+                        Value::Vector(vec![
+                            Value::Number(c.0),
+                            Value::Number(c.1),
+                            Value::Number(c.2),
+                        ])
+                    } else {
+                        Value::Undef
+                    }
                 }
-            }
+                (Some(Value::Vector(a)), Some(Value::Vector(b)))
+                    if a.len() == 2 && b.len() == 2 =>
+                {
+                    if let (Some(ax), Some(ay), Some(bx), Some(by)) = (
+                        a.first().and_then(Value::as_num),
+                        a.get(1).and_then(Value::as_num),
+                        b.first().and_then(Value::as_num),
+                        b.get(1).and_then(Value::as_num),
+                    ) {
+                        Value::Number(ax * by - ay * bx)
+                    } else {
+                        Value::Undef
+                    }
+                }
+                _ => Value::Undef,
+            },
             "lookup" => eval_lookup(arg0, arg1),
             "search" => {
                 let num_ret = named
@@ -3382,6 +3514,33 @@ impl Evaluator {
             _ => Value::Undef,
         };
         Ok(val)
+    }
+}
+
+fn collect_user_module_children(stmts: &[Stmt], out: &mut Vec<Stmt>) {
+    for s in stmts {
+        match s {
+            Stmt::Empty
+            | Stmt::Assign { .. }
+            | Stmt::FunctionDef { .. }
+            | Stmt::ModuleDef { .. }
+            | Stmt::Use(_) => {}
+            Stmt::ModuleCall { modifiers, .. } if modifiers.contains(&Modifier::Disable) => {}
+            Stmt::Block(inner) => {
+                let has_inner_defs = inner.iter().any(|st| {
+                    matches!(
+                        st,
+                        Stmt::Assign { .. } | Stmt::FunctionDef { .. } | Stmt::ModuleDef { .. }
+                    )
+                });
+                if has_inner_defs {
+                    out.push(s.clone());
+                } else {
+                    collect_user_module_children(inner, out);
+                }
+            }
+            other => out.push(other.clone()),
+        }
     }
 }
 
@@ -3690,8 +3849,18 @@ fn eval_search(
             Value::Vector(list) => {
                 for (idx, item) in list.iter().enumerate() {
                     let target = match item {
-                        Value::Vector(sub) => sub.get(index_col).unwrap_or(&Value::Undef),
-                        other => other,
+                        Value::Vector(sub) => {
+                            let Some(col) = sub.get(index_col) else {
+                                continue;
+                            };
+                            col
+                        }
+                        other => {
+                            if index_col > 0 {
+                                continue;
+                            }
+                            other
+                        }
                     };
                     if values_equal(needle, target) {
                         hits.push(idx);
@@ -3708,6 +3877,14 @@ fn eval_search(
 
     match mv {
         Value::String(s) => {
+            if let Value::Vector(list) = hay {
+                let valid_table = list
+                    .iter()
+                    .all(|item| matches!(item, Value::Vector(sub) if sub.len() > index_col));
+                if !valid_table {
+                    return Value::Vector(Vec::new());
+                }
+            }
             let mut out = Vec::new();
             for ch in s.chars() {
                 let needle = Value::String(ch.to_string());

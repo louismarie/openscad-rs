@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 20;\nmodule ring_distribute(r = 14) {\n    n = $children;\n    for (i = [0 : n - 1])\n        rotate([0, 0, i * 360 / n])\n            translate([r, 0, 0])\n                let($idx = i)\n                    children(i);\n}\nmodule pair_row(step = 10) {\n    for (i = [0 : $children - 1])\n        translate([i * step, 0, 0]) children(i);\n}\nunion() {\n    cylinder(r = 18, h = 3);\n    translate([0, 0, 2.5])\n        ring_distribute(r = 11) {\n            cylinder(r = 2.5, h = 5 + $idx);\n            { cube([4, 4, 6], center = true); cylinder(r = 2.2, h = 7); }\n            *sphere(20);\n            cylinder(r = 3.0, h = 5 + $idx);\n        }\n    translate([-10, -26, 0])\n        pair_row(step = 10) {\n            cube([6, 6, 4]);\n            cube([6, 6, 6]);\n            cube([6, 6, 8]);\n        }\n}\n",
+  "expected_euler": 8,
+  "expected_watertight": true,
+  "bbox_tol": 0.05,
+  "expected_min": [
+    -18.0,
+    -26.0,
+    -0.5
+  ],
+  "expected_max": [
+    18.0,
+    18.0,
+    10.5
+  ],
+  "expected_volume": 4092.359,
+  "volume_tol": 61.385
+}

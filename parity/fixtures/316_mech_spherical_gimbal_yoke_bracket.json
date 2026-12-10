@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 24;\ndifference() {\n    union() {\n        // U-frame base bar\n        translate([-26, -8, 0]) cube([52, 16, 7]);\n        // Left & right vertical yoke arms\n        for (sx = [-1, 1]) {\n            translate([sx * 22 - 4, -8, 6]) cube([8, 16, 30]);\n            // Coaxial bearing boss rings\n            translate([sx * 22, 0, 36]) rotate([0, 90, 0]) cylinder(r = 8, h = 10, center = true);\n        }\n    }\n    // Coaxial bearing bores through both arms\n    translate([0, 0, 36]) rotate([0, 90, 0]) cylinder(r = 4.2, h = 60, center = true);\n    // Side arm lightening pockets\n    for (sx = [-1, 1])\n        translate([sx * 22, 0, 19]) cube([12, 7, 10], center = true);\n    // Base tripod mount bore + 2 anti-rotation pin holes\n    translate([0, 0, -1]) cylinder(r = 3.2, h = 9);\n    for (sx = [-12, 12])\n        translate([sx, 0, -1]) cylinder(r = 2.0, h = 9, $fn = 16);\n}\n",
+  "expected_euler": -12,
+  "expected_watertight": true,
+  "bbox_tol": 0.05,
+  "expected_min": [
+    -27.0,
+    -8.0,
+    0.0
+  ],
+  "expected_max": [
+    27.0,
+    8.0,
+    44.0
+  ],
+  "expected_volume": 13023.472,
+  "volume_tol": 195.352
+}

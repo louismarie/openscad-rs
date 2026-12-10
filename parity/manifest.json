@@ -1412,6 +1412,181 @@
       "id": "282_security_import_path_traversal_blocked",
       "description": "security path-sandbox rejects import('../outside_secret.stl') traversal escape outside allowed root",
       "fixture": "fixtures/282_security_import_path_traversal_blocked.json"
+    },
+    {
+      "id": "283_simplify_qem_high_fn_sphere",
+      "description": "watertight QEM simplification of high-$fn sphere (60% triangle reduction, chi=2, <1.5% volume drift)",
+      "fixture": "fixtures/283_simplify_qem_high_fn_sphere.json"
+    },
+    {
+      "id": "284_simplify_qem_high_fn_cylinder",
+      "description": "watertight QEM simplification of high-$fn stepped cylinder bushing (55% reduction, chi=2, <1.5% volume drift)",
+      "fixture": "fixtures/284_simplify_qem_high_fn_cylinder.json"
+    },
+    {
+      "id": "285_simplify_qem_torus_genus1_70pct",
+      "description": "watertight QEM simplification of genus-1 high-$fn torus (70% reduction, preserves chi=0 & genus=1, <1.5% dV)",
+      "fixture": "fixtures/285_simplify_qem_torus_genus1_70pct.json"
+    },
+    {
+      "id": "286_simplify_qem_twisted_helical_extrude",
+      "description": "watertight QEM simplification of twisted 8-lobe helical column (50% reduction, chi=2, <1.5% volume drift)",
+      "fixture": "fixtures/286_simplify_qem_twisted_helical_extrude.json"
+    },
+    {
+      "id": "287_simplify_qem_multi_hole_flange_genus5",
+      "description": "watertight QEM simplification of colored 4-bolt circular flange with central bore (preserves genus=5, chi=-8 & colors)",
+      "fixture": "fixtures/287_simplify_qem_multi_hole_flange_genus5.json"
+    },
+    {
+      "id": "288_simplify_qem_revolved_vase_vessel",
+      "description": "watertight QEM simplification of revolved curved vase vessel (60% reduction, chi=2, <1.5% volume drift)",
+      "fixture": "fixtures/288_simplify_qem_revolved_vase_vessel.json"
+    },
+    {
+      "id": "289_simplify_qem_filleted_bearing_pillow_block",
+      "description": "watertight QEM simplification of rounded pillow-block bearing housing (45%+ reduction, chi=-4, <1.5% volume drift)",
+      "fixture": "fixtures/289_simplify_qem_filleted_bearing_pillow_block.json"
+    },
+    {
+      "id": "290_lang_closure_parametric_wave_sweep",
+      "description": "anonymous function(x) closures + compose/map combinators generating a corrugated acoustic diffuser extrusion",
+      "fixture": "fixtures/290_lang_closure_parametric_wave_sweep.json"
+    },
+    {
+      "id": "291_lang_closure_curried_bezier_profile",
+      "description": "curried cubic Bezier function(p0,p1,p2,p3) function(t) closure driving a revolved lathe spindle",
+      "fixture": "fixtures/291_lang_closure_curried_bezier_profile.json"
+    },
+    {
+      "id": "292_lang_closure_escaping_recursive_let",
+      "description": "self-recursive and mutually-recursive closures escaping let(...) driving a stepped parametric tower",
+      "fixture": "fixtures/292_lang_closure_escaping_recursive_let.json"
+    },
+    {
+      "id": "293_lang_listcomp_recursive_let_if_each_paren",
+      "description": "recursive list comprehensions with for/let/if/else/each, C-style for, and parenthesized generators",
+      "fixture": "fixtures/293_lang_listcomp_recursive_let_if_each_paren.json"
+    },
+    {
+      "id": "294_lang_children_distributor_module_grid",
+      "description": "BOSL2-style $children distributor modules using children(i), ranges, $idx dynamic scoping, block flattening, and * disable",
+      "fixture": "fixtures/294_lang_children_distributor_module_grid.json"
+    },
+    {
+      "id": "295_lang_children_nested_combinator_pipeline",
+      "description": "3-level nested children() combinator pipeline propagating dynamic $-variables across caller/distributor/decorator",
+      "fixture": "fixtures/295_lang_children_nested_combinator_pipeline.json"
+    },
+    {
+      "id": "296_lang_lookup_table_cam_lobe_profile",
+      "description": "unsorted lookup() piecewise-linear cam lift table generating a precision mechanical valve cam with keyway",
+      "fixture": "fixtures/296_lang_lookup_table_cam_lobe_profile.json"
+    },
+    {
+      "id": "297_lang_search_parametric_fastener_catalog",
+      "description": "multi-column search() tabular ISO metric fastener catalog generating a 3-size bolt & hex-nut organizer tray",
+      "fixture": "fixtures/297_lang_search_parametric_fastener_catalog.json"
+    },
+    {
+      "id": "298_lang_ord_chr_ascii_braille_relief_tag",
+      "description": "ord() + chr() + search() decoding ASCII text into embossed 6-bit binary tactile relief pips on a chamfered tag",
+      "fixture": "fixtures/298_lang_ord_chr_ascii_braille_relief_tag.json"
+    },
+    {
+      "id": "299_lang_norm_cross_3d_truss_frame",
+      "description": "norm() + cross() exact 3D vector axis-angle alignment assembling a watertight tetrahedral tripod truss",
+      "fixture": "fixtures/299_lang_norm_cross_3d_truss_frame.json"
+    },
+    {
+      "id": "300_lang_rands_seeded_procedural_cityscape",
+      "description": "seeded rands(min,max,count,seed) matching libstdc++ MT19937 bit-for-bit to build a deterministic procedural skyline tile",
+      "fixture": "fixtures/300_lang_rands_seeded_procedural_cityscape.json"
+    },
+    {
+      "id": "301_lang_surface_png_heightmap_relief",
+      "description": "surface('terrain.png') pure-Rust PNG heightmap (normal + inverted) verified live against Docker OpenSCAD",
+      "fixture": "fixtures/301_lang_surface_png_heightmap_relief.json"
+    },
+    {
+      "id": "302_lang_surface_dat_saddle_csg",
+      "description": "surface('saddle.dat') hyperbolic paraboloid heightmap intersected with a circular medallion cylinder via CSG",
+      "fixture": "fixtures/302_lang_surface_dat_saddle_csg.json"
+    },
+    {
+      "id": "303_mech_iso_metric_bolt_and_nut_assembly",
+      "description": "parametric ISO M10 metric hex bolt (chamfered head + helical threaded shaft) + matching hex nut with build-plate pack & BOM",
+      "fixture": "fixtures/303_mech_iso_metric_bolt_and_nut_assembly.json"
+    },
+    {
+      "id": "304_mech_double_helical_herringbone_gear",
+      "description": "double-helical herringbone gear (mirror-symmetric +24/-24 deg helical teeth + hub + bore + keyway)",
+      "fixture": "fixtures/304_mech_double_helical_herringbone_gear.json"
+    },
+    {
+      "id": "305_mech_knurled_thumbwheel_knob",
+      "description": "diamond-knurled thumbwheel knob (crossed +24/-24 deg helical knurl bands + M4 hex nut capture pocket + bore)",
+      "fixture": "fixtures/305_mech_knurled_thumbwheel_knob.json"
+    },
+    {
+      "id": "306_mech_compliant_flexure_xy_stage",
+      "description": "monolithic compliant-mechanism parallel-guided flexure stage with thin leaf springs and circular stress-relief fillets",
+      "fixture": "fixtures/306_mech_compliant_flexure_xy_stage.json"
+    },
+    {
+      "id": "307_mech_naca_2412_airfoil_wing_rib",
+      "description": "parametric NACA 2412 cambered airfoil wing rib from exact camber-line + thickness equations with spar bores & truss cutouts",
+      "fixture": "fixtures/307_mech_naca_2412_airfoil_wing_rib.json"
+    },
+    {
+      "id": "308_mech_voronoi_perforated_fan_grille",
+      "description": "60mm cooling fan grille with organic polygonal Voronoi-inspired aperture grid and 4 corner M3 mount holes",
+      "fixture": "fixtures/308_mech_voronoi_perforated_fan_grille.json"
+    },
+    {
+      "id": "309_mech_modular_camera_cage_corner_bracket",
+      "description": "modular cinema camera cage L-corner bracket with 1/4-20 & 3/8-16 mounting grid, cold-shoe dovetail rail, and weight pocket",
+      "fixture": "fixtures/309_mech_modular_camera_cage_corner_bracket.json"
+    },
+    {
+      "id": "310_mech_hilbert_fractal_relief_tile",
+      "description": "recursive 2nd-order Hilbert space-filling curve generated via recursive function & list comprehension extruded on a coaster tile",
+      "fixture": "fixtures/310_mech_hilbert_fractal_relief_tile.json"
+    },
+    {
+      "id": "311_mech_sierpinski_fractal_gasket_plate",
+      "description": "recursive 3rd-order Sierpinski fractal gasket plate with 13 recursive equilateral apertures through a rigid triangular frame",
+      "fixture": "fixtures/311_mech_sierpinski_fractal_gasket_plate.json"
+    },
+    {
+      "id": "312_mech_cycloidal_drive_rotor_disc",
+      "description": "parametric epitrochoidal cycloidal reducer rotor disc (9 lobes) with eccentric bearing bore and 6 output pin holes",
+      "fixture": "fixtures/312_mech_cycloidal_drive_rotor_disc.json"
+    },
+    {
+      "id": "313_mech_dovetail_linear_slide_assembly",
+      "description": "2-part precision 60-degree dovetail linear rail + mating carriage slider with gib holes, build-plate auto-pack & BOM",
+      "fixture": "fixtures/313_mech_dovetail_linear_slide_assembly.json"
+    },
+    {
+      "id": "314_mech_gt2_timing_pulley_flanged",
+      "description": "parametric 16-tooth GT2 timing belt pulley with dual retaining flanges, hub boss, 5mm shaft bore & M3 grub screw",
+      "fixture": "fixtures/314_mech_gt2_timing_pulley_flanged.json"
+    },
+    {
+      "id": "315_mech_harmonic_flexspline_cup",
+      "description": "stepped robotic actuator flexspline housing cup with 6 radial stiffening ribs, bolt flange, and cable pass-through",
+      "fixture": "fixtures/315_mech_harmonic_flexspline_cup.json"
+    },
+    {
+      "id": "316_mech_spherical_gimbal_yoke_bracket",
+      "description": "U-shaped 2-axis optical gimbal yoke with coaxial bearing bosses, lightening pockets, and base tripod mount",
+      "fixture": "fixtures/316_mech_spherical_gimbal_yoke_bracket.json"
+    },
+    {
+      "id": "317_mech_heatpipe_coldplate_manifold_2d_cut",
+      "description": "3D liquid-cooling manifold coldplate sliced via projection(cut=true) into a laser-cut DXF R12 + SVG gasket profile",
+      "fixture": "fixtures/317_mech_heatpipe_coldplate_manifold_2d_cut.json"
     }
   ]
 }

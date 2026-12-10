@@ -1,0 +1,18 @@
+{
+  "scad": "$wall = 2;\nmodule base_plate(w = 34, d = 16) {\n    union() {\n        cube([w, d, $wall]);\n        translate([0, 0, $wall - 0.5]) children();\n    }\n}\nmodule linear_rack(count = 3, pitch = 10) {\n    for (i = [0 : count - 1])\n        translate([4 + i * pitch, 4, 0])\n            let($slot = i)\n                children();\n}\nmodule boss_pair() {\n    children(0);\n    translate([0, 5, 0]) children(1);\n}\nbase_plate()\n    linear_rack(count = 3, pitch = 10)\n        boss_pair() {\n            cube([4, 3, 4 + $slot * 2]);\n            cube([4, 3, 3 + $slot]);\n        }\n",
+  "expected_euler": 2,
+  "expected_watertight": true,
+  "bbox_tol": 0.05,
+  "expected_min": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "expected_max": [
+    34.0,
+    16.0,
+    9.5
+  ],
+  "expected_volume": 1412.0,
+  "volume_tol": 21.18
+}

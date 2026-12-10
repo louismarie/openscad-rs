@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 14;\nassert(cross([1, 2], [3, 4]) == -2);\nassert(is_undef(cross([1, 2], [1, 2, 3])));\nmodule strut(p0, p1, r = 1.5, inset = 1.0) {\n    v = p1 - p0;\n    L = norm(v);\n    dir = v / L;\n    axis = cross([0, 0, 1], v);\n    ang = acos(v[2] / L);\n    translate(p0 + dir * inset)\n        if (norm(axis) < 1e-6)\n            cylinder(r = r, h = L - 2 * inset);\n        else\n            rotate(a = ang, v = axis) cylinder(r = r, h = L - 2 * inset);\n}\napex = [0, 0, 20];\nfeet = [[14, 0, 0], [-7, 12.124, 0], [-7, -12.124, 0]];\nunion() {\n    translate(apex) cylinder(r = 3.6, h = 5.0, center = true);\n    for (i = [0 : 2]) {\n        translate(feet[i]) cylinder(r = 3.2, h = 5.0, center = true);\n        strut(feet[i], apex, r = 1.5, inset = 1.2);\n        strut(feet[i], feet[(i + 1) % 3], r = 1.4, inset = 1.2);\n    }\n}\n",
+  "expected_euler": -4,
+  "expected_watertight": true,
+  "bbox_tol": 0.05,
+  "expected_min": [
+    -10.2,
+    -15.244,
+    -2.5
+  ],
+  "expected_max": [
+    17.2,
+    15.244,
+    22.5
+  ],
+  "expected_volume": 1362.387,
+  "volume_tol": 20.436
+}

@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 24;\n// Deliberately unsorted angle->lift table to test lookup() sorting + linear interpolation\nlift_tbl = [\n    [180, 7.5],\n    [0, 0.0],\n    [360, 0.0],\n    [120, 4.5],\n    [240, 4.5],\n    [60, 0.5],\n    [300, 0.5]\n];\nassert(abs(lookup(90, lift_tbl) - 2.5) < 1e-6);\nbase_r = 12;\npts = [for (i = [0:47]) let(a = i * 360 / 48, r = base_r + lookup(a, lift_tbl)) [r * cos(a), r * sin(a)]];\ndifference() {\n    linear_extrude(height = 8) polygon(pts);\n    translate([0, 0, -1]) cylinder(r = 5, h = 10);\n    translate([3.5, -1.5, -1]) cube([3, 3, 10]);\n}\n",
+  "expected_euler": 0,
+  "expected_watertight": true,
+  "bbox_tol": 0.05,
+  "expected_min": [
+    -19.5,
+    -14.972,
+    0.0
+  ],
+  "expected_max": [
+    12.0,
+    14.972,
+    8.0
+  ],
+  "expected_volume": 5073.373,
+  "volume_tol": 76.101
+}

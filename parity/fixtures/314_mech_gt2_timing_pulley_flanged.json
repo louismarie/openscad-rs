@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 24;\nteeth = 16;\npitch_r = 10.2;\ndifference() {\n    union() {\n        // Bottom flange\n        cylinder(r = 12.2, h = 1.6);\n        // Toothed belt cylinder\n        translate([0, 0, 1.4]) cylinder(r = pitch_r, h = 7.4);\n        // Top flange\n        translate([0, 0, 8.6]) cylinder(r = 12.2, h = 1.6);\n        // Set-screw hub boss\n        translate([0, 0, 10.0]) cylinder(r = 7.5, h = 6.0);\n    }\n    // 16 GT2 semicircular tooth grooves around belt zone\n    for (i = [0 : teeth - 1])\n        rotate([0, 0, i * 360 / teeth])\n            translate([pitch_r + 0.15, 0, 1.5])\n                cylinder(r = 0.65, h = 7.2, $fn = 12);\n    // 5mm motor shaft bore + radial M3 grub screw hole\n    translate([0, 0, -1]) cylinder(r = 2.5, h = 18);\n    translate([0, 0, 13]) rotate([0, 90, 0]) cylinder(r = 1.5, h = 10, $fn = 14);\n}\n",
+  "expected_euler": -2,
+  "expected_watertight": true,
+  "bbox_tol": 0.05,
+  "expected_min": [
+    -12.2,
+    -12.2,
+    0.0
+  ],
+  "expected_max": [
+    12.2,
+    12.2,
+    16.0
+  ],
+  "expected_volume": 4364.012,
+  "volume_tol": 65.46
+}

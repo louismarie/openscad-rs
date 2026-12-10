@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 24;\nteeth = 12;\nr_root = 13.5;\nr_tip = 16.5;\ngear_pts = [for (i = [0 : teeth * 4 - 1])\n    let(\n        t = floor(i / 4),\n        sub = i % 4,\n        da = 360 / teeth,\n        a = t * da + (sub == 0 ? 0.0 : sub == 1 ? da * 0.22 : sub == 2 ? da * 0.50 : da * 0.72),\n        r = (sub == 1 || sub == 2) ? r_tip : r_root\n    ) [r * cos(a), r * sin(a)]\n];\ndifference() {\n    union() {\n        linear_extrude(height = 6, twist = 24, slices = 5) polygon(gear_pts);\n        translate([0, 0, 12]) mirror([0, 0, 1])\n            linear_extrude(height = 6.2, twist = 24, slices = 5) polygon(gear_pts);\n        cylinder(r = 8.5, h = 16);\n    }\n    translate([0, 0, -1]) cylinder(r = 4.2, h = 18);\n    translate([3.2, -1.2, -1]) cube([2.5, 2.4, 18]);\n}\n",
+  "expected_euler": 0,
+  "expected_watertight": true,
+  "bbox_tol": 0.05,
+  "expected_min": [
+    -16.499,
+    -16.499,
+    -0.0
+  ],
+  "expected_max": [
+    16.499,
+    16.499,
+    16.0
+  ],
+  "expected_volume": 8452.327,
+  "volume_tol": 126.785
+}

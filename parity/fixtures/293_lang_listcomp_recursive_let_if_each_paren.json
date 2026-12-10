@@ -1,0 +1,18 @@
+{
+  "scad": "fib = [for (a = 0, b = 1; a < 35; next = a + b, a = b, b = next) a];\nassert(len(fib) == 10 && fib[9] == 34);\nsteps = [for (i = [0:5]) (let(x = i * 6, h = 4 + (i % 3) * 3) if (i >= 0) each [[x, h], [x + 5, h]])];\npts = concat([[0, 0], [35, 0]], [for (k = [len(steps)-1 : -1 : 0]) steps[k]]);\nlinear_extrude(height = 8) polygon(pts);\n",
+  "expected_euler": 2,
+  "expected_watertight": true,
+  "bbox_tol": 0.05,
+  "expected_min": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "expected_max": [
+    35.0,
+    10.0,
+    8.0
+  ],
+  "expected_volume": 1960.0,
+  "volume_tol": 29.4
+}

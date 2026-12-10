@@ -7,9 +7,9 @@ use openscad_rs_core::{
     export_stl_ascii, export_stl_binary, export_svg, export_svg_with_options, import_3mf,
     import_dxf, import_obj, import_off, import_stl, inspect_3mf_zip, inspect_png, parse_bed_spec,
     parse_camera, parse_define_arg, parse_imgsize, parse_openscad_svg_2d, parse_projection,
-    parse_shading, render_contact_sheet_png, render_mesh_png, CameraSpec, CompileOptions,
-    MeshMetrics, PlateOptions, PrintCheckOptions, RenderOptions, SvgExportOptions,
-    OPENSCAD_DEFAULT_BG,
+    parse_shading, render_contact_sheet_png, render_mesh_png, simplify_mesh, CameraSpec,
+    CompileOptions, MeshMetrics, PlateOptions, PrintCheckOptions, RenderOptions, SimplifyOptions,
+    SvgExportOptions, OPENSCAD_DEFAULT_BG,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -141,6 +141,14 @@ struct Fixture {
     expected_plate_overflows: Option<usize>,
     #[serde(default)]
     expected_plate_floating_eliminated: Option<usize>,
+    #[serde(default)]
+    verify_simplify: Option<bool>,
+    #[serde(default)]
+    simplify_target_ratio: Option<f64>,
+    #[serde(default)]
+    simplify_min_reduction_pct: Option<f64>,
+    #[serde(default)]
+    simplify_max_volume_err_pct: Option<f64>,
     #[serde(default)]
     expected_error: Option<String>,
     #[serde(default)]
@@ -1090,6 +1098,48 @@ fn eval_fixture(
         ));
     }
 
+    if fixture.verify_simplify.unwrap_or(false) && !mesh.is_empty() {
+        let ratio = fixture.simplify_target_ratio.unwrap_or(0.5);
+        let min_red = fixture.simplify_min_reduction_pct.unwrap_or(40.0);
+        let max_vol_err = fixture.simplify_max_volume_err_pct.unwrap_or(1.5);
+        let sopts = SimplifyOptions {
+            target_ratio: ratio,
+            ..SimplifyOptions::default()
+        };
+        let sr = simplify_mesh(&mesh, &sopts)?;
+        let sm = analyze_mesh(&sr.mesh);
+        let stl_s = export_stl_binary(&sr.mesh);
+        let stl_s_rt = import_stl(&stl_s).is_ok_and(|rt| {
+            let rm = analyze_mesh(&rt);
+            rm.triangle_count == sm.triangle_count
+                && (rm.volume - sm.volume).abs() <= (sm.volume * 1e-3).max(1e-2)
+        });
+        let topo_ok = sm.all_vertices_finite
+            && (!m.is_watertight
+                || (sm.is_watertight
+                    && sm.is_manifold
+                    && sm.boundary_edges == 0
+                    && sm.non_manifold_edges == 0
+                    && sm.euler_characteristic == m.euler_characteristic
+                    && sm.genus == m.genus));
+        if !topo_ok
+            || sr.report.reduction_pct < min_red
+            || sr.report.volume_error_pct > max_vol_err
+            || !stl_s_rt
+        {
+            reasons.push("simplify_qem");
+        }
+        png_note.push_str(&format!(
+            " qem({}->{} tris,-{:.1}%,dV={:.3}%,wt={},chi={})",
+            sr.report.original_triangles,
+            sr.report.simplified_triangles,
+            sr.report.reduction_pct,
+            sr.report.volume_error_pct,
+            sm.is_watertight,
+            sm.euler_characteristic
+        ));
+    }
+
     let bbox_tol = fixture.bbox_tol.unwrap_or(1e-3);
     let exp_vol = fixture.expected_volume.unwrap_or(m.signed_volume);
     let vol_tol = fixture
@@ -1481,6 +1531,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     warmup_dxf.len(),
                     warmup_svg.len()
                 );
+
+                // Watertight Garland-Heckbert QEM Mesh Simplifier benchmark (torus, genus 1).
+                let qem_torus = compile_scad_full(
+                    "rotate_extrude($fn = 64) translate([20, 0, 0]) circle(r = 6, $fn = 36);",
+                    &CompileOptions::default(),
+                )?;
+                let sopts = SimplifyOptions {
+                    target_ratio: 0.35,
+                    ..SimplifyOptions::default()
+                };
+                let warmup_qem = simplify_mesh(&qem_torus.mesh, &sopts)?;
+                let t_qem = Instant::now();
+                for _ in 0..iters {
+                    let _ = simplify_mesh(&qem_torus.mesh, &sopts)?;
+                }
+                let avg_qem_ms = t_qem.elapsed().as_secs_f64() * 1000.0 / (iters as f64);
+                println!(
+                    "Watertight QEM Simplifier ({}->{} tris, -{:.1}%): avg {:.2} ms (wt={}, chi={}, dV={:.3}%)",
+                    warmup_qem.report.original_triangles,
+                    warmup_qem.report.simplified_triangles,
+                    warmup_qem.report.reduction_pct,
+                    avg_qem_ms,
+                    warmup_qem.report.simplified_watertight,
+                    warmup_qem.report.simplified_euler,
+                    warmup_qem.report.volume_error_pct
+                );
             }
 
             // Head-to-head live oracle comparison when upstream OpenSCAD (CLI or Docker) is available.
@@ -1529,6 +1605,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         || c.id.contains("import_stl")
                         || c.id.contains("import_dxf")
                         || c.id.contains("import_svg")
+                        || c.id.contains("simplify_")
+                        || c.id.contains("herringbone")
+                        || c.id.contains("airfoil")
+                        || c.id.contains("voronoi")
+                        || c.id.contains("hilbert")
+                        || c.id.contains("bolt_nut")
+                        || c.id.contains("flexure")
+                        || c.id.contains("camera_cage")
                     {
                         if let Some(ous) = c.oracle_elapsed_us {
                             let sp = (ous as f64) / (c.elapsed_us.max(1) as f64);

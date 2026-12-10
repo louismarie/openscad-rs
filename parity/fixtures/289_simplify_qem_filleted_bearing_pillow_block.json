@@ -1,0 +1,22 @@
+{
+  "scad": "$fn = 32;\ndifference() {\n    union() {\n        translate([-24, -8, 0]) cube([48, 16, 6]);\n        hull() {\n            translate([0, -8, 16]) rotate([-90, 0, 0]) cylinder(r = 12, h = 16);\n            translate([-14, -8, 0]) cube([28, 16, 4]);\n        }\n    }\n    translate([0, -9, 16]) rotate([-90, 0, 0]) cylinder(r = 6.5, h = 18);\n    for (sx = [-18, 18])\n        translate([sx, 0, -1]) cylinder(r = 2.5, h = 8, $fn = 20);\n}\n",
+  "expected_euler": -4,
+  "expected_watertight": true,
+  "bbox_tol": 0.05,
+  "expected_min": [
+    -24.0,
+    -8.0,
+    0.0
+  ],
+  "expected_max": [
+    24.0,
+    8.0,
+    28.0
+  ],
+  "expected_volume": 9998.644,
+  "volume_tol": 149.98,
+  "verify_simplify": true,
+  "simplify_target_ratio": 0.5,
+  "simplify_min_reduction_pct": 45.0,
+  "simplify_max_volume_err_pct": 1.5
+}

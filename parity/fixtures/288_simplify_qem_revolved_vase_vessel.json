@@ -1,0 +1,22 @@
+{
+  "scad": "outer = [for (i = [0:16]) let(t = i / 16, z = t * 32, r = 8 + 4.5 * sin(t * 210) + 1.5 * cos(t * 360)) [r, z]];\ninner = [for (i = [16:-1:1]) let(t = i / 16, z = t * 32, r = 6 + 4.5 * sin(t * 210) + 1.5 * cos(t * 360)) [r, z]];\nprof = concat([[0, 0]], outer, inner, [[0, 2]]);\nrotate_extrude($fn = 44) polygon(prof);\n",
+  "expected_euler": 2,
+  "expected_watertight": true,
+  "bbox_tol": 0.05,
+  "expected_min": [
+    -11.57,
+    -11.57,
+    0.0
+  ],
+  "expected_max": [
+    11.57,
+    11.57,
+    32.0
+  ],
+  "expected_volume": 4116.023,
+  "volume_tol": 61.74,
+  "verify_simplify": true,
+  "simplify_target_ratio": 0.36,
+  "simplify_min_reduction_pct": 58.0,
+  "simplify_max_volume_err_pct": 1.5
+}

@@ -1,0 +1,26 @@
+{
+  "scad": "$fn = 18;\n// Part 1: Fixed dovetail linear base rail\ncolor(\"slategray\")\ndifference() {\n    union() {\n        translate([-18, 0, 0]) cube([36, 48, 5]);\n        translate([0, 48, 4.8]) rotate([90, 0, 0])\n            linear_extrude(height = 48)\n                polygon([[-10, 0], [10, 0], [13, 6], [-13, 6]]);\n    }\n    for (sx = [-14, 14], sy = [8, 40])\n        translate([sx, sy, -1]) cylinder(r = 1.8, h = 7);\n}\n// Part 2: Mating dovetail carriage block (elevated in Z for exploded view)\ncolor(\"tomato\")\ntranslate([0, 12, 18])\ndifference() {\n    translate([-18, 0, 0]) cube([36, 24, 12]);\n    translate([0, 25, -0.5]) rotate([90, 0, 0])\n        linear_extrude(height = 26)\n            polygon([[-10.4, 0], [10.4, 0], [13.5, 6.8], [-13.5, 6.8]]);\n    for (sx = [-12, 12])\n        translate([sx, 12, -1]) cylinder(r = 2.0, h = 14);\n}\n",
+  "expected_euler": -8,
+  "expected_watertight": true,
+  "bbox_tol": 0.05,
+  "expected_min": [
+    -18.0,
+    0.0,
+    0.0
+  ],
+  "expected_max": [
+    18.0,
+    48.0,
+    30.0
+  ],
+  "expected_volume": 21376.376,
+  "volume_tol": 320.646,
+  "expected_bom_parts": 2,
+  "verify_plate": true,
+  "plate_bed": "220x220",
+  "plate_spacing": 4.0,
+  "expected_plate_all_fit": true,
+  "expected_plate_parts": 2,
+  "expected_plate_overflows": 0,
+  "expected_plate_floating_eliminated": 1
+}

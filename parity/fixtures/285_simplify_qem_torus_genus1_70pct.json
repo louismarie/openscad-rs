@@ -1,0 +1,22 @@
+{
+  "scad": "rotate_extrude($fn = 48) translate([18, 0, 0]) circle(r = 5, $fn = 32);\n",
+  "expected_euler": 0,
+  "expected_watertight": true,
+  "bbox_tol": 0.05,
+  "expected_min": [
+    -23.0,
+    -23.0,
+    -5.0
+  ],
+  "expected_max": [
+    23.0,
+    23.0,
+    5.0
+  ],
+  "expected_volume": 8800.496,
+  "volume_tol": 132.007,
+  "verify_simplify": true,
+  "simplify_target_ratio": 0.28,
+  "simplify_min_reduction_pct": 68.0,
+  "simplify_max_volume_err_pct": 1.5
+}

@@ -1,0 +1,22 @@
+{
+  "scad": "$fn = 40;\ncolor(\"steelblue\")\ndifference() {\n    cylinder(r = 22, h = 7);\n    translate([0, 0, -1]) cylinder(r = 7, h = 9);\n    for (a = [0 : 90 : 270])\n        rotate([0, 0, a]) translate([15, 0, -1]) cylinder(r = 2.6, h = 9, $fn = 24);\n}\n",
+  "expected_euler": -8,
+  "expected_watertight": true,
+  "bbox_tol": 0.05,
+  "expected_min": [
+    -22.0,
+    -22.0,
+    0.0
+  ],
+  "expected_max": [
+    22.0,
+    22.0,
+    7.0
+  ],
+  "expected_volume": 8938.988,
+  "volume_tol": 134.085,
+  "verify_simplify": true,
+  "simplify_target_ratio": 0.5,
+  "simplify_min_reduction_pct": 45.0,
+  "simplify_max_volume_err_pct": 1.5
+}

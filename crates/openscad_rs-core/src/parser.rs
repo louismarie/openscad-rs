@@ -701,26 +701,44 @@ impl Parser {
 
         let mut elems = Vec::new();
         if !starts_with_generator {
-            let first = self.parse_expr()?;
-            if self.eat(&TokenKind::Colon) {
-                let second = self.parse_expr()?;
+            // Support parenthesized list comprehension generator at element 0, e.g. `[(for (i=[0:2]) i)]`,
+            // while preserving range syntax `[(1 + 2) : 10]` and ordinary parenthesized expressions.
+            let mut parsed_paren_gen = false;
+            if self.check(&TokenKind::LParen) {
+                let saved = self.pos;
+                if let Ok(elem) = self.parse_list_elem() {
+                    if !matches!(elem, ListElem::Expr(_)) {
+                        elems.push(elem);
+                        parsed_paren_gen = true;
+                    } else {
+                        self.pos = saved;
+                    }
+                } else {
+                    self.pos = saved;
+                }
+            }
+            if !parsed_paren_gen {
+                let first = self.parse_expr()?;
                 if self.eat(&TokenKind::Colon) {
-                    let third = self.parse_expr()?;
+                    let second = self.parse_expr()?;
+                    if self.eat(&TokenKind::Colon) {
+                        let third = self.parse_expr()?;
+                        self.expect(&TokenKind::RBracket)?;
+                        return Ok(Expr::Range {
+                            start: Box::new(first),
+                            step: Some(Box::new(second)),
+                            end: Box::new(third),
+                        });
+                    }
                     self.expect(&TokenKind::RBracket)?;
                     return Ok(Expr::Range {
                         start: Box::new(first),
-                        step: Some(Box::new(second)),
-                        end: Box::new(third),
+                        step: None,
+                        end: Box::new(second),
                     });
                 }
-                self.expect(&TokenKind::RBracket)?;
-                return Ok(Expr::Range {
-                    start: Box::new(first),
-                    step: None,
-                    end: Box::new(second),
-                });
+                elems.push(ListElem::Expr(first));
             }
-            elems.push(ListElem::Expr(first));
         } else {
             elems.push(self.parse_list_elem()?);
         }
@@ -756,6 +774,35 @@ impl Parser {
     }
 
     fn parse_list_elem_inner(&mut self) -> ScadResult<ListElem> {
+        if self.check(&TokenKind::LParen) {
+            let saved = self.pos;
+            self.advance();
+            let starts_gen = matches!(
+                self.peek_kind(),
+                TokenKind::For
+                    | TokenKind::If
+                    | TokenKind::Each
+                    | TokenKind::Let
+                    | TokenKind::LParen
+            );
+            if starts_gen {
+                if let Ok(inner) = self.parse_list_elem() {
+                    if self.eat(&TokenKind::RParen)
+                        && matches!(
+                            self.peek_kind(),
+                            TokenKind::Comma
+                                | TokenKind::RBracket
+                                | TokenKind::RParen
+                                | TokenKind::Else
+                        )
+                    {
+                        return Ok(inner);
+                    }
+                }
+            }
+            self.pos = saved;
+        }
+
         if self.eat(&TokenKind::Each) {
             let inner = self.parse_list_elem()?;
             return Ok(ListElem::Each(Box::new(inner)));

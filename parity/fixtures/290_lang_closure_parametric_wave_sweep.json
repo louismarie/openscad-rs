@@ -1,0 +1,18 @@
+{
+  "scad": "compose = function(f, g) function(x) f(g(x));\nmake_wave = function(amp, freq, phase) function(t) amp * sin(freq * t + phase);\nmap_fn = function(f, xs) [for (x = xs) f(x)];\nw1 = make_wave(2.5, 360, 0);\nw2 = make_wave(1.1, 720, 45);\nprofile_y = function(t) 6.0 + w1(t) + w2(t);\nscale_x = compose(function(v) v * 40, function(t) t);\nts = [for (i = [0:32]) i / 32];\ntop_pts = map_fn(function(t) [scale_x(t), profile_y(t)], ts);\npts = concat([[0, 0], [40, 0]], [for (i = [len(top_pts)-1 : -1 : 0]) top_pts[i]]);\nassert(is_function(compose) && is_function(w1) && len(pts) == 35);\nlinear_extrude(height = 10) polygon(pts);\n",
+  "expected_euler": 2,
+  "expected_watertight": true,
+  "bbox_tol": 0.05,
+  "expected_min": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "expected_max": [
+    40.0,
+    8.546,
+    10.0
+  ],
+  "expected_volume": 2400.0,
+  "volume_tol": 36.0
+}

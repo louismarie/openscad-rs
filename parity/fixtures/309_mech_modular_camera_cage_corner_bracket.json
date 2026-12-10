@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 20;\ndifference() {\n    union() {\n        // Horizontal base leg\n        cube([54, 24, 7]);\n        // Vertical side arm\n        cube([8, 24, 42]);\n        // Anti-twist front lip\n        translate([46, 0, 6.5]) cube([8, 5, 6]);\n        // Top cold-shoe boss\n        translate([0, 4, 41.5]) cube([10, 16, 4.5]);\n    }\n    // Cold-shoe dovetail slot\n    translate([-1, 7, 42.5]) cube([12, 10, 3.8]);\n    // 1/4\"-20 base mounting holes (6.35mm tap clearance -> r=3.2) + 3/8\"-16 center hole (r=4.8)\n    translate([20, 12, -1]) cylinder(r = 3.2, h = 9);\n    translate([34, 12, -1]) cylinder(r = 4.8, h = 9);\n    // Side arm 1/4\"-20 mounting array\n    for (z = [16, 28])\n        translate([-1, 12, z]) rotate([0, 90, 0]) cylinder(r = 3.2, h = 10);\n    // Weight-relief pocket in side arm\n    translate([-1, 6, 33]) cube([10, 12, 5]);\n}\n",
+  "expected_euler": -8,
+  "expected_watertight": true,
+  "bbox_tol": 0.05,
+  "expected_min": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "expected_max": [
+    54.0,
+    24.0,
+    46.0
+  ],
+  "expected_volume": 14611.821,
+  "volume_tol": 219.177
+}

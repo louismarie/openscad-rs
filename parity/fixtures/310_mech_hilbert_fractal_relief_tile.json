@@ -1,0 +1,18 @@
+{
+  "scad": "function rot_pt(p, n, rx, ry) =\n    (ry == 0)\n        ? ((rx == 1) ? [n - 1 - p[1], n - 1 - p[0]] : [p[1], p[0]])\n        : p;\nfunction d2xy_rec(n, d, s, t, x, y) =\n    (s >= n) ? [x, y] :\n    let(\n        rx = floor(t / 2) % 2,\n        ry = (t + rx) % 2,\n        rp = rot_pt([x, y], s, rx, ry)\n    )\n    d2xy_rec(n, d, s * 2, floor(t / 4), rp[0] + s * rx, rp[1] + s * ry);\norder_n = 4; // 4x4 = 16 Hilbert vertices\npitch = 7;\nh_pts = [for (d = [0 : order_n * order_n - 1]) let(p = d2xy_rec(order_n, d, 1, d, 0, 0)) [5 + p[0] * pitch, 5 + p[1] * pitch]];\nassert(len(h_pts) == 16);\nunion() {\n    cube([31, 31, 2.5]);\n    for (i = [0 : len(h_pts) - 2]) {\n        p0 = h_pts[i];\n        p1 = h_pts[i + 1];\n        minx = min(p0[0], p1[0]) - 1.1;\n        miny = min(p0[1], p1[1]) - 1.1;\n        w = abs(p1[0] - p0[0]) + 2.2;\n        d = abs(p1[1] - p0[1]) + 2.2;\n        translate([minx, miny, 2.0]) cube([w, d, 2.2]);\n    }\n}\n",
+  "expected_euler": 2,
+  "expected_watertight": true,
+  "bbox_tol": 0.05,
+  "expected_min": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "expected_max": [
+    31.0,
+    31.0,
+    4.2
+  ],
+  "expected_volume": 2803.428,
+  "volume_tol": 42.051
+}

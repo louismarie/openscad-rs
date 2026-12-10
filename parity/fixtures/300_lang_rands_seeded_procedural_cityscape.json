@@ -1,0 +1,18 @@
+{
+  "scad": "heights = rands(3, 18, 16, 42);\nassert(len(heights) == 16);\nunion() {\n    cube([36, 36, 2.5]);\n    for (i = [0 : 15]) {\n        gx = i % 4;\n        gy = floor(i / 4);\n        translate([3 + gx * 8, 3 + gy * 8, 2.0])\n            cube([6, 6, heights[i]]);\n    }\n}\n",
+  "expected_euler": 2,
+  "expected_watertight": true,
+  "bbox_tol": 0.05,
+  "expected_min": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "expected_max": [
+    36.0,
+    36.0,
+    19.883
+  ],
+  "expected_volume": 8900.896,
+  "volume_tol": 133.513
+}

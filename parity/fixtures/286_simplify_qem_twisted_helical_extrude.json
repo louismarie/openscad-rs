@@ -1,0 +1,22 @@
+{
+  "scad": "pts = [for (i = [0:39]) let(a = i * 360 / 40, r = 9 + 1.6 * cos(8 * a)) [r * cos(a), r * sin(a)]];\nlinear_extrude(height = 28, twist = 120, slices = 28) polygon(pts);\n",
+  "expected_euler": 2,
+  "expected_watertight": true,
+  "bbox_tol": 0.05,
+  "expected_min": [
+    -10.6,
+    -10.6,
+    0.0
+  ],
+  "expected_max": [
+    10.6,
+    10.6,
+    28.0
+  ],
+  "expected_volume": 7150.189,
+  "volume_tol": 107.253,
+  "verify_simplify": true,
+  "simplify_target_ratio": 0.45,
+  "simplify_min_reduction_pct": 50.0,
+  "simplify_max_volume_err_pct": 1.5
+}

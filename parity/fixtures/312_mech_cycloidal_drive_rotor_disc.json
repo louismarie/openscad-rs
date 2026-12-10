@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 24;\nN = 10;      // number of ring pins (gives N-1 = 9 lobes)\nR = 22.0;    // ring pin pitch radius\nRr = 2.6;    // ring pin radius\nE = 1.0;     // eccentricity\nsteps = 72;\ncyc_pts = [for (i = [0 : steps - 1])\n    let(\n        t = i * 360 / steps,\n        psi = atan2(sin((1 - N) * t), (R / (E * N)) - cos((1 - N) * t)),\n        x = R * cos(t) - Rr * cos(t + psi) - E * cos(N * t),\n        y = -R * sin(t) + Rr * sin(t + psi) + E * sin(N * t)\n    ) [x, y]\n];\ndifference() {\n    linear_extrude(height = 7) polygon(cyc_pts);\n    translate([0, 0, -1]) cylinder(r = 6.0, h = 9);\n    for (k = [0 : 5])\n        rotate([0, 0, k * 60]) translate([12.0, 0, -1]) cylinder(r = 2.4, h = 9, $fn = 16);\n}\n",
+  "expected_euler": -12,
+  "expected_watertight": true,
+  "bbox_tol": 0.05,
+  "expected_min": [
+    -20.4,
+    -20.112,
+    0.0
+  ],
+  "expected_max": [
+    19.517,
+    20.112,
+    7.0
+  ],
+  "expected_volume": 6835.941,
+  "volume_tol": 102.539
+}

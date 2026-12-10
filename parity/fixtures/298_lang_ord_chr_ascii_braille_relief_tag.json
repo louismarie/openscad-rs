@@ -1,0 +1,18 @@
+{
+  "scad": "msg = \"RS13\";\ncodes = [for (i = [0 : len(msg) - 1]) ord(msg[i])];\nroundtrip = chr(codes);\nassert(roundtrip == msg && codes[0] == 82 && codes[1] == 83);\nhits = search(\"S\", msg)[0];\nassert(hits == 1);\nunion() {\n    cube([len(msg) * 8 + 6, 18, 2.5]);\n    for (i = [0 : len(codes) - 1]) {\n        c = codes[i];\n        for (bit = [0 : 5]) {\n            if (floor(c / pow(2, bit)) % 2 == 1) {\n                col = bit % 2;\n                row = floor(bit / 2);\n                translate([5 + i * 8 + col * 3, 4 + row * 4, 2.2])\n                    cube([1.8, 1.8, 1.6]);\n            }\n        }\n    }\n}\n",
+  "expected_euler": 2,
+  "expected_watertight": true,
+  "bbox_tol": 0.05,
+  "expected_min": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "expected_max": [
+    38.0,
+    18.0,
+    3.8
+  ],
+  "expected_volume": 1760.544,
+  "volume_tol": 26.408
+}

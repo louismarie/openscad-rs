@@ -1,6 +1,50 @@
 use crate::error::{ScadError, ScadResult};
 use crate::math::Vec3;
 use crate::mesh::TriangleMesh;
+use crate::render::decode_png_to_rgb;
+
+/// Parse an OpenSCAD `.png` heightmap image and construct a closed, watertight 3D terrain solid.
+///
+/// Matches upstream OpenSCAD `surface(file, center, invert)` PNG semantics:
+/// - Image row `0` (top) maps to `y = height - 1` and bottom row maps to `y = 0`.
+/// - Luminance uses ITU-R BT.709 weights: `gray = 0.2126*r + 0.7152*g + 0.0722*b` (0..=255).
+/// - When `invert = true`, matches OpenSCAD's `gray = 1.0 - gray` prior to `100.0 * gray / 255.0`.
+/// - Base plane sits at `z = (min_z - 1.0).min(0.0)`.
+pub fn make_surface_from_png(bytes: &[u8], center: bool, invert: bool) -> ScadResult<TriangleMesh> {
+    let (width, height, rgb) = decode_png_to_rgb(bytes)?;
+    let w = width as usize;
+    let h = height as usize;
+    if w < 2 || h < 2 {
+        return Ok(TriangleMesh::empty());
+    }
+    const MAX_SURFACE_CELLS: usize = 262_144;
+    if w.saturating_mul(h) > MAX_SURFACE_CELLS {
+        return Err(ScadError::LimitExceeded(
+            "surface() PNG heightmap exceeds safety limit".to_string(),
+        ));
+    }
+
+    let mut rows: Vec<Vec<f64>> = Vec::with_capacity(h);
+    for r in 0..h {
+        // Flip Y so bottom image scanline maps to y = 0 (matching upstream OpenSCAD).
+        let img_y = h - 1 - r;
+        let mut row = Vec::with_capacity(w);
+        for c in 0..w {
+            let base = (img_y * w + c) * 3;
+            let red = f64::from(rgb.get(base).copied().unwrap_or(0));
+            let green = f64::from(rgb.get(base + 1).copied().unwrap_or(0));
+            let blue = f64::from(rgb.get(base + 2).copied().unwrap_or(0));
+            let mut gray = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+            if invert {
+                gray = 1.0 - gray;
+            }
+            row.push(100.0 * gray / 255.0);
+        }
+        rows.push(row);
+    }
+
+    build_surface_mesh(rows, w, center)
+}
 
 /// Parse an OpenSCAD `.dat` heightmap text grid and construct a closed, watertight 3D terrain solid.
 ///
@@ -68,6 +112,19 @@ pub fn make_surface_from_dat(
         if row.len() < n_cols {
             row.resize(n_cols, 0.0);
         }
+    }
+
+    build_surface_mesh(rows, n_cols, center)
+}
+
+fn build_surface_mesh(
+    rows: Vec<Vec<f64>>,
+    n_cols: usize,
+    center: bool,
+) -> ScadResult<TriangleMesh> {
+    let n_rows = rows.len();
+    if n_rows < 2 || n_cols < 2 {
+        return Ok(TriangleMesh::empty());
     }
 
     let mut min_z = f64::INFINITY;

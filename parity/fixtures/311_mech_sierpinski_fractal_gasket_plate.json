@@ -1,0 +1,18 @@
+{
+  "scad": "module eq_tri(sz, h) {\n    linear_extrude(height = h)\n        polygon([[0, 0], [sz, 0], [sz / 2, sz * sqrt(3) / 2]]);\n}\nmodule sierpinski_holes(depth, sz, h, gap = 1.0) {\n    if (depth > 0) {\n        half = sz / 2;\n        ht = sz * sqrt(3) / 2;\n        cx = sz / 2;\n        cy = ht / 3;\n        // Inverted inner equilateral triangle aperture inset by bridge margin\n        s_in = half - gap * 1.8;\n        if (s_in > 0.6) {\n            linear_extrude(height = h)\n                polygon([\n                    [cx, cy - s_in * sqrt(3) / 3],\n                    [cx + s_in / 2, cy + s_in * sqrt(3) / 6],\n                    [cx - s_in / 2, cy + s_in * sqrt(3) / 6]\n                ]);\n        }\n        sierpinski_holes(depth - 1, half, h, gap);\n        translate([half, 0, 0]) sierpinski_holes(depth - 1, half, h, gap);\n        translate([half / 2, half * sqrt(3) / 2, 0]) sierpinski_holes(depth - 1, half, h, gap);\n    }\n}\ndifference() {\n    eq_tri(56, 3.5);\n    translate([0, 0, -1]) sierpinski_holes(3, 56, 5.5, gap = 1.0);\n}\n",
+  "expected_euler": -24,
+  "expected_watertight": true,
+  "bbox_tol": 0.05,
+  "expected_min": [
+    0.0,
+    0.0,
+    -0.0
+  ],
+  "expected_max": [
+    56.0,
+    48.497,
+    3.5
+  ],
+  "expected_volume": 2666.873,
+  "volume_tol": 40.003
+}

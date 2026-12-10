@@ -22,6 +22,7 @@ pub mod printability;
 pub mod projection;
 pub mod render;
 pub mod roof;
+pub mod simplify;
 pub mod surface;
 pub mod text;
 
@@ -84,7 +85,8 @@ pub use render::{
     OPENSCAD_DEFAULT_BG, OPENSCAD_DEFAULT_COLOR,
 };
 pub use roof::{roof_extrude, RoofMethod};
-pub use surface::make_surface_from_dat;
+pub use simplify::{simplify_mesh, SimplifyOptions, SimplifyReport, SimplifyResult};
+pub use surface::{make_surface_from_dat, make_surface_from_png};
 pub use text::{make_text_2d, measure_text_2d, TextMetricsResult, TextParams};
 
 /// Translate all vertices of a mesh by `(dx, dy, dz)`.
@@ -3905,6 +3907,374 @@ COFF 12 8 0
         #[test]
         fn prop_parse_openscad_svg_2d_never_panics(raw in ".{0,256}") {
             let _ = parse_openscad_svg_2d(raw.as_bytes());
+        }
+    }
+
+    #[test]
+    fn test_124_qem_simplify_sphere_cylinder_torus_extrude_watertight_and_volume() {
+        // 1. High-$fn sphere (genus 0, chi = 2) reduced by 60%
+        let sphere = compile_scad("sphere(r = 15, $fn = 48);").unwrap();
+        let s_orig = analyze_mesh(&sphere);
+        let s_res = simplify_mesh(
+            &sphere,
+            &SimplifyOptions {
+                target_ratio: 0.4,
+                ..SimplifyOptions::default()
+            },
+        )
+        .unwrap();
+        let s_simp = analyze_mesh(&s_res.mesh);
+        assert!(s_simp.is_watertight, "simplified sphere must be watertight");
+        assert!(s_simp.is_manifold, "simplified sphere must be 2-manifold");
+        assert_eq!(s_simp.boundary_edges, 0);
+        assert_eq!(s_simp.non_manifold_edges, 0);
+        assert_eq!(s_simp.euler_characteristic, s_orig.euler_characteristic);
+        assert!(
+            s_res.report.reduction_pct >= 55.0,
+            "expected >=55% reduction on sphere, got {:.1}%",
+            s_res.report.reduction_pct
+        );
+        assert!(
+            s_res.report.volume_error_pct < 1.5,
+            "sphere volume error {:.3}% exceeds 1.5%",
+            s_res.report.volume_error_pct
+        );
+
+        // 2. High-$fn cylinder (genus 0, chi = 2) reduced by 55%
+        let cyl = compile_scad("cylinder(h = 25, r = 10, $fn = 96);").unwrap();
+        let c_orig = analyze_mesh(&cyl);
+        let c_res = simplify_mesh(
+            &cyl,
+            &SimplifyOptions {
+                target_ratio: 0.45,
+                ..SimplifyOptions::default()
+            },
+        )
+        .unwrap();
+        let c_simp = analyze_mesh(&c_res.mesh);
+        assert!(c_simp.is_watertight);
+        assert!(c_simp.is_manifold);
+        assert_eq!(c_simp.boundary_edges, 0);
+        assert_eq!(c_simp.euler_characteristic, c_orig.euler_characteristic);
+        assert!(
+            c_res.report.reduction_pct >= 50.0,
+            "expected >=50% reduction on cylinder, got {:.1}%",
+            c_res.report.reduction_pct
+        );
+        assert!(
+            c_res.report.volume_error_pct < 1.5,
+            "cylinder volume error {:.3}% exceeds 1.5%",
+            c_res.report.volume_error_pct
+        );
+
+        // 3. High-$fn torus (genus 1, chi = 0) reduced by 70%
+        let torus =
+            compile_scad("rotate_extrude($fn = 48) translate([18, 0, 0]) circle(r = 5, $fn = 32);")
+                .unwrap();
+        let t_orig = analyze_mesh(&torus);
+        assert_eq!(t_orig.euler_characteristic, 0);
+        assert_eq!(t_orig.genus, Some(1));
+        let t_res = simplify_mesh(
+            &torus,
+            &SimplifyOptions {
+                target_ratio: 0.30,
+                ..SimplifyOptions::default()
+            },
+        )
+        .unwrap();
+        let t_simp = analyze_mesh(&t_res.mesh);
+        assert!(t_simp.is_watertight);
+        assert!(t_simp.is_manifold);
+        assert_eq!(t_simp.boundary_edges, 0);
+        assert_eq!(t_simp.non_manifold_edges, 0);
+        assert_eq!(t_simp.euler_characteristic, 0);
+        assert_eq!(t_simp.genus, Some(1));
+        assert!(
+            t_res.report.reduction_pct >= 65.0,
+            "expected >=65% reduction on torus, got {:.1}%",
+            t_res.report.reduction_pct
+        );
+        assert!(
+            t_res.report.volume_error_pct < 1.5,
+            "torus volume error {:.3}% exceeds 1.5%",
+            t_res.report.volume_error_pct
+        );
+
+        // 4. Twisted extruded star (genus 0, chi = 2) reduced by 50%
+        let extr = compile_scad(
+            "linear_extrude(height = 30, twist = 120, slices = 36) circle(r = 10, $fn = 36);",
+        )
+        .unwrap();
+        let e_orig = analyze_mesh(&extr);
+        let e_res = simplify_mesh(
+            &extr,
+            &SimplifyOptions {
+                target_ratio: 0.50,
+                ..SimplifyOptions::default()
+            },
+        )
+        .unwrap();
+        let e_simp = analyze_mesh(&e_res.mesh);
+        assert!(e_simp.is_watertight);
+        assert!(e_simp.is_manifold);
+        assert_eq!(e_simp.euler_characteristic, e_orig.euler_characteristic);
+        assert!(
+            e_res.report.reduction_pct >= 45.0,
+            "expected >=45% reduction on extrude, got {:.1}%",
+            e_res.report.reduction_pct
+        );
+        assert!(
+            e_res.report.volume_error_pct < 1.5,
+            "extrude volume error {:.3}% exceeds 1.5%",
+            e_res.report.volume_error_pct
+        );
+
+        // 5. Strict determinism: two runs produce byte-identical STL output
+        let t_res_2 = simplify_mesh(
+            &torus,
+            &SimplifyOptions {
+                target_ratio: 0.30,
+                ..SimplifyOptions::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            export_stl_binary(&t_res.mesh),
+            export_stl_binary(&t_res_2.mesh)
+        );
+    }
+
+    #[test]
+    fn test_125_qem_simplify_preserves_colors_multi_genus_and_rejects_bad_opts() {
+        // Multi-hole CSG part (genus >= 2) with explicit RGBA color preserved across simplification
+        let part = compile_scad(
+            "color(\"steelblue\") difference() { cylinder(r = 20, h = 8, $fn = 48); for (a = [0:120:240]) rotate([0, 0, a]) translate([10, 0, -1]) cylinder(r = 3.5, h = 10, $fn = 28); }",
+        )
+        .unwrap();
+        let orig = analyze_mesh(&part);
+        assert!(orig.is_watertight);
+        assert!(orig.is_manifold);
+        assert_eq!(orig.genus, Some(3));
+        assert!(part.has_colors());
+
+        let res = simplify_mesh(
+            &part,
+            &SimplifyOptions {
+                target_ratio: 0.5,
+                ..SimplifyOptions::default()
+            },
+        )
+        .unwrap();
+        let simp = analyze_mesh(&res.mesh);
+        assert!(simp.is_watertight);
+        assert!(simp.is_manifold);
+        assert_eq!(simp.euler_characteristic, orig.euler_characteristic);
+        assert_eq!(simp.genus, Some(3));
+        assert!(res.mesh.has_colors());
+        assert!(res.report.volume_error_pct < 1.5);
+
+        // Open boundary mesh with preserve_boundary=true never alters boundary edges
+        let open_quad = TriangleMesh {
+            vertices: vec![
+                Vec3(0.0, 0.0, 0.0),
+                Vec3(10.0, 0.0, 0.0),
+                Vec3(10.0, 10.0, 0.0),
+                Vec3(0.0, 10.0, 0.0),
+                Vec3(5.0, 5.0, 0.5),
+            ],
+            triangles: vec![[0, 1, 4], [1, 2, 4], [2, 3, 4], [3, 0, 4]],
+            triangle_colors: Vec::new(),
+        };
+        let open_res = simplify_mesh(&open_quad, &SimplifyOptions::default()).unwrap();
+        assert_eq!(open_res.mesh.triangles.len(), 4);
+
+        // Empty mesh & invalid options
+        let empty_res = simplify_mesh(&TriangleMesh::empty(), &SimplifyOptions::default()).unwrap();
+        assert!(empty_res.mesh.is_empty());
+        assert!(simplify_mesh(
+            &part,
+            &SimplifyOptions {
+                target_ratio: 0.0,
+                ..SimplifyOptions::default()
+            }
+        )
+        .is_err());
+        assert!(simplify_mesh(
+            &part,
+            &SimplifyOptions {
+                target_ratio: 1.5,
+                ..SimplifyOptions::default()
+            }
+        )
+        .is_err());
+        assert!(simplify_mesh(
+            &part,
+            &SimplifyOptions {
+                min_normal_dot: 2.0,
+                ..SimplifyOptions::default()
+            }
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn test_126_advanced_language_idioms_and_surface_png() {
+        // 1. Parenthesized list comprehension generators & nested let/if/each
+        let lc = eval_scad_expr("", "[for (i=[0:4]) (let(x=i*2) if (x>2) each [x, x+1])]").unwrap();
+        assert_eq!(
+            lc,
+            Value::Vector(
+                [4, 5, 6, 7, 8, 9]
+                    .into_iter()
+                    .map(|n| Value::Number(f64::from(n)))
+                    .collect()
+            )
+        );
+        let lc_head = eval_scad_expr("", "[(for (i=[0:2]) i*10), 99]").unwrap();
+        assert_eq!(
+            lc_head,
+            Value::Vector(
+                [0, 10, 20, 99]
+                    .into_iter()
+                    .map(|n| Value::Number(f64::from(n)))
+                    .collect()
+            )
+        );
+
+        // 2. Self-recursive and mutually-recursive closures escaping let(...)
+        let esc = eval_scad_expr(
+            r#"
+            fact_fn = let(f = function(n) n <= 1 ? 1 : n * f(n - 1)) f;
+            even_fn = let(
+                e = function(n) n == 0 ? true : o(n - 1),
+                o = function(n) n == 0 ? false : e(n - 1)
+            ) e;
+            "#,
+            "[fact_fn(6), even_fn(8), even_fn(7)]",
+        )
+        .unwrap();
+        assert_eq!(
+            esc,
+            Value::Vector(vec![
+                Value::Number(720.0),
+                Value::Bool(true),
+                Value::Bool(false),
+            ])
+        );
+
+        // 3. Exact cross() length validation & search() column validation
+        assert_eq!(
+            eval_scad_expr("", "cross([1, 2], [3, 4])").unwrap(),
+            Value::Number(-2.0)
+        );
+        assert_eq!(
+            eval_scad_expr("", "cross([1, 2], [1, 2, 3])").unwrap(),
+            Value::Undef
+        );
+        assert_eq!(
+            eval_scad_expr("", "cross([1, 2, 3, 4], [1, 2, 3, 4])").unwrap(),
+            Value::Undef
+        );
+        assert_eq!(
+            eval_scad_expr("", "search(\"b\", [\"abc\", \"def\"], 0, 1)").unwrap(),
+            Value::Vector(Vec::new())
+        );
+
+        // 4. $children block flattening, `*` disable exclusion, and `$` dynamic var scoping
+        let child_out = compile_scad_full(
+            r#"
+            $r = 1;
+            module Counter() { echo("cnt", $children, $r); children(); }
+            Counter() { $r = 3; { cube(1); cube(2); } *sphere(9); }
+            "#,
+            &CompileOptions::default(),
+        )
+        .unwrap();
+        assert_eq!(child_out.echoes, vec!["ECHO: \"cnt\", 2, 3".to_string()]);
+        assert!(analyze_mesh(&child_out.mesh).is_watertight);
+
+        // 5. Pure-Rust PNG heightmap surface() (both normal & invert=true)
+        let rgb = vec![
+            0u8, 0, 0, 128, 128, 128, 255, 255, 255, // top row (y=1)
+            255, 0, 0, 0, 255, 0, 0, 0, 255, // bottom row (y=0)
+        ];
+        let png = encode_png_rgb(3, 2, &rgb).unwrap();
+        let m_norm = make_surface_from_png(&png, false, false).unwrap();
+        let mn = analyze_mesh(&m_norm);
+        assert!(mn.is_watertight && mn.is_manifold);
+        assert_close(mn.bbox_min[2], -1.0, 1e-6);
+        assert_close(mn.bbox_max[2], 100.0, 1e-4);
+
+        let m_inv = make_surface_from_png(&png, true, true).unwrap();
+        let mi = analyze_mesh(&m_inv);
+        assert!(mi.is_watertight && mi.is_manifold);
+        assert_close(mi.bbox_max[2], 100.0 / 255.0, 1e-4);
+        assert_close(mi.bbox_min[2], -100.607843, 1e-3);
+    }
+
+    proptest! {
+        #[test]
+        fn prop_qem_simplify_preserves_watertight_manifold_euler_and_volume(
+            r in 6.0f64..20.0,
+            h in 8.0f64..28.0,
+            fn_val in 16u32..32,
+            ratio in 0.35f64..0.75,
+        ) {
+            let cyl = make_cylinder(r, h, fn_val as usize);
+            let orig = analyze_mesh(&cyl);
+            let res = simplify_mesh(
+                &cyl,
+                &SimplifyOptions {
+                    target_ratio: ratio,
+                    ..SimplifyOptions::default()
+                },
+            )
+            .unwrap();
+            let simp = analyze_mesh(&res.mesh);
+            prop_assert!(simp.all_vertices_finite);
+            prop_assert!(simp.is_watertight);
+            prop_assert!(simp.is_manifold);
+            prop_assert_eq!(simp.boundary_edges, 0);
+            prop_assert_eq!(simp.non_manifold_edges, 0);
+            prop_assert_eq!(simp.euler_characteristic, orig.euler_characteristic);
+            prop_assert!(simp.triangle_count <= orig.triangle_count);
+            prop_assert!(
+                res.report.volume_error_pct < 1.5,
+                "volume error {:.3}% >= 1.5%",
+                res.report.volume_error_pct
+            );
+        }
+
+        #[test]
+        fn prop_qem_simplify_never_panics_on_adversarial_meshes(
+            coords in proptest::collection::vec(-100.0f64..100.0, 12..36),
+            ratio in 0.1f64..1.0,
+        ) {
+            let mut vertices = Vec::new();
+            for &[x, y, z] in coords.as_chunks::<3>().0 {
+                vertices.push(Vec3(x, y, z));
+            }
+            let n = vertices.len();
+            let mut triangles = Vec::new();
+            for i in 0..n.saturating_sub(2) {
+                triangles.push([i, i + 1, i + 2]);
+            }
+            let mesh = TriangleMesh {
+                vertices,
+                triangles,
+                triangle_colors: Vec::new(),
+            };
+            let res = simplify_mesh(
+                &mesh,
+                &SimplifyOptions {
+                    target_ratio: ratio,
+                    ..SimplifyOptions::default()
+                },
+            );
+            prop_assert!(res.is_ok());
+            if let Ok(sr) = res {
+                prop_assert!(analyze_mesh(&sr.mesh).all_vertices_finite);
+            }
         }
     }
 }

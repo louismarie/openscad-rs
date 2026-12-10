@@ -1,0 +1,22 @@
+{
+  "scad": "sphere(r = 14, $fn = 48);\n",
+  "expected_euler": 2,
+  "expected_watertight": true,
+  "bbox_tol": 0.05,
+  "expected_min": [
+    -14.0,
+    -14.0,
+    -14.0
+  ],
+  "expected_max": [
+    14.0,
+    14.0,
+    14.0
+  ],
+  "expected_volume": 11412.218,
+  "volume_tol": 171.183,
+  "verify_simplify": true,
+  "simplify_target_ratio": 0.4,
+  "simplify_min_reduction_pct": 55.0,
+  "simplify_max_volume_err_pct": 1.5
+}

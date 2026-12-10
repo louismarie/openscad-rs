@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 24;\nknurl_n = 12;\nk_pts = [for (i = [0 : knurl_n * 2 - 1])\n    let(a = i * 360 / (knurl_n * 2), r = (i % 2 == 0) ? 14.0 : 12.8)\n    [r * cos(a), r * sin(a)]\n];\ndifference() {\n    union() {\n        intersection() {\n            linear_extrude(height = 8, twist = 24, slices = 3) polygon(k_pts);\n            linear_extrude(height = 8, twist = -24, slices = 3) polygon(k_pts);\n        }\n        translate([0, 0, 7.5]) cylinder(r1 = 12.2, r2 = 8.8, h = 4.0);\n    }\n    translate([0, 0, -1]) cylinder(r = 2.2, h = 14);\n    translate([0, 0, 8.0]) cylinder(r = 4.1, h = 4.5, $fn = 6);\n}\n",
+  "expected_euler": 0,
+  "expected_watertight": true,
+  "bbox_tol": 0.05,
+  "expected_min": [
+    -14.0,
+    -14.0,
+    0.0
+  ],
+  "expected_max": [
+    14.0,
+    14.0,
+    11.5
+  ],
+  "expected_volume": 5216.079,
+  "volume_tol": 78.241
+}

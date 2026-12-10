@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 28;\ndifference() {\n    union() {\n        // Base mounting flange\n        cylinder(r = 24, h = 4.5);\n        // Main cylindrical cup wall\n        cylinder(r = 16, h = 22);\n        // 6 radial stiffening gusset ribs\n        for (a = [0 : 60 : 300])\n            rotate([0, 0, a])\n                translate([14.5, -1.2, 4.0]) cube([7.5, 2.4, 8.0]);\n    }\n    // Deep internal cup cavity\n    translate([0, 0, 3.5]) cylinder(r = 13.5, h = 20);\n    // Central cable pass-through bore\n    translate([0, 0, -1]) cylinder(r = 5.5, h = 6);\n    // 6 flange mounting holes\n    for (a = [30 : 60 : 330])\n        rotate([0, 0, a]) translate([20, 0, -1]) cylinder(r = 2.1, h = 6.5, $fn = 16);\n}\n",
+  "expected_euler": -12,
+  "expected_watertight": true,
+  "bbox_tol": 0.05,
+  "expected_min": [
+    -24.0,
+    -24.0,
+    -0.0
+  ],
+  "expected_max": [
+    24.0,
+    24.0,
+    22.0
+  ],
+  "expected_volume": 11490.268,
+  "volume_tol": 172.354
+}

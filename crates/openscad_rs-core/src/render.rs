@@ -1720,3 +1720,239 @@ pub fn inspect_png(bytes: &[u8], background: [u8; 3]) -> ScadResult<PngInfo> {
         distinct_colors: colors.len(),
     })
 }
+
+fn paeth_predictor(a: u8, b: u8, c: u8) -> u8 {
+    let ai = i32::from(a);
+    let bi = i32::from(b);
+    let ci = i32::from(c);
+    let p = ai + bi - ci;
+    let pa = (p - ai).abs();
+    let pb = (p - bi).abs();
+    let pc = (p - ci).abs();
+    if pa <= pb && pa <= pc {
+        a
+    } else if pb <= pc {
+        b
+    } else {
+        c
+    }
+}
+
+/// Decode an 8-bit non-interlaced PNG (grayscale, RGB, grayscale+alpha, or RGBA)
+/// into `(width, height, rgb_bytes)` supporting all 5 PNG scanline filters (0..=4).
+pub(crate) fn decode_png_to_rgb(bytes: &[u8]) -> ScadResult<(u32, u32, Vec<u8>)> {
+    if bytes.len() < 8 || bytes.get(..8) != Some(&PNG_SIGNATURE[..]) {
+        return Err(ScadError::ExportError("invalid PNG signature".to_string()));
+    }
+    let mut pos = 8usize;
+    let mut width = 0u32;
+    let mut height = 0u32;
+    let mut bit_depth = 0u8;
+    let mut color_type = 0u8;
+    let mut interlace = 0u8;
+    let mut saw_ihdr = false;
+    let mut saw_iend = false;
+    let mut idat = Vec::new();
+
+    while pos + 12 <= bytes.len() {
+        let len_slice = bytes
+            .get(pos..pos + 4)
+            .ok_or_else(|| ScadError::ExportError("truncated PNG chunk length".to_string()))?;
+        let chunk_len = u32::from_be_bytes([
+            len_slice.first().copied().unwrap_or(0),
+            len_slice.get(1).copied().unwrap_or(0),
+            len_slice.get(2).copied().unwrap_or(0),
+            len_slice.get(3).copied().unwrap_or(0),
+        ]) as usize;
+        let type_slice = bytes
+            .get(pos + 4..pos + 8)
+            .ok_or_else(|| ScadError::ExportError("truncated PNG chunk type".to_string()))?;
+        let data_start = pos + 8;
+        let data_end = data_start
+            .checked_add(chunk_len)
+            .ok_or_else(|| ScadError::ExportError("PNG chunk length overflow".to_string()))?;
+        let crc_end = data_end
+            .checked_add(4)
+            .ok_or_else(|| ScadError::ExportError("PNG chunk CRC overflow".to_string()))?;
+        let data = bytes
+            .get(data_start..data_end)
+            .ok_or_else(|| ScadError::ExportError("truncated PNG chunk data".to_string()))?;
+        let crc_slice = bytes
+            .get(data_end..crc_end)
+            .ok_or_else(|| ScadError::ExportError("truncated PNG chunk CRC".to_string()))?;
+        let expected_crc = u32::from_be_bytes([
+            crc_slice.first().copied().unwrap_or(0),
+            crc_slice.get(1).copied().unwrap_or(0),
+            crc_slice.get(2).copied().unwrap_or(0),
+            crc_slice.get(3).copied().unwrap_or(0),
+        ]);
+        let actual_crc = crc32_fast(&[type_slice, data]);
+        if actual_crc != expected_crc {
+            return Err(ScadError::ExportError(format!(
+                "PNG CRC32 mismatch in chunk: expected 0x{expected_crc:08x}, got 0x{actual_crc:08x}"
+            )));
+        }
+
+        match type_slice {
+            b"IHDR" => {
+                if data.len() != 13 {
+                    return Err(ScadError::ExportError("invalid IHDR length".to_string()));
+                }
+                width = u32::from_be_bytes([
+                    data.first().copied().unwrap_or(0),
+                    data.get(1).copied().unwrap_or(0),
+                    data.get(2).copied().unwrap_or(0),
+                    data.get(3).copied().unwrap_or(0),
+                ]);
+                height = u32::from_be_bytes([
+                    data.get(4).copied().unwrap_or(0),
+                    data.get(5).copied().unwrap_or(0),
+                    data.get(6).copied().unwrap_or(0),
+                    data.get(7).copied().unwrap_or(0),
+                ]);
+                bit_depth = data.get(8).copied().unwrap_or(0);
+                color_type = data.get(9).copied().unwrap_or(0);
+                interlace = data.get(12).copied().unwrap_or(0);
+                if width == 0 || height == 0 || width > 4096 || height > 4096 {
+                    return Err(ScadError::LimitExceeded(format!(
+                        "PNG dimensions {width}x{height} out of supported range"
+                    )));
+                }
+                saw_ihdr = true;
+            }
+            b"IDAT" => idat.extend_from_slice(data),
+            b"IEND" => {
+                saw_iend = true;
+                break;
+            }
+            _ => {}
+        }
+        pos = crc_end;
+    }
+
+    if !saw_ihdr || !saw_iend {
+        return Err(ScadError::ExportError(
+            "PNG missing required IHDR or IEND chunk".to_string(),
+        ));
+    }
+    if bit_depth != 8 || interlace != 0 {
+        return Err(ScadError::ExportError(format!(
+            "unsupported PNG bit_depth={bit_depth} or interlace={interlace}"
+        )));
+    }
+    let bpp: usize = match color_type {
+        0 => 1, // Grayscale
+        2 => 3, // RGB
+        4 => 2, // Grayscale + Alpha
+        6 => 4, // RGBA
+        other => {
+            return Err(ScadError::ExportError(format!(
+                "unsupported PNG color_type={other}"
+            )));
+        }
+    };
+    if idat.len() < 6 {
+        return Err(ScadError::ExportError(
+            "truncated zlib stream in IDAT".to_string(),
+        ));
+    }
+    let cmf = idat.first().copied().unwrap_or(0);
+    let flg = idat.get(1).copied().unwrap_or(0);
+    if (cmf & 0x0F) != 8 || ((u16::from(cmf) * 256 + u16::from(flg)) % 31) != 0 {
+        return Err(ScadError::ExportError(
+            "invalid zlib header in PNG IDAT".to_string(),
+        ));
+    }
+    let deflate_payload = idat
+        .get(2..idat.len() - 4)
+        .ok_or_else(|| ScadError::ExportError("truncated deflate payload".to_string()))?;
+    let adler_slice = idat
+        .get(idat.len() - 4..)
+        .ok_or_else(|| ScadError::ExportError("truncated adler32 checksum".to_string()))?;
+    let expected_adler = u32::from_be_bytes([
+        adler_slice.first().copied().unwrap_or(0),
+        adler_slice.get(1).copied().unwrap_or(0),
+        adler_slice.get(2).copied().unwrap_or(0),
+        adler_slice.get(3).copied().unwrap_or(0),
+    ]);
+
+    let row_bytes = (width as usize).saturating_mul(bpp);
+    let expected_raw_len = (row_bytes + 1).saturating_mul(height as usize);
+    let raw = inflate_raw(deflate_payload, expected_raw_len + 1024)?;
+    if raw.len() != expected_raw_len {
+        return Err(ScadError::ExportError(format!(
+            "decompressed PNG scanline size mismatch: expected {expected_raw_len}, got {}",
+            raw.len()
+        )));
+    }
+    if adler32(&raw) != expected_adler {
+        return Err(ScadError::ExportError(
+            "PNG zlib Adler-32 mismatch".to_string(),
+        ));
+    }
+
+    let mut rgb = Vec::with_capacity((width as usize) * (height as usize) * 3);
+    let mut prev_row = vec![0u8; row_bytes];
+    let mut curr_row = vec![0u8; row_bytes];
+
+    for scanline in raw.chunks_exact(row_bytes + 1) {
+        let filter = scanline.first().copied().unwrap_or(0);
+        let payload = scanline.get(1..).unwrap_or(&[]);
+        for (i, &b) in payload.iter().enumerate() {
+            let left = if i >= bpp {
+                curr_row.get(i - bpp).copied().unwrap_or(0)
+            } else {
+                0
+            };
+            let up = prev_row.get(i).copied().unwrap_or(0);
+            let up_left = if i >= bpp {
+                prev_row.get(i - bpp).copied().unwrap_or(0)
+            } else {
+                0
+            };
+            let val = match filter {
+                0 => b,
+                1 => b.wrapping_add(left),
+                2 => b.wrapping_add(up),
+                3 => {
+                    let avg = ((u16::from(left) + u16::from(up)) / 2) as u8;
+                    b.wrapping_add(avg)
+                }
+                4 => b.wrapping_add(paeth_predictor(left, up, up_left)),
+                other => {
+                    return Err(ScadError::ExportError(format!(
+                        "unsupported PNG filter type {other}"
+                    )));
+                }
+            };
+            if let Some(slot) = curr_row.get_mut(i) {
+                *slot = val;
+            }
+        }
+
+        match color_type {
+            0 => {
+                for &g in &curr_row {
+                    rgb.extend_from_slice(&[g, g, g]);
+                }
+            }
+            2 => {
+                rgb.extend_from_slice(&curr_row);
+            }
+            4 => {
+                for &[g, _] in curr_row.as_chunks::<2>().0 {
+                    rgb.extend_from_slice(&[g, g, g]);
+                }
+            }
+            6 => {
+                for &[r, g, b, _] in curr_row.as_chunks::<4>().0 {
+                    rgb.extend_from_slice(&[r, g, b]);
+                }
+            }
+            _ => {}
+        }
+        prev_row.copy_from_slice(&curr_row);
+    }
+
+    Ok((width, height, rgb))
+}

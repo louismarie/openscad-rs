@@ -1,0 +1,21 @@
+{
+  "scad": "union() {\n    scale([1, 1, 0.08]) surface(file = \"terrain.png\", center = true, invert = false);\n    translate([10, 0, 10]) scale([1, 1, 0.08]) surface(file = \"terrain.png\", center = true, invert = true);\n}\n",
+  "files_b64": {
+    "terrain.png": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAATUlEQVR4nHWOsQ0AMQgDGQaJhiZDsEMWYaFM92P8yb3dxHegJJGZVdXdR6GAyOCAZ+YqFBAZrAC7+xQKiAzmLKI+hQIi/cBeZR933/0BeLA+oTQ9re4AAAAASUVORK5CYII="
+  },
+  "expected_euler": 4,
+  "expected_watertight": true,
+  "bbox_tol": 0.05,
+  "expected_min": [
+    -3.5,
+    -3.5,
+    0.0
+  ],
+  "expected_max": [
+    13.5,
+    3.5,
+    8.902
+  ],
+  "expected_volume": 360.563,
+  "volume_tol": 5.408
+}

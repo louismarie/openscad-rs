@@ -1,0 +1,26 @@
+{
+  "scad": "$fn = 24;\n// Part 1: ISO M10 Hex Bolt with helical thread profile\ncolor(\"goldenrod\")\nunion() {\n    // Chamfered hex head\n    intersection() {\n        cylinder(r = 9.2, h = 6.5, $fn = 6);\n        union() {\n            cylinder(r = 9.5, h = 5.0);\n            translate([0, 0, 5.0]) cylinder(r1 = 9.5, r2 = 7.6, h = 1.5);\n        }\n    }\n    // Unthreaded shank\n    translate([0, 0, 6.2]) cylinder(r = 5.0, h = 6.0);\n    // Helical threaded zone (6-start sinusoidal thread profile twisted along axis)\n    t_pts = [for (i = [0:23]) let(a = i * 360 / 24, r = 4.65 + 0.45 * cos(a)) [r * cos(a), r * sin(a)]];\n    translate([0, 0, 12.0])\n        linear_extrude(height = 16.0, twist = 360 * 4, slices = 24)\n            polygon(t_pts);\n}\n// Part 2: Matching M10 Hex Nut (offset in Z for assembly view, auto-dropped by plate)\ncolor(\"silver\")\ntranslate([0, 0, 34])\ndifference() {\n    intersection() {\n        cylinder(r = 9.2, h = 8.0, $fn = 6);\n        union() {\n            cylinder(r1 = 7.8, r2 = 9.5, h = 1.2);\n            translate([0, 0, 1.2]) cylinder(r = 9.5, h = 5.6);\n            translate([0, 0, 6.8]) cylinder(r1 = 9.5, r2 = 7.8, h = 1.2);\n        }\n    }\n    translate([0, 0, -1]) cylinder(r = 4.6, h = 10);\n}\n",
+  "expected_euler": 2,
+  "expected_watertight": true,
+  "bbox_tol": 0.05,
+  "expected_min": [
+    -9.2,
+    -7.967,
+    0.0
+  ],
+  "expected_max": [
+    9.2,
+    7.967,
+    42.0
+  ],
+  "expected_volume": 3999.316,
+  "volume_tol": 59.99,
+  "expected_bom_parts": 2,
+  "verify_plate": true,
+  "plate_bed": "220x220",
+  "plate_spacing": 4.0,
+  "expected_plate_all_fit": true,
+  "expected_plate_parts": 2,
+  "expected_plate_overflows": 0,
+  "expected_plate_floating_eliminated": 1
+}
