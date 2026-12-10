@@ -1,0 +1,18 @@
+{
+  "scad": "// Double-ear clevis fork yoke\ndifference() {\n    union() {\n        // Cylindrical threaded-style shank boss\n        translate([0, 0, -14]) cylinder(h = 16, r = 7.5, $fn = 24);\n        // Yoke bridge\n        translate([-11, -7, 0]) cube([22, 14, 6]);\n        // Twin parallel clevis ears with rounded tips\n        for (sx = [-11, 6]) {\n            translate([sx, 0, 6])\n            hull() {\n                translate([0, -7, 0]) cube([5, 14, 2]);\n                translate([0, 0, 14]) rotate([0, 90, 0]) cylinder(h = 5, r = 7, $fn = 20);\n            }\n        }\n    }\n    // Transverse clevis pin bore through both ears\n    translate([0, 0, 20]) rotate([0, 90, 0]) cylinder(h = 28, r = 3.6, center = true, $fn = 20);\n    // Axial shank pilot bore\n    translate([0, 0, -15]) cylinder(h = 12, r = 3.5, $fn = 18);\n}\n",
+  "expected_watertight": true,
+  "expected_min": [
+    -11.0,
+    -7.5,
+    -14.0
+  ],
+  "expected_max": [
+    11.0,
+    7.5,
+    27.0
+  ],
+  "expected_volume": 6202.015,
+  "volume_tol": 93.03,
+  "bbox_tol": 0.05,
+  "expected_euler": -2
+}

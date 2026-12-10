@@ -724,20 +724,28 @@ fn eval_fixture(
     }
 
     if fixture.verify_formats.unwrap_or(false) && !mesh.is_empty() {
+        let bin_mesh = import_stl(&stl_bytes)?;
         let ascii = export_stl_ascii(&mesh, "part");
         let ascii_mesh = import_stl(ascii.as_bytes())?;
         let obj = export_obj(&mesh);
         let obj_mesh = import_obj(obj.as_bytes())?;
         let off = export_off(&mesh);
         let off_mesh = import_off(off.as_bytes())?;
+        let threemf = export_3mf(&mesh);
+        let threemf_mesh = import_3mf(&threemf)?;
+        let bm = analyze_mesh(&bin_mesh);
         let am = analyze_mesh(&ascii_mesh);
         let om = analyze_mesh(&obj_mesh);
         let fm = analyze_mesh(&off_mesh);
+        let tm = analyze_mesh(&threemf_mesh);
         let tol = (m.volume * 1e-3).max(1e-2);
-        if (am.volume - m.volume).abs() > tol
-            || (om.volume - m.volume).abs() > tol
-            || (fm.volume - m.volume).abs() > tol
-        {
+        let all_ok = [&bm, &am, &om, &fm, &tm].iter().all(|rm| {
+            (rm.volume - m.volume).abs() <= tol
+                && rm.all_vertices_finite
+                && (!m.is_watertight
+                    || (rm.is_watertight && rm.euler_characteristic == m.euler_characteristic))
+        });
+        if !all_ok {
             reasons.push("multi_format_roundtrip");
         }
     }

@@ -1,0 +1,18 @@
+{
+  "scad": "// Slotted optical encoder disk (20 slots + hub + D-shaft bore)\ndifference() {\n    union() {\n        cylinder(h = 2.0, r = 24, $fn = 48);\n        cylinder(h = 7.0, r = 8.0, $fn = 24);\n    }\n    // 20 radial optical slots\n    for (i = [0 : 19]) {\n        rotate([0, 0, i * 18])\n        translate([16.5, 0, -1])\n            cube([9.0, 2.0, 4.0], center = true);\n    }\n    // D-shaft center bore\n    translate([0, 0, -1])\n    difference() {\n        cylinder(h = 9.0, r = 3.2, $fn = 24);\n        translate([2.4, -4, -0.5]) cube([3, 8, 10]);\n    }\n}\n",
+  "expected_watertight": true,
+  "expected_min": [
+    -24.0,
+    -24.0,
+    -0.0
+  ],
+  "expected_max": [
+    24.0,
+    24.0,
+    7.0
+  ],
+  "expected_volume": 4035.673,
+  "volume_tol": 60.535,
+  "bbox_tol": 0.05,
+  "expected_euler": 0
+}

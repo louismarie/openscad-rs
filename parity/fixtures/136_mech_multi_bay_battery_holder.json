@@ -1,0 +1,18 @@
+{
+  "scad": "// 3-bay cylindrical battery holder (compact scaled 14500/AA cells)\nbays = 3;\npitch = 16;\nw = bays * pitch + 4;\nl = 54;\n\ndifference() {\n    union() {\n        // Main tray body\n        translate([-w / 2, -l / 2, 0]) cube([w, l, 12]);\n        // Two side screw mounting ears\n        for (sx = [-w / 2 - 6, w / 2]) {\n            translate([sx, -8, 0]) cube([6, 16, 3.5]);\n        }\n    }\n    // 3 cylindrical battery cradles + end terminal wire slots\n    for (i = [0 : bays - 1]) {\n        bx = (i - (bays - 1) / 2) * pitch;\n        translate([bx, 0, 9.5])\n            rotate([90, 0, 0])\n                cylinder(h = l - 5, r = 7.1, center = true, $fn = 24);\n        translate([bx, 0, 12.5])\n            cube([11, l - 5, 8], center = true);\n        // Terminal slots at both ends\n        translate([bx, l / 2, 7]) cube([4, 6, 7], center = true);\n        translate([bx, -l / 2, 7]) cube([4, 6, 7], center = true);\n    }\n    // Mounting ear screw holes\n    for (sx = [-w / 2 - 3, w / 2 + 3]) {\n        translate([sx, 0, -1]) cylinder(h = 6, r = 1.8, $fn = 16);\n    }\n}\n",
+  "expected_watertight": true,
+  "expected_min": [
+    -32.0,
+    -27.0,
+    0.0
+  ],
+  "expected_max": [
+    32.0,
+    27.0,
+    12.0
+  ],
+  "expected_volume": 17291.715,
+  "volume_tol": 259.376,
+  "bbox_tol": 0.05,
+  "expected_euler": -14
+}

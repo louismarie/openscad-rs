@@ -1,0 +1,18 @@
+{
+  "scad": "// Arca-Swiss camera quick-release dovetail plate (38mm width, 45deg dovetail)\ndifference() {\n    union() {\n        rotate([90, 0, 0])\n        translate([0, 0, -25])\n        linear_extrude(height = 50)\n            polygon([[-19, 4], [-15, 0], [15, 0], [19, 4], [19, 9], [-19, 9]]);\n        // Rear anti-twist alignment lip\n        translate([-19, -25, 9]) cube([38, 4, 3.5]);\n    }\n    // Center 1/4\"-20 mounting slot\n    translate([0, 2, -1])\n    hull() {\n        translate([0, -10, 0]) cylinder(h = 12, r = 3.4, $fn = 16);\n        translate([0, 10, 0]) cylinder(h = 12, r = 3.4, $fn = 16);\n    }\n    // Underside counterbore recess for screw head\n    translate([0, 2, -1])\n    hull() {\n        translate([0, -10, 0]) cylinder(h = 5.5, r = 6.2, $fn = 16);\n        translate([0, 10, 0]) cylinder(h = 5.5, r = 6.2, $fn = 16);\n    }\n}\n",
+  "expected_watertight": true,
+  "expected_min": [
+    -19.0,
+    -25.0,
+    -0.0
+  ],
+  "expected_max": [
+    19.0,
+    25.0,
+    12.5
+  ],
+  "expected_volume": 14415.167,
+  "volume_tol": 216.228,
+  "bbox_tol": 0.05,
+  "expected_euler": 0
+}

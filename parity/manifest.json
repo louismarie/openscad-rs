@@ -642,6 +642,171 @@
       "id": "128_mech_dovetail_slide_rail_carriage",
       "description": "Mechanical: precision dovetail linear rail & carriage with gib slot and bolt pattern",
       "fixture": "fixtures/128_mech_dovetail_slide_rail_carriage.json"
+    },
+    {
+      "id": "129_mech_planetary_gearset",
+      "description": "Mechanical: parametric planetary gearset (sun gear + 3 planet gears + carrier plate & pins)",
+      "fixture": "fixtures/129_mech_planetary_gearset.json"
+    },
+    {
+      "id": "130_mech_bevelled_electronics_housing",
+      "description": "Mechanical: bevelled electronics housing with chamfered hull, PCB standoffs, and front port cutouts",
+      "fixture": "fixtures/130_mech_bevelled_electronics_housing.json"
+    },
+    {
+      "id": "131_mech_tslot_2020_extrusion_profile",
+      "description": "Mechanical: T-slot 2020 aluminum extrusion profile via linear_extrude with central bore",
+      "fixture": "fixtures/131_mech_tslot_2020_extrusion_profile.json"
+    },
+    {
+      "id": "132_mech_2020_corner_gusset_bracket",
+      "description": "Mechanical: 2020 corner L-gusset bracket with triangular ribs, alignment tabs, and M5 bolt slots",
+      "fixture": "fixtures/132_mech_2020_corner_gusset_bracket.json"
+    },
+    {
+      "id": "133_mech_articulated_ball_socket_link",
+      "description": "Mechanical: articulated ball-and-socket robotic link with ball stud, neck, arm, and slotted socket cup",
+      "fixture": "fixtures/133_mech_articulated_ball_socket_link.json"
+    },
+    {
+      "id": "134_mech_parametric_funnel_with_handle",
+      "description": "Mechanical: parametric pouring funnel via rotate_extrude with spout, lip, and side loop handle",
+      "fixture": "fixtures/134_mech_parametric_funnel_with_handle.json"
+    },
+    {
+      "id": "135_mech_ribbed_cooling_fan_shroud",
+      "description": "Mechanical: ribbed 40mm cooling fan shroud with flange, tapered duct, and external cooling ribs",
+      "fixture": "fixtures/135_mech_ribbed_cooling_fan_shroud.json"
+    },
+    {
+      "id": "136_mech_multi_bay_battery_holder",
+      "description": "Mechanical: 3-bay cylindrical battery holder with cradles, dividers, terminal slots, and mounting ears",
+      "fixture": "fixtures/136_mech_multi_bay_battery_holder.json"
+    },
+    {
+      "id": "137_mech_slotted_optical_encoder_wheel",
+      "description": "Mechanical: slotted optical encoder wheel with 20 radial index slots, hub boss, and D-shaft bore",
+      "fixture": "fixtures/137_mech_slotted_optical_encoder_wheel.json"
+    },
+    {
+      "id": "138_mech_spiral_torsion_spring",
+      "description": "Mechanical: flat spiral torsion spring with chained hull Archimedean ribbon, arbor hub, and outer tang",
+      "fixture": "fixtures/138_mech_spiral_torsion_spring.json"
+    },
+    {
+      "id": "139_mech_bookshelf_l_bracket_gussets",
+      "description": "Mechanical: parametric bookshelf L-bracket with dual gussets and countersunk mounting holes",
+      "fixture": "fixtures/139_mech_bookshelf_l_bracket_gussets.json"
+    },
+    {
+      "id": "140_mech_multi_tier_stepped_pulley",
+      "description": "Mechanical: 3-tier stepped V-belt pulley via rotate_extrude with broached keyway bore",
+      "fixture": "fixtures/140_mech_multi_tier_stepped_pulley.json"
+    },
+    {
+      "id": "141_mech_cable_gland_nut",
+      "description": "Mechanical: hexagonal cable gland nut with tapered strain-relief collet fingers and central bore",
+      "fixture": "fixtures/141_mech_cable_gland_nut.json"
+    },
+    {
+      "id": "142_mech_flanged_pipe_tee_joint",
+      "description": "Mechanical: 3-way flanged pipe tee joint with bolted flanges and intersecting hollow flow bores",
+      "fixture": "fixtures/142_mech_flanged_pipe_tee_joint.json"
+    },
+    {
+      "id": "143_arch_hex_grid_acoustic_diffuser",
+      "description": "Architectural: hex-grid quadratic-residue acoustic diffuser panel with stepped cells",
+      "fixture": "fixtures/143_arch_hex_grid_acoustic_diffuser.json"
+    },
+    {
+      "id": "144_stress_1000_cell_parallel_lattice",
+      "description": "Stress benchmark: 10x10x10 (1,000-cell) 3D parallel lattice grid with deterministic STL/3MF output",
+      "fixture": "fixtures/144_stress_1000_cell_parallel_lattice.json"
+    },
+    {
+      "id": "145_roof_pitched_gable_and_l_house",
+      "description": "Architectural: roof() 45-deg pitched hipped-gable + concave L-wing roof solid on house foundation",
+      "fixture": "fixtures/145_roof_pitched_gable_and_l_house.json"
+    },
+    {
+      "id": "146_import_off_coff_ngon_4format_csg",
+      "description": "Format round-trip: import(\"*.off\") hexagonal prism composed with CSG bore & bosses + 4-format round-trip",
+      "fixture": "fixtures/146_import_off_coff_ngon_4format_csg.json"
+    },
+    {
+      "id": "147_import_3mf_gear_hub_4format_csg",
+      "description": "Format round-trip: import(\"*.3mf\") DEFLATE 16-sided hub with CSG shaft bore & bolt ring + 4-format round-trip",
+      "fixture": "fixtures/147_import_3mf_gear_hub_4format_csg.json"
+    },
+    {
+      "id": "148_import_obj_4format_roundtrip_csg",
+      "description": "Format round-trip: import(\"*.obj\") stepped pedestal with relative indices + CSG recess + 4-format round-trip",
+      "fixture": "fixtures/148_import_obj_4format_roundtrip_csg.json"
+    },
+    {
+      "id": "149_mech_linear_bearing_pillow_block",
+      "description": "Mechanical: LM8UU linear bearing pillow block with split clamping slot, pinch bolt boss, and base holes",
+      "fixture": "fixtures/149_mech_linear_bearing_pillow_block.json"
+    },
+    {
+      "id": "150_mech_nema17_stepper_mount_plate",
+      "description": "Mechanical: NEMA 17 stepper motor L-mount bracket with 22mm pilot bore, M3 pattern, and dual gussets",
+      "fixture": "fixtures/150_mech_nema17_stepper_mount_plate.json"
+    },
+    {
+      "id": "151_mech_pipe_saddle_clamp_two_bolt",
+      "description": "Mechanical: two-bolt arched pipe saddle clamp with ear flanges and bolt bores",
+      "fixture": "fixtures/151_mech_pipe_saddle_clamp_two_bolt.json"
+    },
+    {
+      "id": "152_mech_din_rail_mounting_clip",
+      "description": "Mechanical: 35mm DIN rail snap-mount clip via linear_extrude with component mounting holes",
+      "fixture": "fixtures/152_mech_din_rail_mounting_clip.json"
+    },
+    {
+      "id": "153_mech_camera_tripod_quick_release",
+      "description": "Mechanical: Arca-Swiss camera quick-release dovetail plate with recessed 1/4-20 slot and anti-twist lip",
+      "fixture": "fixtures/153_mech_camera_tripod_quick_release.json"
+    },
+    {
+      "id": "154_mech_perforated_speaker_grille",
+      "description": "Mechanical: circular perforated speaker grille with dual acoustic vent rings and 4 mounting lugs",
+      "fixture": "fixtures/154_mech_perforated_speaker_grille.json"
+    },
+    {
+      "id": "155_mech_double_clevis_fork_joint",
+      "description": "Mechanical: double-ear clevis fork yoke with transverse pin bore and cylindrical shank boss",
+      "fixture": "fixtures/155_mech_double_clevis_fork_joint.json"
+    },
+    {
+      "id": "156_arch_castellated_tower_turret",
+      "description": "Architectural: castellated hollow watchtower turret with battlement merlons and arched doorway",
+      "fixture": "fixtures/156_arch_castellated_tower_turret.json"
+    },
+    {
+      "id": "157_mech_hose_barb_reducer_fitting",
+      "description": "Mechanical: stepped hose barb reducer fitting via rotate_extrude with central hex wrench collar",
+      "fixture": "fixtures/157_mech_hose_barb_reducer_fitting.json"
+    },
+    {
+      "id": "158_mech_slotted_adjustable_hinge_leaf",
+      "description": "Mechanical: 3-knuckle hinge leaf with axial pin bore and dual countersunk mounting slots",
+      "fixture": "fixtures/158_mech_slotted_adjustable_hinge_leaf.json"
+    },
+    {
+      "id": "159_mech_pcb_edge_card_guide_rail",
+      "description": "Mechanical: slotted PCB edge card-guide rail with chamfered lead-in mouth and mounting posts",
+      "fixture": "fixtures/159_mech_pcb_edge_card_guide_rail.json"
+    },
+    {
+      "id": "160_mech_vented_project_lid_snap_tabs",
+      "description": "Mechanical: snap-fit vented enclosure lid with alignment rim, louvered vent array, and label recess",
+      "fixture": "fixtures/160_mech_vented_project_lid_snap_tabs.json"
+    },
+    {
+      "id": "161_mech_hex_socket_flange_coupling",
+      "description": "Mechanical: rigid flanged shaft coupling with 6-bolt circle, recessed pilot shoulder, and hex-key hub",
+      "fixture": "fixtures/161_mech_hex_socket_flange_coupling.json"
     }
   ]
 }

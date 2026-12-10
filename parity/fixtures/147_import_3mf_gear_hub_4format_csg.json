@@ -1,0 +1,23 @@
+{
+  "scad": "// DEFLATE 3MF imported hub drilled with shaft bore and 4-bolt pattern + 4-format round-trip\ndifference() {\n    union() {\n        import(\"hub.3mf\");\n        translate([0, 0, 8]) cylinder(h = 4, r = 7.5, $fn = 24);\n    }\n    translate([0, 0, -1]) cylinder(h = 14, r = 4.0, $fn = 24);\n    for (k = [0 : 3]) {\n        rotate([0, 0, k * 90])\n        translate([9.2, 0, -1]) cylinder(h = 10, r = 1.5, $fn = 12);\n    }\n}\n",
+  "files_b64": {
+    "hub.3mf": "UEsDBBQAAAAIAEcUil3t70jpyAAAAEgBAAATAAAAW0NvbnRlbnRfVHlwZXNdLnhtbIWQTWrDMBCF9z6F0DbYchMopdjOoklPkB5gkMc/RBoJaRzS22eclBYKpcvH++Z9MM3+6p26YMpzoFY/VbVWSDb0M42t/ji9ly963xXN6TNiVsJSbvXEHF+NyXZCD7kKEUmaISQPLDGNJoI9w4hmW9fPxgZiJC553dBdoVRzwAEWx+p4leahTuiyVm8PdtW1GmJ0swWW3lyo/yUqvySVXN6ZPM0xbwTQyvxl8aFH94/G/0zveg+0DGB5SfKRUvI68C1pzP0xXXEDUEsDBBQAAAAIAEcUil2xSVR3tgAAAAkBAAALAAAAX3JlbHMvLnJlbHNlj80KwkAMhO99iiV3m9aCiHTrRQSvUh9g2aY/2P1hdxV9e6MgWLwEQjLfzNT7h5nFnUKcnJVQ5gUIstp1kx0kXNrjagv7JqvPNKvEL3GcfBSssVHCmJLfIUY9klExd54sX3oXjEq8hgG90lc1EK6LYoPhlwFNJsQCK1oVBkoSsDpg1RnX0Zx/JohTJ4HlHK59evpzNpMOLro+5dqZt1bZW690ugWuweZlhUX5ZYJALoSLRk32AlBLAwQUAAAACABHFIpdt2Bd+u8CAAA/FQAAEAAAADNELzNkbW9kZWwubW9kZWylWNtuozAUfM9XWH4HYxsSUkH6tj+w2w9Iiduw4lIBiZL9+jVgk5iq9kHkzdGc8Yw5o2M5eb2VBbqKps3rKsXUDzASVVaf8uozxW9/fnkxfj1skrI+iQJdqrxLcZkXRV6KTjQYyeqX4thjReW9/R7+qNoUn7vu64WQNjuL8tj6ZZ41dVt/dH5Wl4SfymN1+Thm3aWR+5CsbgRhAY1IwPBhg1DSiLa+NJlo+5Vc1+9/Rdah/CQlYtTdv4SU0UvCI0BCStGe9UIupaUunwie/hQ3dJMszA+GH0b3FAfT4t/zgvxULI8p3kZROBSHfrRnUj2wOPbDOGIxHWofC1DtY6u7oQJUHDw7fvIPKvZWbe2tMe2tOm5v1Zee7e0t3dzw7S01bpy5t/jQjQ/uLf3i6zZfZXzdoVs+eLwm2u7in7vcXWvJl7vYEm13sS3agOo1pm3RhlSv+dLWaC/17S01bksXoNwW7YW9tnjzVcbXHXrw4/deOP7cvZKQ7zeIpGtyedcpZrcK/S+60hRzhtGVDdeUK5cbzQWZYK7A2xFNd1Z4YFADwTuF3tqVKNlMoWGyNXdshVOTGgTuUQCTWjYf0QwmW3PvrXCTGgbuUQCTWnY4ojlMtuJmjp4yqGHgHgUwqWVHIzoEydbczN5ToUENAzMKM6lkq5BFMNma295TkUENAzMGMqllq5A58stn3Pae2hrUMDDjIJNatgqZI798xm3vqZ1BDQOzEGRSy1Yhc+SXz7jtPRUb1DAwi0Amp3GjUuYIMJ+R25tqb3LD0GwLsjkJ19MMNikndntf0cBkB8LZDuR00q5HGmxcTuyOCUhNdiCcxSCrk3Y912Azc2K3NxidsQPhbA+yOmlXsaOwwanZub3FKDfZgXAegKxO2lX0KGx6anZubzEamuxAOKcgq1q7viXAJqgmd9w8aWSSw9D6xjwzmpBvV/SEPF4GEzI+JA5vjMR4ZEzeL3lxUrC8EyUaoerJkYwlCiQ5+8fHw+Y/UEsBAhQDFAAAAAgARxSKXe3vSOnIAAAASAEAABMAAAAAAAAAAAAAAIABAAAAAFtDb250ZW50X1R5cGVzXS54bWxQSwECFAMUAAAACABHFIpdsUlUd7YAAAAJAQAACwAAAAAAAAAAAAAAgAH5AAAAX3JlbHMvLnJlbHNQSwECFAMUAAAACABHFIpdt2Bd+u8CAAA/FQAAEAAAAAAAAAAAAAAAgAHYAQAAM0QvM2Rtb2RlbC5tb2RlbFBLBQYAAAAAAwADALgAAAD1BAAAAAA="
+  },
+  "expected_watertight": true,
+  "verify_formats": true,
+  "verify_3mf": true,
+  "expected_min": [
+    -12.0,
+    -12.0,
+    0.0
+  ],
+  "expected_max": [
+    12.0,
+    12.0,
+    12.0
+  ],
+  "expected_volume": 3413.316,
+  "volume_tol": 51.2,
+  "bbox_tol": 0.05,
+  "expected_euler": -8
+}

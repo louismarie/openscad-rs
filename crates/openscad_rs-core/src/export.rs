@@ -1,7 +1,7 @@
 use crate::error::{ScadError, ScadResult};
 use crate::extrude::triangulate_polygon_2d;
 use crate::math::{Vec2, Vec3};
-use crate::mesh::{weld_mesh, TriangleMesh};
+use crate::mesh::{heal_mesh, weld_mesh, TriangleMesh};
 use crate::primitives::Geometry2D;
 use std::collections::BTreeMap;
 use std::fmt::Write;
@@ -135,52 +135,101 @@ pub fn export_off(mesh: &TriangleMesh) -> String {
     out
 }
 
-/// Parse a Geomview OFF mesh byte buffer back into a welded [`TriangleMesh`].
+/// Parse a Geomview OFF/COFF/NOFF/STOFF mesh byte buffer back into a welded, healed [`TriangleMesh`].
+///
+/// Supports inline or separate `OFF` headers, `#` comments, per-vertex extra attributes
+/// (`COFF`/`NOFF`/`STOFF`), optional trailing per-face RGB/RGBA colors (both `0..255` integer
+/// and `0.0..=1.0` float formats), arbitrary quad and concave N-gon faces via Newell-plane
+/// 2D ear-clipping, and strict vertex/face/file-size DoS caps.
 pub fn import_off(bytes: &[u8]) -> ScadResult<TriangleMesh> {
+    const MAX_OFF_BYTES: usize = 64 * 1024 * 1024;
     const MAX_OFF_ITEMS: usize = 1_000_000;
+    const MAX_OFF_FACE_VERTS: usize = 65_536;
+
+    if bytes.len() > MAX_OFF_BYTES {
+        return Err(ScadError::LimitExceeded(
+            "OFF file size exceeds safety limit".to_string(),
+        ));
+    }
     let text = std::str::from_utf8(bytes)
         .map_err(|_| ScadError::ExportError("OFF file is not valid UTF-8".to_string()))?;
 
-    let mut tokens: Vec<&str> = Vec::new();
-    for line in text.lines() {
-        let no_comment = match line.find('#') {
-            Some(pos) => line.get(..pos).unwrap_or(""),
-            None => line,
+    // Collect non-empty comment-stripped lines deterministically.
+    let mut lines: Vec<&str> = Vec::new();
+    for raw in text.lines() {
+        let no_comment = match raw.find('#') {
+            Some(pos) => raw.get(..pos).unwrap_or(""),
+            None => raw,
         };
-        for tok in no_comment.split_whitespace() {
-            tokens.push(tok);
+        let trimmed = no_comment.trim();
+        if !trimmed.is_empty() {
+            lines.push(trimmed);
         }
     }
 
-    let mut pos = 0usize;
-    let header = tokens
-        .get(pos)
+    let first_line = lines
+        .first()
         .copied()
         .ok_or_else(|| ScadError::ExportError("empty OFF file".to_string()))?;
-    if !header.eq_ignore_ascii_case("OFF") {
+    let mut first_tokens = first_line.split_whitespace();
+    let header = first_tokens
+        .next()
+        .ok_or_else(|| ScadError::ExportError("empty OFF file".to_string()))?;
+
+    let valid_header = header.eq_ignore_ascii_case("OFF")
+        || header.eq_ignore_ascii_case("COFF")
+        || header.eq_ignore_ascii_case("NOFF")
+        || header.eq_ignore_ascii_case("STOFF")
+        || header.eq_ignore_ascii_case("CNOFF")
+        || header.eq_ignore_ascii_case("CSTOFF");
+    if !valid_header {
         return Err(ScadError::ExportError(format!(
             "invalid OFF header '{header}'"
         )));
     }
-    pos += 1;
 
-    let v_count: usize = tokens
-        .get(pos)
-        .ok_or_else(|| ScadError::ExportError("missing OFF vertex count".to_string()))?
-        .parse()
-        .map_err(|_| ScadError::ExportError("invalid OFF vertex count".to_string()))?;
-    pos += 1;
-    let f_count: usize = tokens
-        .get(pos)
-        .ok_or_else(|| ScadError::ExportError("missing OFF face count".to_string()))?
-        .parse()
-        .map_err(|_| ScadError::ExportError("invalid OFF face count".to_string()))?;
-    pos += 1;
-    // Edge count (ignored, may be 0)
-    if tokens.get(pos).is_none() {
-        return Err(ScadError::ExportError("missing OFF edge count".to_string()));
-    }
-    pos += 1;
+    // Header counts may appear on the same line as `OFF` (e.g. `OFF 8 12 0`) or the next line.
+    let (v_count, f_count, mut line_idx) = {
+        let rest: Vec<&str> = first_tokens.collect();
+        if !rest.is_empty() {
+            if rest.len() < 3 {
+                return Err(ScadError::ExportError(
+                    "incomplete OFF header counts".to_string(),
+                ));
+            }
+            let vc: usize = rest
+                .first()
+                .ok_or_else(|| ScadError::ExportError("missing OFF vertex count".to_string()))?
+                .parse()
+                .map_err(|_| ScadError::ExportError("invalid OFF vertex count".to_string()))?;
+            let fc: usize = rest
+                .get(1)
+                .ok_or_else(|| ScadError::ExportError("missing OFF face count".to_string()))?
+                .parse()
+                .map_err(|_| ScadError::ExportError("invalid OFF face count".to_string()))?;
+            (vc, fc, 1usize)
+        } else {
+            let count_line = lines
+                .get(1)
+                .copied()
+                .ok_or_else(|| ScadError::ExportError("missing OFF counts line".to_string()))?;
+            let mut ctoks = count_line.split_whitespace();
+            let vc: usize = ctoks
+                .next()
+                .ok_or_else(|| ScadError::ExportError("missing OFF vertex count".to_string()))?
+                .parse()
+                .map_err(|_| ScadError::ExportError("invalid OFF vertex count".to_string()))?;
+            let fc: usize = ctoks
+                .next()
+                .ok_or_else(|| ScadError::ExportError("missing OFF face count".to_string()))?
+                .parse()
+                .map_err(|_| ScadError::ExportError("invalid OFF face count".to_string()))?;
+            if ctoks.next().is_none() {
+                return Err(ScadError::ExportError("missing OFF edge count".to_string()));
+            }
+            (vc, fc, 2usize)
+        }
+    };
 
     if v_count > MAX_OFF_ITEMS || f_count > MAX_OFF_ITEMS {
         return Err(ScadError::LimitExceeded(
@@ -190,16 +239,16 @@ pub fn import_off(bytes: &[u8]) -> ScadResult<TriangleMesh> {
 
     let mut vertices = Vec::with_capacity(v_count);
     for _ in 0..v_count {
-        let (Some(xs), Some(ys), Some(zs)) = (
-            tokens.get(pos).copied(),
-            tokens.get(pos + 1).copied(),
-            tokens.get(pos + 2).copied(),
-        ) else {
+        let vline = lines.get(line_idx).copied().ok_or_else(|| {
+            ScadError::ExportError("unexpected EOF reading OFF vertices".to_string())
+        })?;
+        line_idx += 1;
+        let mut toks = vline.split_whitespace();
+        let (Some(xs), Some(ys), Some(zs)) = (toks.next(), toks.next(), toks.next()) else {
             return Err(ScadError::ExportError(
-                "unexpected EOF reading OFF vertices".to_string(),
+                "malformed OFF vertex line (expected x y z)".to_string(),
             ));
         };
-        pos += 3;
         let x: f64 = xs
             .parse()
             .map_err(|_| ScadError::ExportError(format!("invalid OFF coordinate '{xs}'")))?;
@@ -218,56 +267,125 @@ pub fn import_off(bytes: &[u8]) -> ScadResult<TriangleMesh> {
     }
 
     let mut triangles = Vec::with_capacity(f_count);
+    let mut triangle_colors: Vec<Option<[u8; 4]>> = Vec::new();
+    let mut has_any_color = false;
+
     for _ in 0..f_count {
-        let n_verts: usize = tokens
-            .get(pos)
+        let fline = lines
+            .get(line_idx)
+            .copied()
+            .ok_or_else(|| ScadError::ExportError("unexpected EOF reading OFF face".to_string()))?;
+        line_idx += 1;
+        let mut toks = fline.split_whitespace();
+        let n_verts: usize = toks
+            .next()
             .ok_or_else(|| ScadError::ExportError("unexpected EOF reading OFF face".to_string()))?
             .parse()
             .map_err(|_| ScadError::ExportError("invalid OFF face arity".to_string()))?;
-        pos += 1;
-        if n_verts > 65_536 {
+        if n_verts > MAX_OFF_FACE_VERTS {
             return Err(ScadError::LimitExceeded(
                 "OFF face vertex count exceeds safety limit".to_string(),
             ));
         }
         let mut face = Vec::with_capacity(n_verts);
         for _ in 0..n_verts {
-            let idx: usize = tokens
-                .get(pos)
+            let idx: usize = toks
+                .next()
                 .ok_or_else(|| {
                     ScadError::ExportError("unexpected EOF reading OFF face index".to_string())
                 })?
                 .parse()
                 .map_err(|_| ScadError::ExportError("invalid OFF face index".to_string()))?;
-            pos += 1;
             if idx >= vertices.len() {
                 return Err(ScadError::ExportError(format!(
                     "OFF face vertex index {idx} out of bounds"
                 )));
             }
-            face.push(idx);
+            if face.last().copied() != Some(idx) {
+                face.push(idx);
+            }
         }
-        if face.len() >= 3 {
-            if let Some(&v0) = face.first() {
-                for k in 1..(face.len() - 1) {
-                    if let (Some(&v1), Some(&v2)) = (face.get(k), face.get(k + 1)) {
-                        if triangles.len() >= MAX_OFF_ITEMS {
-                            return Err(ScadError::LimitExceeded(
-                                "OFF triangle count exceeds safety limit".to_string(),
-                            ));
-                        }
-                        triangles.push([v0, v1, v2]);
+        while face.len() > 1 && face.first() == face.last() {
+            face.pop();
+        }
+
+        // Optional trailing RGB/RGBA color specification on the face line.
+        let color_toks: Vec<&str> = toks.collect();
+        let face_color = parse_off_face_color(&color_toks);
+        if face_color.is_some() {
+            has_any_color = true;
+        }
+
+        let start_tri = triangles.len();
+        if face.len() == 3 {
+            if let (Some(&v0), Some(&v1), Some(&v2)) = (face.first(), face.get(1), face.get(2)) {
+                if v0 != v1 && v1 != v2 && v2 != v0 {
+                    if triangles.len() >= MAX_OFF_ITEMS {
+                        return Err(ScadError::LimitExceeded(
+                            "OFF triangle count exceeds safety limit".to_string(),
+                        ));
                     }
+                    triangles.push([v0, v1, v2]);
                 }
+            }
+        } else if face.len() > 3 {
+            triangulate_obj_ngon(&vertices, &face, &mut triangles, MAX_OFF_ITEMS)?;
+        }
+
+        let added = triangles.len().saturating_sub(start_tri);
+        if has_any_color {
+            if triangle_colors.len() < start_tri {
+                triangle_colors.resize(start_tri, None);
+            }
+            for _ in 0..added {
+                triangle_colors.push(face_color);
             }
         }
     }
 
-    Ok(weld_mesh(&TriangleMesh {
+    let raw = TriangleMesh {
         vertices,
         triangles,
-        triangle_colors: Vec::new(),
-    }))
+        triangle_colors: if has_any_color {
+            triangle_colors
+        } else {
+            Vec::new()
+        },
+    };
+    Ok(heal_mesh(raw))
+}
+
+fn parse_off_face_color(tokens: &[&str]) -> Option<[u8; 4]> {
+    if tokens.len() < 3 {
+        return None;
+    }
+    let r: f64 = tokens.first()?.parse().ok()?;
+    let g: f64 = tokens.get(1)?.parse().ok()?;
+    let b: f64 = tokens.get(2)?.parse().ok()?;
+    let a: Option<f64> = tokens.get(3).and_then(|s| s.parse().ok());
+    if !r.is_finite() || !g.is_finite() || !b.is_finite() {
+        return None;
+    }
+    let is_float_unit = r <= 1.0
+        && g <= 1.0
+        && b <= 1.0
+        && a.unwrap_or(1.0) <= 1.0
+        && tokens
+            .iter()
+            .take(4)
+            .any(|t| t.contains('.') || t.contains('e') || t.contains('E'));
+    let to_u8 = |v: f64| -> u8 {
+        if is_float_unit {
+            (v.clamp(0.0, 1.0) * 255.0).round() as u8
+        } else {
+            v.clamp(0.0, 255.0).round() as u8
+        }
+    };
+    let alpha = match a {
+        Some(av) if av.is_finite() => to_u8(av),
+        _ => 255,
+    };
+    Some([to_u8(r), to_u8(g), to_u8(b), alpha])
 }
 
 /// Parse a Wavefront OBJ mesh byte buffer back into a welded [`TriangleMesh`].

@@ -1,0 +1,18 @@
+{
+  "scad": "// 40mm ribbed cooling fan shroud\ndifference() {\n    union() {\n        // Base mounting flange\n        linear_extrude(height = 4)\n            offset(r = 3, $fn = 16) square([34, 34], center = true);\n        // Tapered circular duct\n        translate([0, 0, 4]) cylinder(h = 18, r1 = 19, r2 = 14, $fn = 32);\n        // 8 external stiffening / heat-dissipation ribs\n        for (k = [0 : 7]) {\n            rotate([0, 0, k * 45])\n            translate([13.5, -1, 4])\n                cube([5.2, 2, 14]);\n        }\n    }\n    // Main airflow bore\n    translate([0, 0, -1]) cylinder(h = 24, r1 = 16.5, r2 = 12.0, $fn = 32);\n    // 4 M3 mounting holes on 32mm square pattern\n    for (sx = [-16, 16], sy = [-16, 16]) {\n        translate([sx, sy, -1]) cylinder(h = 7, r = 1.7, $fn = 16);\n    }\n}\n",
+  "expected_watertight": true,
+  "expected_min": [
+    -20.0,
+    -20.0,
+    -0.0
+  ],
+  "expected_max": [
+    20.0,
+    20.0,
+    22.0
+  ],
+  "expected_volume": 7977.502,
+  "volume_tol": 119.663,
+  "bbox_tol": 0.05,
+  "expected_euler": -8
+}

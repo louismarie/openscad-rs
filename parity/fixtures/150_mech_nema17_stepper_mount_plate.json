@@ -1,0 +1,18 @@
+{
+  "scad": "// NEMA 17 stepper motor L-mount bracket\ndifference() {\n    union() {\n        // Vertical motor face plate (42x44x5)\n        translate([-21, 0, 0]) cube([42, 5, 44]);\n        // Horizontal base foot (42x34x5)\n        translate([-21, 0, 0]) cube([42, 34, 5]);\n        // Side reinforcing gussets\n        for (sx = [-21, 17]) {\n            translate([sx, 5, 5])\n            rotate([90, 0, 90])\n            linear_extrude(height = 4)\n                polygon([[0, 0], [26, 0], [0, 34]]);\n        }\n    }\n    // 22mm NEMA17 pilot boss hole\n    translate([0, -1, 24]) rotate([-90, 0, 0]) cylinder(h = 7, r = 11.2, $fn = 32);\n    // 4 M3 motor mounting holes (31mm square pattern)\n    for (sx = [-15.5, 15.5], sz = [8.5, 39.5]) {\n        translate([sx, -1, sz]) rotate([-90, 0, 0]) cylinder(h = 7, r = 1.7, $fn = 16);\n    }\n    // 2 base mounting slots\n    for (sx = [-11, 11]) {\n        translate([sx, 20, -1])\n        hull() {\n            translate([0, -4, 0]) cylinder(h = 7, r = 2.2, $fn = 16);\n            translate([0, 4, 0]) cylinder(h = 7, r = 2.2, $fn = 16);\n        }\n    }\n}\n",
+  "expected_watertight": true,
+  "expected_min": [
+    -21.0,
+    0.0,
+    0.0
+  ],
+  "expected_max": [
+    21.0,
+    34.0,
+    44.0
+  ],
+  "expected_volume": 16230.727,
+  "volume_tol": 243.461,
+  "bbox_tol": 0.05,
+  "expected_euler": -12
+}

@@ -1,0 +1,18 @@
+{
+  "scad": "// Parametric heavy-duty bookshelf L-bracket with dual gussets & countersunk holes\nmodule countersunk_hole(r_shaft, r_head, depth, h_head) {\n    cylinder(h = depth + 2, r = r_shaft, $fn = 16);\n    translate([0, 0, depth - h_head])\n        cylinder(h = h_head + 1, r1 = r_shaft, r2 = r_head, $fn = 16);\n}\n\ndifference() {\n    union() {\n        cube([60, 26, 5]);\n        cube([5, 26, 55]);\n        // Dual side gusset webs\n        for (y = [0, 22]) {\n            translate([5, y, 5])\n            rotate([90, 0, 0])\n            translate([0, 0, -4])\n            linear_extrude(height = 4)\n                polygon([[0, 0], [48, 0], [0, 44]]);\n        }\n    }\n    // Countersunk shelf holes (bottom plate)\n    for (x = [20, 45]) {\n        translate([x, 13, -1]) countersunk_hole(2.2, 4.2, 6, 2.2);\n    }\n    // Countersunk wall holes (vertical leg)\n    for (z = [18, 42]) {\n        translate([-1, 13, z])\n        rotate([0, 90, 0])\n            countersunk_hole(2.2, 4.2, 6, 2.2);\n    }\n}\n",
+  "expected_watertight": true,
+  "expected_min": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "expected_max": [
+    60.0,
+    26.0,
+    55.0
+  ],
+  "expected_volume": 22353.182,
+  "volume_tol": 335.298,
+  "bbox_tol": 0.05,
+  "expected_euler": -6
+}

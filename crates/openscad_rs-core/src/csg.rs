@@ -1,10 +1,12 @@
 use crate::math::{quantize_vec3, Aabb, Vec3};
 use crate::mesh::{fix_t_junctions, merge_many_meshes, merge_meshes, TriangleMesh};
+use rayon::prelude::*;
 use std::collections::BTreeSet;
 
 const EPS: f64 = 1e-6;
 const SNAP_T_EPS: f64 = 1e-7;
 const MAX_BSP_DEPTH: usize = 4096;
+const PARALLEL_BSP_POLY_THRESHOLD: usize = 256;
 
 const COPLANAR: u8 = 0;
 const FRONT: u8 = 1;
@@ -506,8 +508,18 @@ pub fn csg_union(a: TriangleMesh, b: TriangleMesh) -> TriangleMesh {
 
     let a_polys = mesh_to_polygons(&a);
     let b_polys = mesh_to_polygons(&b);
-    let bsp_a = BspNode::from_polygons(a_polys.clone());
-    let bsp_b = BspNode::from_polygons(b_polys.clone());
+    let parallel_bsp = a_polys.len() + b_polys.len() >= PARALLEL_BSP_POLY_THRESHOLD;
+    let (bsp_a, bsp_b) = if parallel_bsp {
+        rayon::join(
+            || BspNode::from_polygons(a_polys.clone()),
+            || BspNode::from_polygons(b_polys.clone()),
+        )
+    } else {
+        (
+            BspNode::from_polygons(a_polys.clone()),
+            BspNode::from_polygons(b_polys.clone()),
+        )
+    };
 
     // Keep original unshattered polygons so faces of A/B are never split against themselves.
     // Polygons strictly outside the other solid's AABB cannot intersect it and bypass clipping.
@@ -530,17 +542,36 @@ pub fn csg_union(a: TriangleMesh, b: TriangleMesh) -> TriangleMesh {
         }
     }
 
-    let mut out = a_far;
-    out.extend(bsp_b.clip_polygons(a_near));
+    let (a_clipped, b_clipped) = if parallel_bsp && !a_near.is_empty() && !b_near.is_empty() {
+        rayon::join(
+            || bsp_b.clip_polygons(a_near),
+            || {
+                let mut bc = bsp_a.clip_polygons(b_near);
+                for p in &mut bc {
+                    p.flip();
+                }
+                let mut bc = bsp_a.clip_polygons(bc);
+                for p in &mut bc {
+                    p.flip();
+                }
+                bc
+            },
+        )
+    } else {
+        let ac = bsp_b.clip_polygons(a_near);
+        let mut bc = bsp_a.clip_polygons(b_near);
+        for p in &mut bc {
+            p.flip();
+        }
+        let mut bc = bsp_a.clip_polygons(bc);
+        for p in &mut bc {
+            p.flip();
+        }
+        (ac, bc)
+    };
 
-    let mut b_clipped = bsp_a.clip_polygons(b_near);
-    for p in &mut b_clipped {
-        p.flip();
-    }
-    let mut b_clipped = bsp_a.clip_polygons(b_clipped);
-    for p in &mut b_clipped {
-        p.flip();
-    }
+    let mut out = a_far;
+    out.extend(a_clipped);
     out.extend(b_far);
     out.extend(b_clipped);
     polygons_to_mesh(&out)
@@ -562,8 +593,18 @@ pub fn csg_difference(a: TriangleMesh, b: TriangleMesh) -> TriangleMesh {
 
     let a_polys = mesh_to_polygons(&a);
     let b_polys = mesh_to_polygons(&b);
-    let mut bsp_a = BspNode::from_polygons(a_polys.clone());
-    let bsp_b = BspNode::from_polygons(b_polys.clone());
+    let parallel_bsp = a_polys.len() + b_polys.len() >= PARALLEL_BSP_POLY_THRESHOLD;
+    let (mut bsp_a, bsp_b) = if parallel_bsp {
+        rayon::join(
+            || BspNode::from_polygons(a_polys.clone()),
+            || BspNode::from_polygons(b_polys.clone()),
+        )
+    } else {
+        (
+            BspNode::from_polygons(a_polys.clone()),
+            BspNode::from_polygons(b_polys.clone()),
+        )
+    };
 
     // Invert A so `clip_polygons` keeps faces of A outside B (which become inverted back at end).
     bsp_a.invert();
@@ -577,22 +618,41 @@ pub fn csg_difference(a: TriangleMesh, b: TriangleMesh) -> TriangleMesh {
             a_far.push(p);
         }
     }
-    let mut kept_a = a_far;
-    kept_a.extend(bsp_b.clip_polygons(a_near));
-
     let b_near: Vec<Polygon> = b_polys
         .into_iter()
         .filter(|p| p.aabb().overlaps(&a_aabb, EPS))
         .collect();
-    let mut b_clipped = bsp_a.clip_polygons(b_near);
-    for p in &mut b_clipped {
-        p.flip();
-    }
-    let mut b_clipped = bsp_a.clip_polygons(b_clipped);
-    for p in &mut b_clipped {
-        p.flip();
-    }
 
+    let (a_clipped, b_clipped) = if parallel_bsp && !a_near.is_empty() && !b_near.is_empty() {
+        rayon::join(
+            || bsp_b.clip_polygons(a_near),
+            || {
+                let mut bc = bsp_a.clip_polygons(b_near);
+                for p in &mut bc {
+                    p.flip();
+                }
+                let mut bc = bsp_a.clip_polygons(bc);
+                for p in &mut bc {
+                    p.flip();
+                }
+                bc
+            },
+        )
+    } else {
+        let ac = bsp_b.clip_polygons(a_near);
+        let mut bc = bsp_a.clip_polygons(b_near);
+        for p in &mut bc {
+            p.flip();
+        }
+        let mut bc = bsp_a.clip_polygons(bc);
+        for p in &mut bc {
+            p.flip();
+        }
+        (ac, bc)
+    };
+
+    let mut kept_a = a_far;
+    kept_a.extend(a_clipped);
     kept_a.extend(b_clipped);
     for p in &mut kept_a {
         p.flip();
@@ -613,16 +673,25 @@ pub fn csg_intersection(a: TriangleMesh, b: TriangleMesh) -> TriangleMesh {
 
     let a_polys = mesh_to_polygons(&a);
     let b_polys = mesh_to_polygons(&b);
-    let mut bsp_a = BspNode::from_polygons(a_polys.clone());
-    let mut bsp_b = BspNode::from_polygons(b_polys.clone());
+    let parallel_bsp = a_polys.len() + b_polys.len() >= PARALLEL_BSP_POLY_THRESHOLD;
+    let (mut bsp_a, mut bsp_b) = if parallel_bsp {
+        rayon::join(
+            || BspNode::from_polygons(a_polys.clone()),
+            || BspNode::from_polygons(b_polys.clone()),
+        )
+    } else {
+        (
+            BspNode::from_polygons(a_polys.clone()),
+            BspNode::from_polygons(b_polys.clone()),
+        )
+    };
 
     bsp_a.invert();
+    bsp_b.invert();
     let b_near: Vec<Polygon> = b_polys
         .into_iter()
         .filter(|p| p.aabb().overlaps(&a_aabb, EPS))
         .collect();
-    let mut kept_b = bsp_a.clip_polygons(b_near);
-    bsp_b.invert();
     let a_near: Vec<Polygon> = a_polys
         .into_iter()
         .filter_map(|mut p| {
@@ -630,11 +699,27 @@ pub fn csg_intersection(a: TriangleMesh, b: TriangleMesh) -> TriangleMesh {
             p.aabb().overlaps(&b_aabb, EPS).then_some(p)
         })
         .collect();
-    let mut kept_a = bsp_b.clip_polygons(a_near);
-    for p in &mut kept_b {
-        p.flip();
-    }
-    kept_b = bsp_a.clip_polygons(kept_b);
+
+    let (mut kept_a, kept_b) = if parallel_bsp && !a_near.is_empty() && !b_near.is_empty() {
+        rayon::join(
+            || bsp_b.clip_polygons(a_near),
+            || {
+                let mut kb = bsp_a.clip_polygons(b_near);
+                for p in &mut kb {
+                    p.flip();
+                }
+                bsp_a.clip_polygons(kb)
+            },
+        )
+    } else {
+        let ka = bsp_b.clip_polygons(a_near);
+        let mut kb = bsp_a.clip_polygons(b_near);
+        for p in &mut kb {
+            p.flip();
+        }
+        let kb = bsp_a.clip_polygons(kb);
+        (ka, kb)
+    };
 
     kept_a.extend(kept_b);
     for p in &mut kept_a {
@@ -657,7 +742,11 @@ pub fn csg_union_many(meshes: Vec<TriangleMesh>) -> TriangleMesh {
         return non_empty.into_iter().next().unwrap_or_default();
     }
 
-    let aabbs: Vec<Aabb> = non_empty.iter().map(TriangleMesh::aabb).collect();
+    let aabbs: Vec<Aabb> = if n >= 256 {
+        non_empty.par_iter().map(TriangleMesh::aabb).collect()
+    } else {
+        non_empty.iter().map(TriangleMesh::aabb).collect()
+    };
 
     // Sweep-and-prune along X to build overlap adjacency in O(N log N + K).
     let mut order: Vec<usize> = (0..n).collect();
@@ -745,38 +834,16 @@ pub fn csg_union_many(meshes: Vec<TriangleMesh>) -> TriangleMesh {
         }
     }
 
-    // Count non-trivial overlapping clusters; parallelize across CPU cores deterministically.
+    // Count non-trivial overlapping clusters; parallelize deterministically via Rayon.
+    // `IndexedParallelIterator::collect::<Vec<_>>()` preserves exact component ordering so
+    // emitted STL/OBJ/OFF/3MF bytes are 100% deterministic across thread counts.
     let heavy_clusters = comp_groups.iter().filter(|g| g.len() > 1).count();
-    let num_threads = std::thread::available_parallelism()
-        .map(std::num::NonZeroUsize::get)
-        .unwrap_or(1)
-        .min(8);
 
-    let resolved: Vec<TriangleMesh> = if heavy_clusters >= 2 && num_threads > 1 {
-        let chunk_size = comp_groups.len().div_ceil(num_threads).max(1);
-        let mut results: Vec<Vec<TriangleMesh>> = Vec::new();
-        std::thread::scope(|s| {
-            let mut handles = Vec::new();
-            let mut iter = comp_groups.into_iter();
-            loop {
-                let chunk: Vec<Vec<TriangleMesh>> = iter.by_ref().take(chunk_size).collect();
-                if chunk.is_empty() {
-                    break;
-                }
-                handles.push(s.spawn(move || {
-                    chunk
-                        .into_iter()
-                        .map(reduce_union_balanced)
-                        .collect::<Vec<_>>()
-                }));
-            }
-            for h in handles {
-                if let Ok(part) = h.join() {
-                    results.push(part);
-                }
-            }
-        });
-        results.into_iter().flatten().collect()
+    let resolved: Vec<TriangleMesh> = if heavy_clusters >= 2 {
+        comp_groups
+            .into_par_iter()
+            .map(reduce_union_balanced)
+            .collect()
     } else {
         comp_groups.into_iter().map(reduce_union_balanced).collect()
     };
@@ -804,18 +871,10 @@ fn reduce_union_balanced(mut group: Vec<TriangleMesh>) -> TriangleMesh {
             }
         }
         if pairs.len() >= 2 {
-            let mut merged_pairs = Vec::with_capacity(pairs.len());
-            std::thread::scope(|s| {
-                let handles: Vec<_> = pairs
-                    .into_iter()
-                    .map(|(a, b)| s.spawn(move || csg_union(a, b)))
-                    .collect();
-                for h in handles {
-                    if let Ok(m) = h.join() {
-                        merged_pairs.push(m);
-                    }
-                }
-            });
+            let mut merged_pairs: Vec<TriangleMesh> = pairs
+                .into_par_iter()
+                .map(|(a, b)| csg_union(a, b))
+                .collect();
             merged_pairs.extend(next);
             group = merged_pairs;
         } else {

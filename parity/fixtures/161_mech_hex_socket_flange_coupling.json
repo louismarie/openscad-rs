@@ -1,0 +1,20 @@
+{
+  "scad": "// Rigid flanged shaft coupling with 6-bolt circle and recessed pilot shoulder\ndifference() {\n    union() {\n        // Outer flange disk\n        cylinder(h = 6, r = 22, $fn = 36);\n        // Stepped hub barrel\n        translate([0, 0, 6]) cylinder(h = 16, r = 11.5, $fn = 32);\n        // External hex wrench flats at hub base\n        translate([0, 0, 6]) cylinder(h = 5, r = 14.0, $fn = 6);\n    }\n    // Main shaft through-bore\n    translate([0, 0, -1]) cylinder(h = 24, r = 5.5, $fn = 24);\n    // Pilot counterbore recess on underside\n    translate([0, 0, -0.5]) cylinder(h = 2.5, r = 10.0, $fn = 28);\n    // 6 flange mounting bolt holes\n    for (k = [0 : 5]) {\n        rotate([0, 0, k * 60 + 30])\n        translate([16.8, 0, -1]) cylinder(h = 8, r = 2.1, $fn = 16);\n    }\n    // Radial set-screw bore in hub\n    translate([0, 0, 16]) rotate([0, 90, 0]) cylinder(h = 14, r = 1.8, $fn = 16);\n}\n",
+  "expected_watertight": true,
+  "verify_formats": true,
+  "verify_3mf": true,
+  "expected_min": [
+    -22.0,
+    -22.0,
+    -0.0
+  ],
+  "expected_max": [
+    22.0,
+    22.0,
+    22.0
+  ],
+  "expected_volume": 13116.057,
+  "volume_tol": 196.741,
+  "bbox_tol": 0.05,
+  "expected_euler": -14
+}

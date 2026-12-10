@@ -1,0 +1,18 @@
+{
+  "scad": "// LM8UU linear bearing split pillow block\ndifference() {\n    union() {\n        // Base flange\n        translate([-18, -12, 0]) cube([36, 24, 5]);\n        // Cylindrical bearing saddle\n        translate([0, 0, 13]) rotate([90, 0, 0]) cylinder(h = 24, r = 11.5, center = true, $fn = 28);\n        // Support pedestal under saddle\n        translate([-11.5, -12, 5]) cube([23, 24, 8]);\n        // Top pinch-bolt ears\n        translate([-5, -8, 22]) cube([10, 16, 6]);\n    }\n    // Bearing bore (15mm OD LM8UU)\n    translate([0, 0, 13]) rotate([90, 0, 0]) cylinder(h = 26, r = 7.6, center = true, $fn = 28);\n    // Top split clamping gap\n    translate([-1.2, -13, 18]) cube([2.4, 26, 12]);\n    // Horizontal M3 pinch bolt hole across split ears\n    translate([0, 0, 25]) rotate([0, 90, 0]) cylinder(h = 14, r = 1.7, center = true, $fn = 16);\n    // 4 base mounting bolt holes\n    for (sx = [-14.5, 14.5], sy = [-7.5, 7.5]) {\n        translate([sx, sy, -1]) cylinder(h = 7, r = 1.8, $fn = 16);\n    }\n}\n",
+  "expected_watertight": true,
+  "expected_min": [
+    -18.0,
+    -12.0,
+    0.0
+  ],
+  "expected_max": [
+    18.0,
+    12.0,
+    28.0
+  ],
+  "expected_volume": 9361.848,
+  "volume_tol": 140.428,
+  "bbox_tol": 0.05,
+  "expected_euler": -10
+}

@@ -1,0 +1,18 @@
+{
+  "scad": "// 2020 corner L-bracket with dual gussets and elongated M5 mounting slots\ndifference() {\n    union() {\n        // Horizontal and vertical legs\n        cube([28, 18, 4]);\n        cube([4, 18, 28]);\n        // Two triangular reinforcing side gussets\n        for (y = [0, 15]) {\n            translate([4, y, 4])\n            rotate([90, 0, 0])\n            translate([0, 0, -3])\n            linear_extrude(height = 3)\n                polygon([[0, 0], [22, 0], [0, 22]]);\n        }\n        // Center 5mm alignment key ridge on underside\n        translate([6, 6.5, -1.5]) cube([18, 5, 1.5]);\n    }\n    // Horizontal M5 slot\n    translate([16, 9, -2])\n    hull() {\n        translate([-3, 0, 0]) cylinder(h = 8, r = 2.6, $fn = 16);\n        translate([3, 0, 0]) cylinder(h = 8, r = 2.6, $fn = 16);\n    }\n    // Vertical M5 slot\n    translate([-1, 9, 16])\n    rotate([0, 90, 0])\n    hull() {\n        translate([-3, 0, 0]) cylinder(h = 8, r = 2.6, $fn = 16);\n        translate([3, 0, 0]) cylinder(h = 8, r = 2.6, $fn = 16);\n    }\n}\n",
+  "expected_watertight": true,
+  "expected_min": [
+    0.0,
+    0.0,
+    -1.5
+  ],
+  "expected_max": [
+    28.0,
+    18.0,
+    28.0
+  ],
+  "expected_volume": 4839.941,
+  "volume_tol": 72.599,
+  "bbox_tol": 0.05,
+  "expected_euler": -2
+}

@@ -1,0 +1,18 @@
+{
+  "scad": "// Flat spiral torsion spring (Archimedean spiral ribbon + hub + outer tang)\nsteps = 40;\nturns = 2.0;\nr_start = 6.0;\nr_end = 18.0;\nthick = 1.4;\nh = 4.0;\n\nunion() {\n    // Center arbor hub\n    difference() {\n        cylinder(h = h, r = r_start, $fn = 24);\n        translate([0, 0, -1]) cylinder(h = h + 2, r = 2.8, $fn = 20);\n    }\n    // Spiral ribbon via chained convex hulls\n    for (i = [0 : steps - 1]) {\n        t0 = i / steps;\n        t1 = (i + 1) / steps;\n        a0 = t0 * turns * 360;\n        a1 = t1 * turns * 360;\n        r0 = r_start + (r_end - r_start) * t0;\n        r1 = r_start + (r_end - r_start) * t1;\n        hull() {\n            translate([r0 * cos(a0), r0 * sin(a0), 0]) cylinder(h = h, r = thick / 2, $fn = 8);\n            translate([r1 * cos(a1), r1 * sin(a1), 0]) cylinder(h = h, r = thick / 2, $fn = 8);\n        }\n    }\n    // Outer radial mounting tang\n    translate([r_end - 0.5, -1.2, 0]) cube([6, 2.4, h]);\n}\n",
+  "expected_watertight": true,
+  "expected_min": [
+    -15.7,
+    -17.2,
+    0.0
+  ],
+  "expected_max": [
+    23.5,
+    14.2,
+    4.0
+  ],
+  "expected_volume": 1219.696,
+  "volume_tol": 18.295,
+  "bbox_tol": 0.05,
+  "expected_euler": 0
+}

@@ -1,0 +1,19 @@
+{
+  "scad": "// Standard 2020 aluminum T-slot extrusion profile (60 mm length)\nlinear_extrude(height = 60)\ndifference() {\n    offset(delta = 0.8, chamfer = true) square([18.4, 18.4], center = true);\n    circle(r = 2.5, $fn = 24);\n    for (a = [0, 90, 180, 270]) {\n        rotate([0, 0, a]) {\n            // Slot throat + inner T-channel\n            translate([8.2, 0]) square([4.2, 5.2], center = true);\n            translate([6.2, 0]) square([2.6, 10.2], center = true);\n        }\n    }\n}\n",
+  "expected_watertight": true,
+  "verify_formats": true,
+  "expected_min": [
+    -10.0,
+    -10.0,
+    0.0
+  ],
+  "expected_max": [
+    10.0,
+    10.0,
+    60.0
+  ],
+  "expected_volume": 13333.768,
+  "volume_tol": 200.007,
+  "bbox_tol": 0.05,
+  "expected_euler": 8
+}

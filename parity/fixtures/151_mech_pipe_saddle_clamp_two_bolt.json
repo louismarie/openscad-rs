@@ -1,0 +1,18 @@
+{
+  "scad": "// Two-bolt arched pipe saddle clamp (20mm pipe OD)\ndifference() {\n    linear_extrude(height = 18)\n    union() {\n        difference() {\n            circle(r = 13.5, $fn = 32);\n            circle(r = 10.0, $fn = 32);\n            translate([-20, -20]) square([40, 20]);\n        }\n        translate([-24, 0]) square([14, 4]);\n        translate([10, 0]) square([14, 4]);\n    }\n    for (sx = [-18.5, 18.5]) {\n        translate([sx, -1, 9]) rotate([-90, 0, 0]) cylinder(h = 6, r = 2.4, $fn = 16);\n    }\n}\n",
+  "expected_watertight": true,
+  "expected_min": [
+    -24.0,
+    0.0,
+    0.0
+  ],
+  "expected_max": [
+    24.0,
+    13.5,
+    18.0
+  ],
+  "expected_volume": 3716.824,
+  "volume_tol": 55.752,
+  "bbox_tol": 0.05,
+  "expected_euler": -2
+}

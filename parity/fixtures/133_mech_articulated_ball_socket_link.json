@@ -1,0 +1,18 @@
+{
+  "scad": "// Articulated ball-and-socket link (ball on left, slotted socket cup on right)\nunion() {\n    // Ball stud + tapered neck\n    translate([-18, 0, 0]) sphere(r = 5.5, $fn = 32);\n    translate([-13, 0, 0]) rotate([0, 90, 0]) cylinder(h = 6, r1 = 3.2, r2 = 3.8, $fn = 18);\n    // Connecting arm\n    translate([-8, -3.5, -3]) cube([18, 7, 6]);\n    // Slotted spherical socket cup\n    translate([16, 0, 0])\n    difference() {\n        sphere(r = 8.0, $fn = 32);\n        sphere(r = 5.7, $fn = 24);\n        // Opening mouth on +X side\n        translate([6, 0, 0]) cube([8, 18, 18], center = true);\n        // Horizontal flex relief slot across socket equator\n        translate([2, 0, 0]) cube([14, 18, 2.2], center = true);\n    }\n}\n",
+  "expected_watertight": true,
+  "expected_min": [
+    -23.5,
+    -7.892,
+    -8.0
+  ],
+  "expected_max": [
+    18.0,
+    7.892,
+    8.0
+  ],
+  "expected_volume": 2361.327,
+  "volume_tol": 35.42,
+  "bbox_tol": 0.05,
+  "expected_euler": 2
+}

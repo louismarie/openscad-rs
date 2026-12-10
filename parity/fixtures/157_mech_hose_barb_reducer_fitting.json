@@ -1,0 +1,18 @@
+{
+  "scad": "// Stepped hose barb reducer fitting (12mm -> 8mm) with central hex wrench flat\ndifference() {\n    union() {\n        rotate_extrude($fn = 32)\n            polygon([\n                [3.0, 0], [5.2, 0], [6.5, 4], [5.2, 4.5], [6.5, 9], [5.2, 9.5],\n                [6.0, 12], [6.0, 18],\n                [4.0, 20.5], [5.0, 21], [3.8, 25], [5.0, 25.5], [3.8, 29],\n                [3.0, 29]\n            ]);\n        // Central hex wrench collar\n        translate([0, 0, 12]) cylinder(h = 6, r = 8.5, $fn = 6);\n    }\n    // Through fluid bore\n    translate([0, 0, -1]) cylinder(h = 31, r = 2.6, $fn = 24);\n}\n",
+  "expected_watertight": true,
+  "expected_min": [
+    -8.5,
+    -7.36,
+    0.0
+  ],
+  "expected_max": [
+    8.5,
+    7.36,
+    29.0
+  ],
+  "expected_volume": 2334.163,
+  "volume_tol": 35.012,
+  "bbox_tol": 0.05,
+  "expected_euler": 0
+}

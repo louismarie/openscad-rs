@@ -17,6 +17,7 @@ pub mod mesh;
 pub mod minkowski;
 pub mod parser;
 pub mod primitives;
+pub mod roof;
 pub mod surface;
 pub mod text;
 
@@ -47,8 +48,8 @@ pub use import2d::{center_geometry_2d, import_dxf, import_svg};
 pub use import3mf::import_3mf;
 pub use math::{Aabb, Mat4, Vec2, Vec3};
 pub use mesh::{
-    analyze_mesh, compact_mesh, fix_t_junctions, merge_many_meshes, merge_meshes, weld_mesh,
-    MeshMetrics, TriangleMesh,
+    analyze_mesh, compact_mesh, fix_t_junctions, heal_mesh, merge_many_meshes, merge_meshes,
+    weld_mesh, MeshMetrics, TriangleMesh,
 };
 pub use minkowski::{
     decompose_convex_2d, decompose_convex_3d, is_mesh_convex, minkowski_2d, minkowski_3d,
@@ -58,6 +59,7 @@ pub use primitives::{
     fragments_for_radius, make_box, make_circle, make_cylinder, make_cylinder_full, make_polygon,
     make_polyhedron, make_sphere, make_square, Geometry2D, Polygon2D,
 };
+pub use roof::{roof_extrude, RoofMethod};
 pub use surface::make_surface_from_dat;
 pub use text::{make_text_2d, measure_text_2d, TextMetricsResult, TextParams};
 
@@ -2609,6 +2611,329 @@ box();
             bomb[cd_pos + 24..cd_pos + 28].copy_from_slice(&fake_uncomp);
             let err = import_3mf(&bomb).unwrap_err();
             assert!(matches!(err, ScadError::LimitExceeded(_)), "got {err}");
+        }
+    }
+
+    #[test]
+    fn test_61_parallel_lattice_1000_and_2000_byte_deterministic() {
+        // 10x10x10 = 1,000-cell 3D lattice (tests nested-grid rayon parallelization)
+        let scad_1000 = r#"
+            for (x = [0 : 9])
+                for (y = [0 : 9])
+                    for (z = [0 : 9])
+                        translate([x * 4, y * 4, z * 4]) cube([2, 2, 2]);
+        "#;
+        let m1 = compile_scad(scad_1000).unwrap();
+        let m2 = compile_scad(scad_1000).unwrap();
+        assert_eq!(export_stl_binary(&m1), export_stl_binary(&m2));
+        assert_eq!(export_3mf(&m1), export_3mf(&m2));
+        let metrics = analyze_mesh(&m1);
+        assert!(metrics.is_watertight);
+        assert!(metrics.is_manifold);
+        assert_eq!(metrics.connected_components, 1000);
+        assert_eq!(metrics.euler_characteristic, 2000);
+        assert_eq!(metrics.genus, Some(0));
+        assert_close(metrics.volume, 8000.0, 1e-4);
+
+        // 50x40 = 2,000-cell parametric lattice + parallel multi-child union with echoes
+        let scad_2000 = r#"
+            union() {
+                for (x = [0 : 49])
+                    for (y = [0 : 39])
+                        translate([x * 6, y * 6, 0]) cube([2, 2, 3]);
+            }
+        "#;
+        let b1 = compile_scad(scad_2000).unwrap();
+        let b2 = compile_scad(scad_2000).unwrap();
+        assert_eq!(export_stl_binary(&b1), export_stl_binary(&b2));
+        let bm = analyze_mesh(&b1);
+        assert!(bm.is_watertight);
+        assert!(bm.is_manifold);
+        assert_eq!(bm.connected_components, 2000);
+        assert_eq!(bm.euler_characteristic, 4000);
+        assert_close(bm.volume, 24000.0, 1e-4);
+
+        // Verify echo ordering stays 100% deterministic under parallel multi-child evaluation.
+        let scad_echoes = r#"
+            union() {
+                for (i = [0 : 5]) { echo("a", i); translate([i * 10, 0, 0]) cube(3); }
+                for (i = [0 : 5]) { echo("b", i); translate([i * 10, 10, 0]) cube(3); }
+                for (i = [0 : 5]) { echo("c", i); translate([i * 10, 20, 0]) cube(3); }
+                for (i = [0 : 5]) { echo("d", i); translate([i * 10, 30, 0]) cube(3); }
+            }
+        "#;
+        let out1 = compile_scad_full(scad_echoes, &CompileOptions::default()).unwrap();
+        let out2 = compile_scad_full(scad_echoes, &CompileOptions::default()).unwrap();
+        assert_eq!(out1.echoes, out2.echoes);
+        assert_eq!(out1.echoes.len(), 24);
+        assert_eq!(out1.echoes[0], "ECHO: \"a\", 0");
+        assert_eq!(out1.echoes[6], "ECHO: \"b\", 0");
+        assert_eq!(out1.echoes[23], "ECHO: \"d\", 5");
+        assert_eq!(export_stl_binary(&out1.mesh), export_stl_binary(&out2.mesh));
+    }
+
+    #[test]
+    fn test_62_roof_convex_concave_and_hollow_watertight_manifold() {
+        // 1. Square [10, 10]: pyramid height 5, volume 10^3 / 6 = 166.6667
+        let sq = compile_scad("roof() square([10, 10]);").unwrap();
+        let m_sq = analyze_mesh(&sq);
+        assert!(m_sq.is_watertight);
+        assert!(m_sq.is_manifold);
+        assert!(m_sq.is_outward_winding);
+        assert_eq!(m_sq.euler_characteristic, 2);
+        assert_eq!(m_sq.genus, Some(0));
+        assert_close(m_sq.bbox_max[2], 5.0, 1e-5);
+        assert_close(m_sq.volume, 1000.0 / 6.0, 1e-4);
+
+        // 2. Rectangle [10, 6]: hipped roof height 3, volume W^2*(3L-W)/12 = 36*24/12 = 72
+        let rect = compile_scad("roof(method=\"straight\") square([10, 6]);").unwrap();
+        let m_rect = analyze_mesh(&rect);
+        assert!(m_rect.is_watertight);
+        assert!(m_rect.is_manifold);
+        assert_eq!(m_rect.euler_characteristic, 2);
+        assert_eq!(m_rect.genus, Some(0));
+        assert_close(m_rect.bbox_max[2], 3.0, 1e-5);
+        assert_close(m_rect.volume, 72.0, 1e-4);
+
+        // 3. Circle r=8, $fn=32: apothem h = 8 * cos(pi/32), cone-pyramid vol = A * h / 3
+        let circ = compile_scad("roof() circle(r=8, $fn=32);").unwrap();
+        let m_circ = analyze_mesh(&circ);
+        assert!(m_circ.is_watertight);
+        assert!(m_circ.is_manifold);
+        assert_eq!(m_circ.euler_characteristic, 2);
+        let h_exp = 8.0 * (PI / 32.0).cos();
+        let area_exp = 32.0 * 0.5 * 64.0 * (2.0 * PI / 32.0).sin();
+        assert_close(m_circ.bbox_max[2], h_exp, 1e-4);
+        assert_close(m_circ.volume, area_exp * h_exp / 3.0, 1e-3);
+
+        // 4. Concave symmetric L-shape: height 3, exact integral of A(z) = (6-2z)(30-2z) over [0,3] = 252.0
+        let l_sym =
+            compile_scad("roof() polygon([[0,0],[20,0],[20,6],[6,6],[6,16],[0,16]]);").unwrap();
+        let m_lsym = analyze_mesh(&l_sym);
+        assert!(m_lsym.is_watertight);
+        assert!(m_lsym.is_manifold);
+        assert_eq!(m_lsym.euler_characteristic, 2);
+        assert_close(m_lsym.bbox_max[2], 3.0, 1e-4);
+        assert_close(m_lsym.volume, 252.0, 1e-4);
+
+        // 5. Concave asymmetric L-shape (width 10 & width 6 arms): height 5
+        let l_asym = compile_scad(
+            "roof(method=\"straight\") polygon([[0,0],[20,0],[20,6],[10,6],[10,16],[0,16]]);",
+        )
+        .unwrap();
+        let m_lasym = analyze_mesh(&l_asym);
+        assert!(m_lasym.is_watertight);
+        assert!(m_lasym.is_manifold);
+        assert_eq!(m_lasym.euler_characteristic, 2);
+        assert_close(m_lasym.bbox_max[2], 5.0, 1e-4);
+
+        // 6. Hollow square frame (genus-1 torus roof): height 3, exact volume 504, chi = 0, genus = 1
+        let hollow = compile_scad(
+            "roof() difference() { square(20, center=true); square(8, center=true); }",
+        )
+        .unwrap();
+        let m_hol = analyze_mesh(&hollow);
+        assert!(m_hol.is_watertight);
+        assert!(m_hol.is_manifold);
+        assert_eq!(m_hol.euler_characteristic, 0);
+        assert_eq!(m_hol.genus, Some(1));
+        assert_close(m_hol.bbox_max[2], 3.0, 1e-4);
+        assert_close(m_hol.volume, 504.0, 1e-2);
+
+        // 7. Unknown roof method returns clean error
+        assert!(compile_scad("roof(method=\"bogus\") square(10);").is_err());
+    }
+
+    #[test]
+    fn test_63_import_off_coff_ngon_colors_and_4_format_roundtrip() {
+        // COFF concave 6-gon L-prism with inline header counts, comments, and RGBA face colors
+        let coff = "\
+# Concave L-bracket prism in COFF format
+COFF 12 8 0
+0 0 0 255 0 0 255
+20 0 0 255 0 0 255
+20 6 0 255 0 0 255
+6 6 0 255 0 0 255
+6 16 0 255 0 0 255
+0 16 0 255 0 0 255
+0 0 5 0 128 255 255
+20 0 5 0 128 255 255
+20 6 5 0 128 255 255
+6 6 5 0 128 255 255
+6 16 5 0 128 255 255
+0 16 5 0 128 255 255
+6 0 5 4 3 2 1 0.8 0.2 0.2 1.0 # concave bottom
+6 6 7 8 9 10 11 0.2 0.6 0.9 1.0 # concave top
+4 0 1 7 6 200 200 200
+4 1 2 8 7 200 200 200
+4 2 3 9 8 200 200 200
+4 3 4 10 9 200 200 200
+4 4 5 11 10 200 200 200
+4 5 0 6 11 200 200 200
+";
+        let mesh = import_off(coff.as_bytes()).unwrap();
+        assert!(mesh.has_colors());
+        let m = analyze_mesh(&mesh);
+        assert!(m.is_watertight);
+        assert!(m.is_manifold);
+        assert!(m.is_outward_winding);
+        assert_eq!(m.euler_characteristic, 2);
+        assert_eq!(m.genus, Some(0));
+        // Area = 20*6 + 6*10 = 180, height = 5 => volume = 900
+        assert_close(m.volume, 900.0, 1e-3);
+
+        // Full 4-format round-trip chain on a genus-1 drilled block:
+        // CSG -> Binary STL -> ASCII STL -> OBJ -> OFF -> 3MF -> verify V - E + F = 2*(1 - g)
+        let orig = compile_scad(
+            "difference() { cube([20, 20, 10], center=true); cylinder(h=14, r=4, center=true, $fn=24); }",
+        )
+        .unwrap();
+        let m0 = analyze_mesh(&orig);
+        assert!(m0.is_watertight && m0.is_manifold);
+        assert_eq!(m0.euler_characteristic, 0);
+        assert_eq!(m0.genus, Some(1));
+
+        let m_bin = import_stl(&export_stl_binary(&orig)).unwrap();
+        let m_asc = import_stl(export_stl_ascii(&m_bin, "drilled").as_bytes()).unwrap();
+        let m_obj = import_obj(export_obj(&m_asc).as_bytes()).unwrap();
+        let m_off = import_off(export_off(&m_obj).as_bytes()).unwrap();
+        let m_3mf = import_3mf(&export_3mf(&m_off)).unwrap();
+
+        for (label, cur) in [
+            ("binstl", &m_bin),
+            ("asciistl", &m_asc),
+            ("obj", &m_obj),
+            ("off", &m_off),
+            ("3mf", &m_3mf),
+        ] {
+            let cm = analyze_mesh(cur);
+            assert!(cm.is_watertight, "{label} not watertight");
+            assert!(cm.is_manifold, "{label} not manifold");
+            assert_eq!(cm.euler_characteristic, 0, "{label} euler mismatch");
+            assert_eq!(cm.genus, Some(1), "{label} genus mismatch");
+            assert_close(cm.volume, m0.volume, 0.2);
+            assert_close(cm.surface_area, m0.surface_area, 0.2);
+        }
+    }
+
+    #[test]
+    fn test_64_strict_mesh_self_healing_winding_duplicates_and_holes() {
+        let base = compile_scad("cube([10, 10, 10]);").unwrap();
+        assert_eq!(base.triangles.len(), 12);
+
+        // 1. Corrupt winding on half the faces + inject duplicate face + opposite fin pair
+        let mut corrupted = base.clone();
+        for (i, tri) in corrupted.triangles.iter_mut().enumerate() {
+            if i % 2 == 0 {
+                tri.swap(1, 2);
+            }
+        }
+        let dup = corrupted.triangles[0];
+        corrupted.triangles.push(dup);
+        // Add zero-volume fin pair [0,1,2] + [0,2,1] using valid vertices
+        corrupted.triangles.push([0, 1, 6]);
+        corrupted.triangles.push([0, 6, 1]);
+
+        let healed = heal_mesh(corrupted);
+        let hm = analyze_mesh(&healed);
+        assert!(hm.is_watertight);
+        assert!(hm.is_manifold);
+        assert!(hm.is_outward_winding);
+        assert_eq!(hm.euler_characteristic, 2);
+        assert_eq!(hm.genus, Some(0));
+        assert_close(hm.volume, 1000.0, 1e-6);
+
+        // 2. Remove one triangle (open triangular hole) and heal back to watertight manifold
+        let mut holed = base.clone();
+        holed.triangles.pop();
+        assert!(!analyze_mesh(&holed).is_watertight);
+        assert_eq!(analyze_mesh(&holed).boundary_edges, 3);
+        let stitched = heal_mesh(holed);
+        let sm = analyze_mesh(&stitched);
+        assert!(sm.is_watertight);
+        assert!(sm.is_manifold);
+        assert!(sm.is_outward_winding);
+        assert_eq!(sm.euler_characteristic, 2);
+        assert_eq!(sm.genus, Some(0));
+        assert_close(sm.volume, 1000.0, 1e-6);
+
+        // 3. Remove two coplanar triangles (open quad face) and heal back to watertight manifold
+        let mut open_top = base;
+        open_top.triangles.retain(|&[a, b, c]| {
+            let za = open_top.vertices[a].2;
+            let zb = open_top.vertices[b].2;
+            let zc = open_top.vertices[c].2;
+            !((za - 10.0).abs() < 1e-6 && (zb - 10.0).abs() < 1e-6 && (zc - 10.0).abs() < 1e-6)
+        });
+        assert_eq!(analyze_mesh(&open_top).boundary_edges, 4);
+        let healed_top = heal_mesh(open_top);
+        let tm = analyze_mesh(&healed_top);
+        assert!(tm.is_watertight);
+        assert!(tm.is_manifold);
+        assert_eq!(tm.euler_characteristic, 2);
+        assert_close(tm.volume, 1000.0, 1e-6);
+    }
+
+    proptest! {
+        #[test]
+        fn prop_roof_rectangle_exact_volume_and_manifold(
+            l in 2.0f64..80.0,
+            w in 2.0f64..80.0,
+        ) {
+            let big = l.max(w);
+            let small = l.min(w);
+            let scad = format!("roof() square([{l:.3}, {w:.3}]);");
+            let mesh = compile_scad(&scad).unwrap();
+            let m = analyze_mesh(&mesh);
+            prop_assert!(m.all_vertices_finite);
+            prop_assert!(m.is_watertight);
+            prop_assert!(m.is_manifold);
+            prop_assert!(m.is_outward_winding);
+            prop_assert_eq!(m.euler_characteristic, 2);
+            prop_assert_eq!(m.genus, Some(0));
+            let expected_h = small * 0.5;
+            let expected_v = small * small * (3.0 * big - small) / 12.0;
+            prop_assert!((m.bbox_max[2] - expected_h).abs() < 1e-2);
+            prop_assert!((m.volume - expected_v).abs() <= (expected_v * 1e-3).max(1e-2));
+        }
+
+        #[test]
+        fn prop_heal_mesh_never_panics_and_preserves_finiteness(
+            coords in proptest::collection::vec((-50.0f64..50.0, -50.0f64..50.0, -50.0f64..50.0), 3..16),
+            tris in proptest::collection::vec((0usize..20, 0usize..20, 0usize..20), 0..24),
+        ) {
+            let vertices: Vec<Vec3> = coords.into_iter().map(|(x, y, z)| Vec3(x, y, z)).collect();
+            let triangles: Vec<[usize; 3]> = tris.into_iter().map(|(a, b, c)| [a, b, c]).collect();
+            let mesh = TriangleMesh {
+                vertices,
+                triangles,
+                triangle_colors: Vec::new(),
+            };
+            let healed = heal_mesh(mesh);
+            let m = analyze_mesh(&healed);
+            prop_assert!(m.all_vertices_finite);
+        }
+
+        #[test]
+        fn prop_parallel_grid_deterministic_stl_and_volume(
+            nx in 2usize..7,
+            ny in 2usize..7,
+        ) {
+            let scad = format!(
+                "for (x=[0:{}]) for (y=[0:{}]) translate([x*5, y*5, 0]) cube([2, 2, 3]);",
+                nx - 1,
+                ny - 1
+            );
+            let m1 = compile_scad(&scad).unwrap();
+            let m2 = compile_scad(&scad).unwrap();
+            prop_assert_eq!(export_stl_binary(&m1), export_stl_binary(&m2));
+            let m = analyze_mesh(&m1);
+            prop_assert!(m.is_watertight);
+            prop_assert!(m.is_manifold);
+            prop_assert_eq!(m.connected_components, nx * ny);
+            prop_assert_eq!(m.euler_characteristic, (2 * nx * ny) as i64);
+            let exp_vol = (nx * ny) as f64 * 12.0;
+            prop_assert!((m.volume - exp_vol).abs() < 1e-3);
         }
     }
 }

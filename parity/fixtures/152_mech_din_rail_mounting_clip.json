@@ -1,0 +1,18 @@
+{
+  "scad": "// 35mm DIN rail snap-mount clip\ndifference() {\n    linear_extrude(height = 16)\n        polygon([\n            [0, 0], [45, 0], [45, 9], [40, 9], [40, 6.2],\n            [42.2, 6.2], [42.2, 4.0], [5.5, 4.0],\n            [5.5, 6.2], [7.5, 6.2], [7.5, 9], [0, 9]\n        ]);\n    // 2 M3 component mounting holes in top spine\n    for (x = [14, 31]) {\n        translate([x, -1, 8]) rotate([-90, 0, 0]) cylinder(h = 6, r = 1.7, $fn = 16);\n    }\n}\n",
+  "expected_watertight": true,
+  "expected_min": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "expected_max": [
+    45.0,
+    9.0,
+    16.0
+  ],
+  "expected_volume": 3661.378,
+  "volume_tol": 54.921,
+  "bbox_tol": 0.05,
+  "expected_euler": -2
+}

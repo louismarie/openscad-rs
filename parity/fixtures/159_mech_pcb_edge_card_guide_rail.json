@@ -1,0 +1,18 @@
+{
+  "scad": "// Slotted PCB edge card-guide rail with chamfered lead-in and 2 snap posts\nunion() {\n    // Guide rail body (56mm long) with 2mm PCB slot and flared entry\n    rotate([90, 0, 0])\n    linear_extrude(height = 56)\n        polygon([\n            [-5, 0], [5, 0], [5, 9], [3, 9], [1.1, 6.8],\n            [1.1, 2.5], [-1.1, 2.5], [-1.1, 6.8], [-3, 9], [-5, 9]\n        ]);\n    // 2 underside snap-mounting posts\n    for (y = [-10, -46]) {\n        translate([0, y, -5]) cylinder(h = 5.5, r = 2.2, $fn = 16);\n    }\n}\n",
+  "expected_watertight": true,
+  "expected_min": [
+    -5.0,
+    -56.0,
+    -5.0
+  ],
+  "expected_max": [
+    5.0,
+    0.0,
+    9.0
+  ],
+  "expected_volume": 4153.298,
+  "volume_tol": 62.299,
+  "bbox_tol": 0.05,
+  "expected_euler": 2
+}

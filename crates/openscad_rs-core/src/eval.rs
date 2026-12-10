@@ -18,8 +18,10 @@ use crate::primitives::{
     fragments_for_radius, make_box, make_circle, make_cylinder_full, make_polygon, make_polyhedron,
     make_sphere, make_square, Geometry2D,
 };
+use crate::roof::{roof_extrude, RoofMethod};
 use crate::surface::make_surface_from_dat;
 use crate::text::{make_text_2d, measure_text_2d, TextParams};
+use rayon::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::PI;
 use std::path::{Path, PathBuf};
@@ -30,6 +32,8 @@ const MAX_INCLUDE_DEPTH: usize = 32;
 const MAX_LOOP_ITERS: usize = 50_000;
 const MAX_STEPS: usize = 2_000_000;
 const PARALLEL_FOR_THRESHOLD: usize = 16;
+const PARALLEL_NESTED_FOR_THRESHOLD: usize = 4;
+const PARALLEL_CHILDREN_THRESHOLD: usize = 4;
 
 /// Compilation options: `-D` variable overrides, base directory for `include`/`use`/`import`,
 /// and optional in-memory virtual files.
@@ -780,6 +784,58 @@ impl Evaluator {
         }
 
         // Pass 3: execute geometry / control-flow statements (including included top-level geometry).
+        let has_includes = expanded_includes.iter().any(Option::is_some);
+        if !has_includes && !self.in_parallel_worker {
+            let exec_stmts: Vec<&Stmt> = stmts
+                .iter()
+                .filter(|s| {
+                    !matches!(
+                        s,
+                        Stmt::Assign { .. }
+                            | Stmt::FunctionDef { .. }
+                            | Stmt::ModuleDef { .. }
+                            | Stmt::Use(_)
+                            | Stmt::Empty
+                    )
+                })
+                .collect();
+            let heavy_cnt = exec_stmts
+                .iter()
+                .filter(|s| stmt_is_heavy_parallel_candidate(s))
+                .count();
+            if exec_stmts.len() >= PARALLEL_CHILDREN_THRESHOLD && heavy_cnt >= 2 {
+                let mut template = self.clone();
+                template.in_parallel_worker = true;
+                template.echoes.clear();
+                let start_steps = template.steps;
+
+                type ParStmtOutput = (Vec<GeomNode>, Vec<String>, usize);
+                let par_results: Vec<ScadResult<ParStmtOutput>> = exec_stmts
+                    .par_iter()
+                    .map(|stmt| {
+                        let mut worker = template.clone();
+                        let local_nodes = worker.eval_stmt(stmt)?;
+                        let delta_steps = worker.steps.saturating_sub(start_steps);
+                        Ok((local_nodes, worker.echoes, delta_steps))
+                    })
+                    .collect();
+
+                let mut nodes = Vec::new();
+                for res in par_results {
+                    let (local_nodes, local_echoes, delta_steps) = res?;
+                    self.steps = self.steps.saturating_add(delta_steps);
+                    if self.steps > MAX_STEPS {
+                        return Err(ScadError::LimitExceeded(
+                            "evaluation step limit exceeded".to_string(),
+                        ));
+                    }
+                    nodes.extend(local_nodes);
+                    self.echoes.extend(local_echoes);
+                }
+                return Ok(nodes);
+            }
+        }
+
         let mut nodes = Vec::new();
         for (idx, stmt) in stmts.iter().enumerate() {
             match stmt {
@@ -1029,53 +1085,41 @@ impl Evaluator {
         let iter_val = self.eval_expr(iter_expr)?;
         let items = expand_iterable(&iter_val)?;
 
-        // Parallelize outermost heavy `for` loops deterministically across CPU cores.
-        let num_threads = std::thread::available_parallelism()
-            .map(std::num::NonZeroUsize::get)
-            .unwrap_or(1)
-            .min(8);
-        if idx == 0
-            && !self.in_parallel_worker
-            && items.len() >= PARALLEL_FOR_THRESHOLD
-            && num_threads > 1
-        {
+        // Parallelize outermost heavy `for` loops deterministically via Rayon.
+        // Handles both flat loops (>= 16 iterations) and nested/multi-binding grid loops
+        // (e.g. 10x10x10 = 1,000-cell lattices where outer dimension is 10).
+        let is_nested_grid = bindings.len() > 1 || stmt_has_nested_loop(body);
+        let min_outer = if is_nested_grid {
+            PARALLEL_NESTED_FOR_THRESHOLD
+        } else {
+            PARALLEL_FOR_THRESHOLD
+        };
+        let num_threads = rayon::current_num_threads().max(1);
+        if idx == 0 && !self.in_parallel_worker && items.len() >= min_outer && num_threads > 1 {
             let chunk_size = items.len().div_ceil(num_threads).max(1);
             let mut template = self.clone();
             template.in_parallel_worker = true;
             template.echoes.clear();
+            let start_steps = template.steps;
 
             type ChunkOutput = (Vec<GeomNode>, Vec<String>, usize);
-            let mut chunk_results: Vec<ScadResult<ChunkOutput>> = Vec::new();
-            std::thread::scope(|s| {
-                let mut handles = Vec::new();
-                for chunk in items.chunks(chunk_size) {
+            let chunk_results: Vec<ScadResult<ChunkOutput>> = items
+                .par_chunks(chunk_size)
+                .map(|chunk| -> ScadResult<ChunkOutput> {
                     let mut worker = template.clone();
-                    let var = var_name.clone();
-                    handles.push(s.spawn(move || -> ScadResult<ChunkOutput> {
-                        let mut local_out = Vec::new();
-                        let start_steps = worker.steps;
-                        for item in chunk {
-                            worker.tick()?;
-                            worker.push_scope();
-                            worker.set_var(var.clone(), item.clone(), false);
-                            let r =
-                                worker.eval_for_bindings(bindings, idx + 1, body, &mut local_out);
-                            worker.scopes.pop();
-                            r?;
-                        }
-                        let delta_steps = worker.steps.saturating_sub(start_steps);
-                        Ok((local_out, worker.echoes, delta_steps))
-                    }));
-                }
-                for h in handles {
-                    match h.join() {
-                        Ok(res) => chunk_results.push(res),
-                        Err(_) => chunk_results.push(Err(ScadError::EvalError(
-                            "parallel for-loop worker failed".to_string(),
-                        ))),
+                    let mut local_out = Vec::new();
+                    for item in chunk {
+                        worker.tick()?;
+                        worker.push_scope();
+                        worker.set_var(var_name.clone(), item.clone(), false);
+                        let r = worker.eval_for_bindings(bindings, idx + 1, body, &mut local_out);
+                        worker.scopes.pop();
+                        r?;
                     }
-                }
-            });
+                    let delta_steps = worker.steps.saturating_sub(start_steps);
+                    Ok((local_out, worker.echoes, delta_steps))
+                })
+                .collect();
 
             for res in chunk_results {
                 let (nodes, echoes, delta_steps) = res?;
@@ -1221,37 +1265,114 @@ impl Evaluator {
             }
         }
 
+        let exec_stmts: Vec<&Stmt> = children
+            .iter()
+            .filter(|s| {
+                !matches!(
+                    s,
+                    Stmt::Assign { .. }
+                        | Stmt::FunctionDef { .. }
+                        | Stmt::ModuleDef { .. }
+                        | Stmt::Use(_)
+                        | Stmt::Empty
+                )
+            })
+            .collect();
+
+        let heavy_cnt = exec_stmts
+            .iter()
+            .filter(|s| stmt_is_heavy_parallel_candidate(s))
+            .count();
+
         let mut grouped = Vec::new();
-        for stmt in children {
-            match stmt {
-                Stmt::Assign { .. }
-                | Stmt::FunctionDef { .. }
-                | Stmt::ModuleDef { .. }
-                | Stmt::Use(_)
-                | Stmt::Empty => {}
-                other => {
-                    let sub_nodes = self.eval_stmt(other)?;
-                    if sub_nodes.is_empty() {
-                        continue;
-                    }
-                    let mut solids = Vec::new();
-                    let mut shapes2d = Geometry2D::empty();
-                    for node in sub_nodes {
-                        match node {
-                            GeomNode::Solid(m) => {
-                                if !m.is_empty() {
-                                    solids.push(m);
+        if !self.in_parallel_worker
+            && exec_stmts.len() >= PARALLEL_CHILDREN_THRESHOLD
+            && heavy_cnt >= 2
+        {
+            let mut template = self.clone();
+            template.in_parallel_worker = true;
+            template.echoes.clear();
+            let start_steps = template.steps;
+
+            type ParChildOutput = (Vec<GeomNode>, Vec<String>, usize);
+            let par_results: Vec<ScadResult<ParChildOutput>> = exec_stmts
+                .par_iter()
+                .map(|stmt| {
+                    let mut worker = template.clone();
+                    let sub_nodes = worker.eval_stmt(stmt)?;
+                    let mut local_grouped = Vec::new();
+                    if !sub_nodes.is_empty() {
+                        let mut solids = Vec::new();
+                        let mut shapes2d = Geometry2D::empty();
+                        for node in sub_nodes {
+                            match node {
+                                GeomNode::Solid(m) => {
+                                    if !m.is_empty() {
+                                        solids.push(m);
+                                    }
                                 }
+                                GeomNode::Shape2D(g) => shapes2d.extend(g),
                             }
-                            GeomNode::Shape2D(g) => shapes2d.extend(g),
+                        }
+                        if !solids.is_empty() {
+                            local_grouped.push(GeomNode::Solid(csg_union_many(solids)));
+                        }
+                        if !shapes2d.is_empty() {
+                            local_grouped.push(GeomNode::Shape2D(shapes2d));
                         }
                     }
-                    if !solids.is_empty() {
-                        grouped.push(GeomNode::Solid(csg_union_many(solids)));
+                    let delta_steps = worker.steps.saturating_sub(start_steps);
+                    Ok((local_grouped, worker.echoes, delta_steps))
+                })
+                .collect();
+
+            for res in par_results {
+                let (local_grouped, local_echoes, delta_steps) = match res {
+                    Ok(v) => v,
+                    Err(e) => {
+                        self.scopes.pop();
+                        return Err(e);
                     }
-                    if !shapes2d.is_empty() {
-                        grouped.push(GeomNode::Shape2D(shapes2d));
+                };
+                self.steps = self.steps.saturating_add(delta_steps);
+                if self.steps > MAX_STEPS {
+                    self.scopes.pop();
+                    return Err(ScadError::LimitExceeded(
+                        "evaluation step limit exceeded".to_string(),
+                    ));
+                }
+                grouped.extend(local_grouped);
+                self.echoes.extend(local_echoes);
+            }
+        } else {
+            for stmt in exec_stmts {
+                let sub_nodes = match self.eval_stmt(stmt) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        self.scopes.pop();
+                        return Err(e);
                     }
+                };
+                if sub_nodes.is_empty() {
+                    continue;
+                }
+                let mut solids = Vec::new();
+                let mut shapes2d = Geometry2D::empty();
+                for node in sub_nodes {
+                    match node {
+                        GeomNode::Solid(m) => {
+                            if !m.is_empty() {
+                                solids.push(m);
+                            }
+                        }
+                        GeomNode::Shape2D(g) => shapes2d.extend(g),
+                    }
+                }
+                if !solids.is_empty() {
+                    grouped.push(GeomNode::Solid(csg_union_many(solids)));
+                }
+                if !shapes2d.is_empty() {
+                    grouped.push(GeomNode::Shape2D(shapes2d));
                 }
             }
         }
@@ -1720,6 +1841,33 @@ impl Evaluator {
                 }
                 let combined_2d = union_2d_if_overlapping(&combined_2d);
                 let mesh = rotate_extrude(&combined_2d, angle, fn_val, fa, fs);
+                Ok(vec![GeomNode::Solid(mesh)])
+            }
+
+            "roof" => {
+                let method = match named
+                    .get("method")
+                    .or_else(|| pos.first())
+                    .and_then(Value::as_str)
+                    .unwrap_or("voronoi")
+                {
+                    "straight" => RoofMethod::Straight,
+                    "voronoi" => RoofMethod::Voronoi,
+                    other => {
+                        return Err(ScadError::EvalError(format!(
+                            "unknown roof() method '{other}' (expected \"voronoi\" or \"straight\")"
+                        )));
+                    }
+                };
+                let child_nodes = self.eval_children_grouped(children)?;
+                let mut combined_2d = Geometry2D::empty();
+                for node in child_nodes {
+                    if let GeomNode::Shape2D(g) = node {
+                        combined_2d.extend(g);
+                    }
+                }
+                let combined_2d = union_2d_if_overlapping(&combined_2d);
+                let mesh = roof_extrude(&combined_2d, method);
                 Ok(vec![GeomNode::Solid(mesh)])
             }
 
@@ -3930,4 +4078,82 @@ pub fn eval_scad_expr(scad_prelude: &str, expr_src: &str) -> ScadResult<Value> {
     let mut eval = Evaluator::new(&CompileOptions::default())?;
     let _ = eval.eval_stmt_list(&stmts, true)?;
     eval.eval_expr(&expr)
+}
+
+/// Return `true` if `stmt` contains an inner `for` or `intersection_for` loop (e.g. 2D/3D grid).
+fn stmt_has_nested_loop(stmt: &Stmt) -> bool {
+    match stmt {
+        Stmt::For { .. } | Stmt::IntersectionFor { .. } => true,
+        Stmt::Block(stmts) => stmts.iter().any(stmt_has_nested_loop),
+        Stmt::Let { body, .. } => stmt_has_nested_loop(body),
+        Stmt::If {
+            then_branch,
+            else_branch,
+            ..
+        } => {
+            stmt_has_nested_loop(then_branch)
+                || else_branch.as_deref().is_some_and(stmt_has_nested_loop)
+        }
+        Stmt::ModuleCall { children, .. } => children.iter().any(stmt_has_nested_loop),
+        _ => false,
+    }
+}
+
+/// Heuristic indicating a statement is likely heavy enough to benefit from parallel evaluation.
+fn stmt_is_heavy_parallel_candidate(stmt: &Stmt) -> bool {
+    match stmt {
+        Stmt::For { .. } | Stmt::IntersectionFor { .. } => true,
+        Stmt::Block(stmts) => stmts.iter().any(stmt_is_heavy_parallel_candidate),
+        Stmt::Let { body, .. } => stmt_is_heavy_parallel_candidate(body),
+        Stmt::If {
+            then_branch,
+            else_branch,
+            ..
+        } => {
+            stmt_is_heavy_parallel_candidate(then_branch)
+                || else_branch
+                    .as_deref()
+                    .is_some_and(stmt_is_heavy_parallel_candidate)
+        }
+        Stmt::ModuleCall { name, children, .. } => {
+            matches!(
+                name.as_str(),
+                "difference"
+                    | "intersection"
+                    | "union"
+                    | "hull"
+                    | "minkowski"
+                    | "linear_extrude"
+                    | "rotate_extrude"
+                    | "roof"
+                    | "offset"
+                    | "projection"
+                    | "text"
+                    | "surface"
+                    | "import"
+            ) || !matches!(
+                name.as_str(),
+                "cube"
+                    | "sphere"
+                    | "cylinder"
+                    | "polyhedron"
+                    | "square"
+                    | "circle"
+                    | "polygon"
+                    | "translate"
+                    | "rotate"
+                    | "scale"
+                    | "resize"
+                    | "mirror"
+                    | "multmatrix"
+                    | "color"
+                    | "render"
+                    | "group"
+                    | "echo"
+                    | "assert"
+                    | "children"
+            ) || children.iter().any(stmt_is_heavy_parallel_candidate)
+        }
+        _ => false,
+    }
 }

@@ -1,0 +1,18 @@
+{
+  "scad": "// 3-way flanged pipe tee joint\ndifference() {\n    union() {\n        // Main horizontal run + end flanges\n        rotate([0, 90, 0]) cylinder(h = 44, r = 8.5, center = true, $fn = 24);\n        for (sx = [-20, 20]) {\n            translate([sx, 0, 0])\n                rotate([0, 90, 0])\n                    cylinder(h = 4, r = 15, center = true, $fn = 24);\n        }\n        // Vertical branch + top flange\n        cylinder(h = 24, r = 8.5, $fn = 24);\n        translate([0, 0, 20]) cylinder(h = 4, r = 15, $fn = 24);\n    }\n    // Hollow intersecting bores\n    rotate([0, 90, 0]) cylinder(h = 48, r = 5.5, center = true, $fn = 20);\n    cylinder(h = 26, r = 5.5, $fn = 20);\n    // 4 flange bolt holes per flange\n    for (k = [0 : 3]) {\n        ang = k * 90 + 45;\n        translate([11.8 * cos(ang), 11.8 * sin(ang), 19])\n            cylinder(h = 6, r = 1.6, $fn = 12);\n        for (sx = [-20, 20]) {\n            translate([sx, 11.8 * cos(ang), 11.8 * sin(ang)])\n                rotate([0, 90, 0])\n                    cylinder(h = 6, r = 1.6, center = true, $fn = 12);\n        }\n    }\n}\n",
+  "expected_watertight": true,
+  "expected_min": [
+    -22.0,
+    -15.0,
+    -15.0
+  ],
+  "expected_max": [
+    22.0,
+    15.0,
+    24.0
+  ],
+  "expected_volume": 13049.862,
+  "volume_tol": 195.748,
+  "bbox_tol": 0.05,
+  "expected_euler": -26
+}

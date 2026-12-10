@@ -1,0 +1,23 @@
+{
+  "scad": "// Geomview OFF hexagonal prism composed with CSG bore & flange ears + 4-format round-trip\ndifference() {\n    union() {\n        import(\"hex_block.off\");\n        translate([-14, -4, 0]) cube([28, 8, 4]);\n    }\n    translate([0, 0, -1]) cylinder(h = 12, r = 4.5, $fn = 24);\n    for (sx = [-11.5, 11.5]) {\n        translate([sx, 0, -1]) cylinder(h = 6, r = 1.6, $fn = 16);\n    }\n}\n",
+  "files": {
+    "hex_block.off": "OFF\n12 20 0\n10.000000 0.000000 0.0\n5.000000 8.660254 0.0\n-5.000000 8.660254 0.0\n-10.000000 0.000000 0.0\n-5.000000 -8.660254 0.0\n5.000000 -8.660254 0.0\n10.000000 0.000000 10.0\n5.000000 8.660254 10.0\n-5.000000 8.660254 10.0\n-10.000000 0.000000 10.0\n-5.000000 -8.660254 10.0\n5.000000 -8.660254 10.0\n3 0 2 1\n3 0 3 2\n3 0 4 3\n3 0 5 4\n3 6 7 8\n3 6 8 9\n3 6 9 10\n3 6 10 11\n3 0 1 7\n3 0 7 6\n3 1 2 8\n3 1 8 7\n3 2 3 9\n3 2 9 8\n3 3 4 10\n3 3 10 9\n3 4 5 11\n3 4 11 10\n3 5 0 6\n3 5 6 11\n"
+  },
+  "expected_watertight": true,
+  "verify_formats": true,
+  "verify_3mf": true,
+  "expected_min": [
+    -14.0,
+    -8.66,
+    -0.0
+  ],
+  "expected_max": [
+    14.0,
+    8.66,
+    10.0
+  ],
+  "expected_volume": 2236.321,
+  "volume_tol": 33.545,
+  "bbox_tol": 0.05,
+  "expected_euler": -4
+}

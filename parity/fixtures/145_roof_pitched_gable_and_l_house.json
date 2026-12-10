@@ -1,0 +1,20 @@
+{
+  "scad": "// Architectural pitched roof() on concave L-shaped house plan with wall base\nunion() {\n    linear_extrude(height = 8)\n        polygon([[0, 0], [20, 0], [20, 6], [6, 6], [6, 16], [0, 16]]);\n    translate([0, 0, 8])\n        roof(method = \"straight\")\n            polygon([[0, 0], [20, 0], [20, 6], [6, 6], [6, 16], [0, 16]]);\n}\n",
+  "expected_min": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "expected_max": [
+    20.0,
+    16.0,
+    11.0
+  ],
+  "expected_volume": 1692.0,
+  "volume_tol": 1.0,
+  "expected_euler": 2,
+  "expected_watertight": true,
+  "verify_formats": true,
+  "verify_3mf": true,
+  "skip_live_oracle": true
+}

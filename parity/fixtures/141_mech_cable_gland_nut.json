@@ -1,0 +1,18 @@
+{
+  "scad": "// Hexagonal PG-style cable gland nut with slotted collet fingers\ndifference() {\n    union() {\n        // Hex nut base\n        cylinder(h = 7, r = 13, $fn = 6);\n        // Tapered strain-relief collet dome\n        translate([0, 0, 7]) cylinder(h = 11, r1 = 10.5, r2 = 7.2, $fn = 24);\n    }\n    // Central cable bore\n    translate([0, 0, -1]) cylinder(h = 20, r = 5.0, $fn = 24);\n    // 6 radial strain-relief flex slots on upper collet\n    for (k = [0 : 5]) {\n        rotate([0, 0, k * 60])\n        translate([7, 0, 13.5])\n            cube([8, 1.8, 11], center = true);\n    }\n}\n",
+  "expected_watertight": true,
+  "expected_min": [
+    -13.0,
+    -11.26,
+    0.0
+  ],
+  "expected_max": [
+    13.0,
+    11.26,
+    18.0
+  ],
+  "expected_volume": 3983.114,
+  "volume_tol": 59.747,
+  "bbox_tol": 0.05,
+  "expected_euler": 0
+}

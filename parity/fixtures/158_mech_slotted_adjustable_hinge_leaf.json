@@ -1,0 +1,18 @@
+{
+  "scad": "// 3-knuckle hinge leaf with pin bore and mounting slots\ndifference() {\n    union() {\n        // Flat hinge leaf plate\n        translate([0, -24, 0]) cube([26, 48, 4]);\n        // 3 barrel knuckles along X = 0\n        for (y = [-18, 0, 18]) {\n            translate([0, y, 4]) rotate([90, 0, 0]) cylinder(h = 10, r = 4.5, center = true, $fn = 20);\n        }\n    }\n    // Continuous hinge pin bore\n    translate([0, 0, 4]) rotate([90, 0, 0]) cylinder(h = 54, r = 2.1, center = true, $fn = 18);\n    // 2 adjustable mounting slots\n    for (y = [-12, 12]) {\n        translate([15, y, -1])\n        hull() {\n            translate([-3.5, 0, 0]) cylinder(h = 6, r = 2.1, $fn = 16);\n            translate([3.5, 0, 0]) cylinder(h = 6, r = 2.1, $fn = 16);\n        }\n    }\n}\n",
+  "expected_watertight": true,
+  "expected_min": [
+    -4.5,
+    -24.0,
+    -0.5
+  ],
+  "expected_max": [
+    26.0,
+    24.0,
+    8.5
+  ],
+  "expected_volume": 5606.992,
+  "volume_tol": 84.105,
+  "bbox_tol": 0.05,
+  "expected_euler": -8
+}

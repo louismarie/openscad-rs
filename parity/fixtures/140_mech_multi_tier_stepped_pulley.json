@@ -1,0 +1,19 @@
+{
+  "scad": "// 3-tier stepped V-belt drive pulley with keyway shaft bore\ndifference() {\n    rotate_extrude($fn = 36)\n        polygon([\n            [5, 0], [22, 0], [22, 2], [18, 4.5], [22, 7], [22, 9],\n            [17, 9], [17, 11], [13.5, 13.5], [17, 16], [17, 18],\n            [12.5, 18], [12.5, 20], [9.5, 22.5], [12.5, 25], [12.5, 27],\n            [5, 27]\n        ]);\n    // Keyway slot along full bore height\n    translate([4.5, -1.5, -1]) cube([3.0, 3.0, 29]);\n}\n",
+  "expected_watertight": true,
+  "verify_formats": true,
+  "expected_min": [
+    -22.0,
+    -22.0,
+    0.0
+  ],
+  "expected_max": [
+    22.0,
+    22.0,
+    27.0
+  ],
+  "expected_volume": 21123.972,
+  "volume_tol": 316.86,
+  "bbox_tol": 0.05,
+  "expected_euler": 0
+}

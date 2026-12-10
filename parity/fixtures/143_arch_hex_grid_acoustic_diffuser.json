@@ -1,0 +1,18 @@
+{
+  "scad": "// Quadratic-residue hex-grid acoustic diffuser panel\ncols = 6;\nrows = 5;\nr_hex = 4.6;\ndx = r_hex * 1.85;\ndy = r_hex * 1.62;\n\n// Rigid backing plate\ntranslate([-6, -6, 0]) cube([cols * dx + 10, rows * dy + 10, 2.5]);\n// Stepped hexagonal resonator columns (QRD heights mod 7)\nfor (ix = [0 : cols - 1], iy = [0 : rows - 1]) {\n    x = ix * dx + (iy % 2) * (dx / 2);\n    y = iy * dy;\n    qrd = ((ix * ix + iy * iy) % 7) + 1;\n    h = 3.0 + qrd * 2.2;\n    translate([x, y, 2.0]) cylinder(h = h, r = r_hex * 0.92, $fn = 6);\n}\n",
+  "expected_watertight": true,
+  "expected_min": [
+    -6.0,
+    -6.0,
+    0.0
+  ],
+  "expected_max": [
+    55.06,
+    41.26,
+    20.4
+  ],
+  "expected_volume": 24523.735,
+  "volume_tol": 367.856,
+  "bbox_tol": 0.05,
+  "expected_euler": 2
+}

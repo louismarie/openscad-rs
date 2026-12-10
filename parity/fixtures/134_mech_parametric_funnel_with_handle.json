@@ -1,0 +1,18 @@
+{
+  "scad": "// Parametric funnel with spout, rim lip, and side handle\nunion() {\n    rotate_extrude($fn = 36)\n        polygon([\n            [4.0, 0], [5.8, 0],\n            [5.8, 14], [22.0, 34],\n            [24.0, 34], [24.0, 36.5],\n            [20.2, 36.5], [20.2, 34],\n            [4.0, 14]\n        ]);\n    // Side hanging loop handle\n    translate([21.5, 0, 30])\n    difference() {\n        hull() {\n            cylinder(h = 4, r = 4.5, $fn = 18);\n            translate([10, 0, 0]) cylinder(h = 4, r = 4.5, $fn = 18);\n        }\n        translate([5, 0, -1]) cylinder(h = 6, r = 2.6, $fn = 16);\n    }\n}\n",
+  "expected_watertight": true,
+  "expected_min": [
+    -24.0,
+    -24.0,
+    0.0
+  ],
+  "expected_max": [
+    36.0,
+    24.0,
+    36.5
+  ],
+  "expected_volume": 5479.738,
+  "volume_tol": 82.196,
+  "bbox_tol": 0.05,
+  "expected_euler": -2
+}
