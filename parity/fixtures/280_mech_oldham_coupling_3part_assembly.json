@@ -1,0 +1,26 @@
+{
+  "scad": "$fn = 24;\n// Part 1: Drive hub with X-axis tongue\ncolor(\"steelblue\")\n    difference() {\n        union() {\n            cylinder(h = 10, r = 14);\n            translate([-12, -3, 10]) cube([24, 6, 4]);\n        }\n        translate([0, 0, -1]) cylinder(h = 12, r = 4);\n    }\n// Part 2: Floating slotted center disc\ncolor(\"orange\")\n    translate([0, 0, 18])\n    difference() {\n        cylinder(h = 8, r = 14);\n        translate([-15, -3.2, -1]) cube([30, 6.4, 4.5]);\n        translate([-3.2, -15, 4.5]) cube([6.4, 30, 4.5]);\n    }\n// Part 3: Driven hub with Y-axis tongue\ncolor(\"seagreen\")\n    translate([0, 0, 32])\n    difference() {\n        union() {\n            translate([0, 0, 4]) cylinder(h = 10, r = 14);\n            translate([-3, -12, 0]) cube([6, 24, 4]);\n        }\n        translate([0, 0, 3]) cylinder(h = 12, r = 4);\n    }\n",
+  "expected_euler": -2,
+  "expected_watertight": true,
+  "expected_bom_parts": 3,
+  "verify_plate": true,
+  "plate_bed": "220x220",
+  "plate_spacing": 4.0,
+  "expected_plate_all_fit": true,
+  "expected_plate_parts": 3,
+  "expected_plate_overflows": 0,
+  "expected_plate_floating_eliminated": 2,
+  "bbox_tol": 0.05,
+  "expected_min": [
+    -14.0,
+    -14.0,
+    0.0
+  ],
+  "expected_max": [
+    14.0,
+    14.0,
+    46.0
+  ],
+  "expected_volume": 15881.974,
+  "volume_tol": 238.23
+}

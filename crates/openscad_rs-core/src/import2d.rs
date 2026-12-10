@@ -82,6 +82,32 @@ pub fn center_geometry_2d(geom: &mut Geometry2D) {
     }
 }
 
+/// Apply OpenSCAD's DXF `origin` and `scale` transformation: `p' = (p - origin) * scale`.
+pub fn transform_geometry_2d(geom: &mut Geometry2D, origin: Vec2, scale: f64) {
+    if !scale.is_finite() || scale.abs() < 1e-15 {
+        return;
+    }
+    let flip = scale < 0.0;
+    for poly in &mut geom.polygons {
+        for p in &mut poly.outer {
+            p.0 = (p.0 - origin.0) * scale;
+            p.1 = (p.1 - origin.1) * scale;
+        }
+        if flip {
+            poly.outer.reverse();
+        }
+        for h in &mut poly.holes {
+            for p in h.iter_mut() {
+                p.0 = (p.0 - origin.0) * scale;
+                p.1 = (p.1 - origin.1) * scale;
+            }
+            if flip {
+                h.reverse();
+            }
+        }
+    }
+}
+
 // ============================================================================
 // ASCII DXF 2D Importer
 // ============================================================================
@@ -445,6 +471,68 @@ pub fn import_dxf(
                     closed_rings.push(ring);
                 }
             }
+            "ELLIPSE" => {
+                let (mut cx, mut cy, mut mx, mut my) = (0.0, 0.0, 0.0, 0.0);
+                let (mut ratio, mut t0, mut t1) = (1.0, 0.0, 2.0 * PI);
+                for &(c, v) in record {
+                    match c {
+                        10 => cx = parse_finite_f64(v).unwrap_or(cx),
+                        20 => cy = parse_finite_f64(v).unwrap_or(cy),
+                        11 => mx = parse_finite_f64(v).unwrap_or(mx),
+                        21 => my = parse_finite_f64(v).unwrap_or(my),
+                        40 => ratio = parse_finite_f64(v).unwrap_or(ratio),
+                        41 => t0 = parse_finite_f64(v).unwrap_or(t0),
+                        42 => t1 = parse_finite_f64(v).unwrap_or(t1),
+                        _ => {}
+                    }
+                }
+                let rx = mx.hypot(my);
+                let ry = rx * ratio.abs();
+                if rx > 1e-9 && ry > 1e-9 && rx.is_finite() && ry.is_finite() {
+                    let rot = my.atan2(mx);
+                    let (sin_r, cos_r) = rot.sin_cos();
+                    let mut span = t1 - t0;
+                    if span <= 1e-9 {
+                        span += 2.0 * PI;
+                    }
+                    let full_seg = fragments_for_radius(rx.max(ry), fn_val, fa, fs);
+                    let is_full = span >= 2.0 * PI - 1e-4;
+                    if is_full {
+                        bump_points(&mut total_pts, full_seg)?;
+                        let mut ring = Vec::with_capacity(full_seg);
+                        for k in 0..full_seg {
+                            let ang = 2.0 * PI * (k as f64) / (full_seg as f64);
+                            let (sa, ca) = ang.sin_cos();
+                            let lx = rx * ca;
+                            let ly = ry * sa;
+                            ring.push(Vec2(
+                                cx + cos_r * lx - sin_r * ly,
+                                cy + sin_r * lx + cos_r * ly,
+                            ));
+                        }
+                        closed_rings.push(ring);
+                    } else {
+                        let steps = ((full_seg as f64) * span / (2.0 * PI))
+                            .ceil()
+                            .clamp(2.0, 512.0) as usize;
+                        bump_points(&mut total_pts, steps + 1)?;
+                        let eval_pt = |ang: f64| -> Vec2 {
+                            let (sa, ca) = ang.sin_cos();
+                            let lx = rx * ca;
+                            let ly = ry * sa;
+                            Vec2(cx + cos_r * lx - sin_r * ly, cy + sin_r * lx + cos_r * ly)
+                        };
+                        let mut prev = eval_pt(t0);
+                        for k in 1..=steps {
+                            let cur = eval_pt(t0 + span * (k as f64) / (steps as f64));
+                            if (cur.0 - prev.0).hypot(cur.1 - prev.1) > 1e-9 {
+                                open_segments.push((prev, cur));
+                            }
+                            prev = cur;
+                        }
+                    }
+                }
+            }
             _ => {}
         }
 
@@ -684,6 +772,7 @@ pub fn import_svg(
     let mut svg_viewbox: Option<[f64; 4]> = None;
 
     let mut transform_stack: Vec<Affine2D> = vec![Affine2D::identity()];
+    let mut skip_stack: Vec<bool> = vec![false];
     // Each SVG shape element keeps its own subpath group so even-odd holes apply within a
     // single `<path>`, while distinct SVG elements union (matching upstream OpenSCAD).
     let mut elem_groups: Vec<Vec<Vec<Vec2>>> = Vec::new();
@@ -752,6 +841,9 @@ pub fn import_svg(
             if transform_stack.len() > 1 {
                 transform_stack.pop();
             }
+            if skip_stack.len() > 1 {
+                skip_stack.pop();
+            }
             continue;
         }
 
@@ -775,6 +867,24 @@ pub fn import_svg(
             .last()
             .copied()
             .unwrap_or_else(Affine2D::identity);
+        let parent_skip = skip_stack.last().copied().unwrap_or(false);
+        let is_non_rendered_tag = matches!(
+            tag.as_str(),
+            "defs"
+                | "clippath"
+                | "mask"
+                | "symbol"
+                | "title"
+                | "desc"
+                | "metadata"
+                | "style"
+                | "pattern"
+                | "marker"
+        );
+        let is_display_none = attrs
+            .get("display")
+            .is_some_and(|v| v.trim().eq_ignore_ascii_case("none"));
+        let skip_here = parent_skip || is_non_rendered_tag || is_display_none;
         let local_xform = attrs
             .get("transform")
             .map(|t| parse_svg_transform(t))
@@ -795,7 +905,7 @@ pub fn import_svg(
             if svg_viewbox.is_none() {
                 svg_viewbox = attrs.get("viewBox").and_then(|s| parse_svg_viewbox(s));
             }
-        } else {
+        } else if !skip_here {
             let mut local_rings: Vec<Vec<Vec2>> = Vec::new();
             match tag.as_str() {
                 "rect" => {
@@ -921,6 +1031,7 @@ pub fn import_svg(
 
         if !self_closing {
             transform_stack.push(xform);
+            skip_stack.push(skip_here);
         }
     }
 
@@ -1235,38 +1346,50 @@ fn scan_svg_number(s: &str, start: usize) -> Option<(f64, usize)> {
     Some((num, i))
 }
 
-#[derive(Debug, Clone, Copy)]
-enum PathToken {
-    Cmd(char),
-    Num(f64),
-}
-
-fn tokenize_svg_path(d: &str) -> Vec<PathToken> {
-    let mut tokens = Vec::new();
+fn skip_svg_sep(d: &str, pos: &mut usize) {
     let bytes = d.as_bytes();
     let len = bytes.len();
-    let mut i = 0usize;
-    while i < len {
-        let Some(&b) = bytes.get(i) else {
-            break;
-        };
-        if b.is_ascii_whitespace() || b == b',' {
-            i += 1;
-            continue;
-        }
-        if b.is_ascii_alphabetic() {
-            tokens.push(PathToken::Cmd(char::from(b)));
-            i += 1;
-            continue;
-        }
-        if let Some((num, next_i)) = scan_svg_number(d, i) {
-            tokens.push(PathToken::Num(num));
-            i = next_i;
-        } else {
-            i += 1;
-        }
+    while *pos < len
+        && bytes
+            .get(*pos)
+            .is_some_and(|b| b.is_ascii_whitespace() || *b == b',')
+    {
+        *pos += 1;
     }
-    tokens
+}
+
+fn read_svg_num(d: &str, pos: &mut usize) -> Option<f64> {
+    skip_svg_sep(d, pos);
+    let (num, next_pos) = scan_svg_number(d, *pos)?;
+    *pos = next_pos;
+    Some(num)
+}
+
+/// Read an SVG 1.1 elliptical arc flag (`0` or `1`), supporting packed flags like `A 10 10 0 0120 10`.
+fn read_svg_flag(d: &str, pos: &mut usize) -> Option<bool> {
+    skip_svg_sep(d, pos);
+    match d.as_bytes().get(*pos) {
+        Some(&b'0') => {
+            *pos += 1;
+            Some(false)
+        }
+        Some(&b'1') => {
+            *pos += 1;
+            Some(true)
+        }
+        _ => None,
+    }
+}
+
+pub(crate) fn parse_svg_path_d_subpaths(
+    d: &str,
+    scale_hint: f64,
+    fn_val: f64,
+    fa: f64,
+    fs: f64,
+    total_pts: &mut usize,
+) -> ScadResult<Vec<Vec<Vec2>>> {
+    parse_svg_path_d(d, scale_hint, fn_val, fa, fs, total_pts)
 }
 
 fn parse_svg_path_d(
@@ -1277,7 +1400,8 @@ fn parse_svg_path_d(
     fs: f64,
     total_pts: &mut usize,
 ) -> ScadResult<Vec<Vec<Vec2>>> {
-    let tokens = tokenize_svg_path(d);
+    let bytes = d.as_bytes();
+    let len = bytes.len();
     let mut out_rings: Vec<Vec<Vec2>> = Vec::new();
     let mut current: Vec<Vec2> = Vec::new();
 
@@ -1286,7 +1410,7 @@ fn parse_svg_path_d(
     let mut last_cubic_ctrl: Option<Vec2> = None;
     let mut last_quad_ctrl: Option<Vec2> = None;
     let mut cmd = '\0';
-    let mut idx = 0usize;
+    let mut pos = 0usize;
 
     let curve_steps = |chord: f64| -> usize {
         if fn_val > 0.0 {
@@ -1296,22 +1420,20 @@ fn parse_svg_path_d(
         }
     };
 
-    let read_num = |tokens: &[PathToken], idx: &mut usize| -> Option<f64> {
-        if let Some(PathToken::Num(n)) = tokens.get(*idx) {
-            *idx += 1;
-            Some(*n)
-        } else {
-            None
+    while pos < len {
+        skip_svg_sep(d, &mut pos);
+        if pos >= len {
+            break;
         }
-    };
-
-    while idx < tokens.len() {
-        if let Some(PathToken::Cmd(c)) = tokens.get(idx) {
-            cmd = *c;
-            idx += 1;
-        } else if cmd == '\0' {
-            idx += 1;
-            continue;
+        let start_pos = pos;
+        if let Some(&b) = bytes.get(pos) {
+            if b.is_ascii_alphabetic() {
+                cmd = char::from(b);
+                pos += 1;
+            } else if cmd == '\0' {
+                pos += 1;
+                continue;
+            }
         }
 
         match cmd {
@@ -1321,10 +1443,10 @@ fn parse_svg_path_d(
                 } else {
                     current.clear();
                 }
-                let Some(x) = read_num(&tokens, &mut idx) else {
+                let Some(x) = read_svg_num(d, &mut pos) else {
                     break;
                 };
-                let Some(y) = read_num(&tokens, &mut idx) else {
+                let Some(y) = read_svg_num(d, &mut pos) else {
                     break;
                 };
                 cur = if cmd == 'm' {
@@ -1341,11 +1463,11 @@ fn parse_svg_path_d(
                 cmd = if cmd == 'm' { 'l' } else { 'L' };
             }
             'L' | 'l' => {
-                let Some(x) = read_num(&tokens, &mut idx) else {
+                let Some(x) = read_svg_num(d, &mut pos) else {
                     cmd = '\0';
                     continue;
                 };
-                let Some(y) = read_num(&tokens, &mut idx) else {
+                let Some(y) = read_svg_num(d, &mut pos) else {
                     break;
                 };
                 cur = if cmd == 'l' {
@@ -1359,7 +1481,7 @@ fn parse_svg_path_d(
                 last_quad_ctrl = None;
             }
             'H' | 'h' => {
-                let Some(x) = read_num(&tokens, &mut idx) else {
+                let Some(x) = read_svg_num(d, &mut pos) else {
                     cmd = '\0';
                     continue;
                 };
@@ -1374,7 +1496,7 @@ fn parse_svg_path_d(
                 last_quad_ctrl = None;
             }
             'V' | 'v' => {
-                let Some(y) = read_num(&tokens, &mut idx) else {
+                let Some(y) = read_svg_num(d, &mut pos) else {
                     cmd = '\0';
                     continue;
                 };
@@ -1390,12 +1512,12 @@ fn parse_svg_path_d(
             }
             'C' | 'c' => {
                 let (Some(x1), Some(y1), Some(x2), Some(y2), Some(x), Some(y)) = (
-                    read_num(&tokens, &mut idx),
-                    read_num(&tokens, &mut idx),
-                    read_num(&tokens, &mut idx),
-                    read_num(&tokens, &mut idx),
-                    read_num(&tokens, &mut idx),
-                    read_num(&tokens, &mut idx),
+                    read_svg_num(d, &mut pos),
+                    read_svg_num(d, &mut pos),
+                    read_svg_num(d, &mut pos),
+                    read_svg_num(d, &mut pos),
+                    read_svg_num(d, &mut pos),
+                    read_svg_num(d, &mut pos),
                 ) else {
                     cmd = '\0';
                     continue;
@@ -1429,10 +1551,10 @@ fn parse_svg_path_d(
             }
             'S' | 's' => {
                 let (Some(x2), Some(y2), Some(x), Some(y)) = (
-                    read_num(&tokens, &mut idx),
-                    read_num(&tokens, &mut idx),
-                    read_num(&tokens, &mut idx),
-                    read_num(&tokens, &mut idx),
+                    read_svg_num(d, &mut pos),
+                    read_svg_num(d, &mut pos),
+                    read_svg_num(d, &mut pos),
+                    read_svg_num(d, &mut pos),
                 ) else {
                     cmd = '\0';
                     continue;
@@ -1465,10 +1587,10 @@ fn parse_svg_path_d(
             }
             'Q' | 'q' => {
                 let (Some(x1), Some(y1), Some(x), Some(y)) = (
-                    read_num(&tokens, &mut idx),
-                    read_num(&tokens, &mut idx),
-                    read_num(&tokens, &mut idx),
-                    read_num(&tokens, &mut idx),
+                    read_svg_num(d, &mut pos),
+                    read_svg_num(d, &mut pos),
+                    read_svg_num(d, &mut pos),
+                    read_svg_num(d, &mut pos),
                 ) else {
                     cmd = '\0';
                     continue;
@@ -1496,7 +1618,7 @@ fn parse_svg_path_d(
                 last_cubic_ctrl = None;
             }
             'T' | 't' => {
-                let (Some(x), Some(y)) = (read_num(&tokens, &mut idx), read_num(&tokens, &mut idx))
+                let (Some(x), Some(y)) = (read_svg_num(d, &mut pos), read_svg_num(d, &mut pos))
                 else {
                     cmd = '\0';
                     continue;
@@ -1532,16 +1654,19 @@ fn parse_svg_path_d(
                     Some(x),
                     Some(y),
                 ) = (
-                    read_num(&tokens, &mut idx),
-                    read_num(&tokens, &mut idx),
-                    read_num(&tokens, &mut idx),
-                    read_num(&tokens, &mut idx),
-                    read_num(&tokens, &mut idx),
-                    read_num(&tokens, &mut idx),
-                    read_num(&tokens, &mut idx),
+                    read_svg_num(d, &mut pos),
+                    read_svg_num(d, &mut pos),
+                    read_svg_num(d, &mut pos),
+                    read_svg_flag(d, &mut pos),
+                    read_svg_flag(d, &mut pos),
+                    read_svg_num(d, &mut pos),
+                    read_svg_num(d, &mut pos),
                 )
                 else {
                     cmd = '\0';
+                    if pos == start_pos {
+                        pos += 1;
+                    }
                     continue;
                 };
                 let rel = cmd == 'a';
@@ -1556,8 +1681,8 @@ fn parse_svg_path_d(
                     rx.abs(),
                     ry.abs(),
                     x_rot,
-                    large_arc != 0.0,
-                    sweep != 0.0,
+                    large_arc,
+                    sweep,
                     scale_hint,
                     fn_val,
                     fa,
@@ -1582,7 +1707,13 @@ fn parse_svg_path_d(
             }
             _ => {
                 cmd = '\0';
+                if pos == start_pos {
+                    pos += 1;
+                }
             }
+        }
+        if pos == start_pos {
+            pos += 1;
         }
     }
 

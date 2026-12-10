@@ -1,0 +1,13 @@
+{
+  "mode": "2d",
+  "scad": "$fn = 16;\nprojection(cut = true)\n    difference() {\n        union() {\n            cube([48, 22, 12], center = true);\n            for (x = [-20 : 8 : 20])\n                translate([x, 0, 0])\n                    cube([2.4, 30, 12], center = true);\n        }\n        for (ix = [-16, -8, 0, 8, 16], iy = [-5.5, 5.5])\n            translate([ix, iy, 0])\n                cylinder(h = 16, r = 2.1, center = true);\n    }\n",
+  "bbox_tol": 0.05,
+  "expected_bbox_2d": [
+    -24.0,
+    -15.0,
+    24.0,
+    15.0
+  ],
+  "expected_area_2d": 1036.189,
+  "volume_tol": 15.543
+}

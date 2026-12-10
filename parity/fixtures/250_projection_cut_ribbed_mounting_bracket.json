@@ -1,0 +1,13 @@
+{
+  "mode": "2d",
+  "scad": "$fn = 20;\nprojection(cut = true)\n    translate([0, 0, -8])\n    difference() {\n        union() {\n            cube([36, 24, 5]);\n            cube([6, 24, 26]);\n            // Twin triangular gusset ribs\n            for (y = [2, 19])\n                translate([6, y, 5])\n                    linear_extrude(height = 18, scale = [0.1, 1.0])\n                        square([20, 3]);\n        }\n        for (y = [7, 17])\n            translate([-1, y, 8])\n                rotate([0, 90, 0])\n                    cylinder(h = 10, r = 2.2);\n    }\n",
+  "bbox_tol": 0.05,
+  "expected_bbox_2d": [
+    0.0,
+    0.0,
+    23.0,
+    24.0
+  ],
+  "expected_area_2d": 192.0,
+  "volume_tol": 2.88
+}

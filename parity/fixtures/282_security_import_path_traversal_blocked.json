@@ -1,0 +1,5 @@
+{
+  "scad": "import(\"../outside_secret.stl\");\n",
+  "expected_error": "path confinement violation",
+  "skip_live_oracle": true
+}

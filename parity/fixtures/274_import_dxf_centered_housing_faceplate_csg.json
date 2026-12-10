@@ -1,0 +1,21 @@
+{
+  "scad": "$fn = 20;\ndifference() {\n    union() {\n        linear_extrude(height = 4) import(\"faceplate.dxf\", origin = [32, 24], $fn = 20);\n        difference() {\n            translate([-22, -14, 0]) cube([44, 28, 9]);\n            translate([-19, -11, -1]) cube([38, 22, 12]);\n        }\n    }\n    translate([-24, 0, 6.5]) rotate([0, 90, 0]) cylinder(h = 48, r = 1.5, $fn = 16);\n}\n",
+  "files": {
+    "faceplate.dxf": "  0\nSECTION\n  2\nHEADER\n  9\n$ACADVER\n  1\nAC1009\n  9\n$INSUNITS\n 70\n4\n  9\n$MEASUREMENT\n 70\n1\n  0\nENDSEC\n  0\nSECTION\n  2\nENTITIES\n  0\nLWPOLYLINE\n  8\n0\n 90\n4\n 70\n1\n 10\n10.000000\n 20\n10.000000\n 10\n54.000000\n 20\n10.000000\n 10\n54.000000\n 20\n38.000000\n 10\n10.000000\n 20\n38.000000\n  0\nLWPOLYLINE\n  8\n0\n 90\n4\n 70\n1\n 10\n22.000000\n 20\n20.000000\n 10\n42.000000\n 20\n20.000000\n 10\n42.000000\n 20\n28.000000\n 10\n22.000000\n 20\n28.000000\n  0\nCIRCLE\n  8\n0\n 10\n16.000000\n 20\n16.000000\n 40\n1.600000\n  0\nCIRCLE\n  8\n0\n 10\n48.000000\n 20\n16.000000\n 40\n1.600000\n  0\nCIRCLE\n  8\n0\n 10\n48.000000\n 20\n32.000000\n 40\n1.600000\n  0\nCIRCLE\n  8\n0\n 10\n16.000000\n 20\n32.000000\n 40\n1.600000\n  0\nENDSEC\n  0\nEOF\n"
+  },
+  "expected_euler": -12,
+  "expected_watertight": true,
+  "bbox_tol": 0.05,
+  "expected_min": [
+    -22.0,
+    -14.0,
+    0.0
+  ],
+  "expected_max": [
+    22.0,
+    14.0,
+    9.0
+  ],
+  "expected_volume": 6100.097,
+  "volume_tol": 91.501
+}

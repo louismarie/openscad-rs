@@ -4,11 +4,10 @@ use crate::error::{ScadError, ScadResult};
 use crate::export::{import_obj, import_off, import_stl};
 use crate::extrude::{linear_extrude, rotate_extrude};
 use crate::geom2d::{
-    difference_2d_polygons, intersection_2d_polygons, offset_2d, project_mesh_to_2d,
-    union_2d_if_overlapping,
+    difference_2d_polygons, intersection_2d_polygons, offset_2d, union_2d_if_overlapping,
 };
 use crate::hull::{convex_hull_2d, convex_hull_3d};
-use crate::import2d::{center_geometry_2d, import_dxf, import_svg};
+use crate::import2d::{center_geometry_2d, import_dxf, import_svg, transform_geometry_2d};
 use crate::import3mf::import_3mf;
 use crate::math::{deg_to_rad, rad_to_deg, Aabb, Mat4, Vec2, Vec3};
 use crate::mesh::TriangleMesh;
@@ -18,6 +17,7 @@ use crate::primitives::{
     fragments_for_radius, make_box, make_circle, make_cylinder_full, make_polygon, make_polyhedron,
     make_sphere, make_square, Geometry2D,
 };
+use crate::projection::project_solids_to_2d;
 use crate::roof::{roof_extrude, RoofMethod};
 use crate::surface::make_surface_from_dat;
 use crate::text::{make_text_2d, measure_text_2d, TextParams};
@@ -1563,6 +1563,17 @@ impl Evaluator {
                     .and_then(Value::as_bool)
                     .unwrap_or(false);
                 let dpi = named.get("dpi").and_then(Value::as_num).unwrap_or(72.0);
+                let scale = named.get("scale").and_then(Value::as_num).unwrap_or(1.0);
+                let origin = named
+                    .get("origin")
+                    .and_then(|v| match v {
+                        Value::Vector(list) => Some(Vec2(
+                            list.first().and_then(Value::as_num).unwrap_or(0.0),
+                            list.get(1).and_then(Value::as_num).unwrap_or(0.0),
+                        )),
+                        _ => None,
+                    })
+                    .unwrap_or(Vec2(0.0, 0.0));
                 let (_, _, bytes) = self.resolve_file_bytes(file_path)?;
                 let ext = Path::new(file_path)
                     .extension()
@@ -1571,6 +1582,12 @@ impl Evaluator {
                 match ext.as_deref() {
                     Some("dxf") => {
                         let mut g2d = import_dxf(&bytes, layer, fn_val, fa, fs)?;
+                        if origin.0.abs() > 1e-12
+                            || origin.1.abs() > 1e-12
+                            || (scale - 1.0).abs() > 1e-12
+                        {
+                            transform_geometry_2d(&mut g2d, origin, scale);
+                        }
                         if center {
                             center_geometry_2d(&mut g2d);
                         }
@@ -1938,8 +1955,7 @@ impl Evaluator {
                         _ => None,
                     })
                     .collect();
-                let merged = csg_union_many(solids);
-                let g2d = project_mesh_to_2d(&merged, cut);
+                let g2d = project_solids_to_2d(&solids, cut);
                 if g2d.is_empty() {
                     Ok(Vec::new())
                 } else {

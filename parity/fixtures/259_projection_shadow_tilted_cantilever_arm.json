@@ -1,0 +1,13 @@
+{
+  "mode": "2d",
+  "scad": "$fn = 20;\nprojection(cut = false)\n    rotate([0, 30, 0])\n        union() {\n            translate([0, -5, 0]) cube([32, 10, 4]);\n            cylinder(h = 8, r = 6, center = true);\n            translate([32, 0, 0]) cylinder(h = 8, r = 6, center = true);\n        }\n",
+  "bbox_tol": 0.05,
+  "expected_bbox_2d": [
+    -7.2,
+    -6.0,
+    34.91,
+    6.0
+  ],
+  "expected_area_2d": 436.646,
+  "volume_tol": 6.55
+}

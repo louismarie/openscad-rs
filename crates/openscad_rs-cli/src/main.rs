@@ -2,7 +2,7 @@
 
 use clap::{Parser, Subcommand, ValueEnum};
 use openscad_rs_core::{
-    analyze_mesh, arrange_build_plate, build_assembly_bom, check_printability,
+    analyze_geometry_2d, analyze_mesh, arrange_build_plate, build_assembly_bom, check_printability,
     compile_scad_file_ordered, export_3mf, export_dxf, export_obj, export_off, export_stl_ascii,
     export_stl_binary, export_svg, extract_customizer_params, parse_bed_spec, parse_camera,
     parse_define_arg, parse_imgsize, parse_projection, parse_shading, render_contact_sheet_png,
@@ -1266,12 +1266,15 @@ fn run(cli: Cli) -> Result<(), String> {
 
     if cli.stats || cli.output.is_none() {
         let metrics = analyze_mesh(&compiled.mesh);
+        let metrics_2d =
+            (!compiled.geometry_2d.is_empty()).then(|| analyze_geometry_2d(&compiled.geometry_2d));
         let summary = serde_json::json!({
             "input": input_path.display().to_string(),
             "output": cli.output.as_ref().map(|p| p.display().to_string()),
             "compile_ms": (compile_ms * 1000.0).round() / 1000.0,
             "echoes": compiled.echoes,
             "area_2d": compiled.geometry_2d.total_area(),
+            "metrics_2d": metrics_2d,
             "preview": png_meta,
             "metrics": metrics,
         });
@@ -1450,6 +1453,39 @@ mod tests {
             infer_format(Path::new("a.png"), None),
             ExportFormat::Png
         ));
+        assert!(matches!(
+            infer_format(Path::new("out.bin"), Some(ExportFormat::Dxf)),
+            ExportFormat::Dxf
+        ));
+        assert!(matches!(
+            infer_format(Path::new("out.bin"), Some(ExportFormat::Svg)),
+            ExportFormat::Svg
+        ));
+    }
+
+    #[test]
+    fn test_cli_export_format_dxf_and_svg_flags() {
+        let cli_dxf = Cli::try_parse_from([
+            "openscad-rs",
+            "--export-format",
+            "dxf",
+            "-o",
+            "slice.dxf",
+            "part.scad",
+        ])
+        .unwrap();
+        assert!(matches!(cli_dxf.export_format, Some(ExportFormat::Dxf)));
+
+        let cli_svg = Cli::try_parse_from([
+            "openscad-rs",
+            "--export-format",
+            "svg",
+            "-o",
+            "slice.svg",
+            "part.scad",
+        ])
+        .unwrap();
+        assert!(matches!(cli_svg.export_format, Some(ExportFormat::Svg)));
     }
 
     #[test]
@@ -1553,7 +1589,7 @@ mod tests {
         let lib_clone = lib_path.clone();
         let handle = thread::spawn(move || {
             thread::sleep(Duration::from_millis(80));
-            fs::write(&lib_clone, "W = 25;\n").unwrap();
+            write_atomic(&lib_clone, b"W = 25;\n").unwrap();
         });
 
         run_watch(

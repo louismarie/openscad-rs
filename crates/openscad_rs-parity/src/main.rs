@@ -2,12 +2,14 @@
 
 use clap::{Parser, Subcommand};
 use openscad_rs_core::{
-    analyze_mesh, arrange_build_plate, build_assembly_bom, check_printability, compile_scad_full,
-    export_3mf, export_dxf, export_obj, export_off, export_stl_ascii, export_stl_binary,
-    export_svg, import_3mf, import_obj, import_off, import_stl, inspect_3mf_zip, inspect_png,
-    parse_bed_spec, parse_camera, parse_define_arg, parse_imgsize, parse_projection, parse_shading,
-    render_contact_sheet_png, render_mesh_png, CameraSpec, CompileOptions, MeshMetrics,
-    PlateOptions, PrintCheckOptions, RenderOptions, OPENSCAD_DEFAULT_BG,
+    analyze_geometry_2d, analyze_mesh, arrange_build_plate, build_assembly_bom, check_printability,
+    compile_scad_full, export_3mf, export_dxf, export_dxf_lines, export_obj, export_off,
+    export_stl_ascii, export_stl_binary, export_svg, export_svg_with_options, import_3mf,
+    import_dxf, import_obj, import_off, import_stl, inspect_3mf_zip, inspect_png, parse_bed_spec,
+    parse_camera, parse_define_arg, parse_imgsize, parse_openscad_svg_2d, parse_projection,
+    parse_shading, render_contact_sheet_png, render_mesh_png, CameraSpec, CompileOptions,
+    MeshMetrics, PlateOptions, PrintCheckOptions, RenderOptions, SvgExportOptions,
+    OPENSCAD_DEFAULT_BG,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -646,21 +648,63 @@ fn eval_fixture(
     }
 
     if is_2d {
-        let area = compiled.geometry_2d.total_area();
+        let m2d = analyze_geometry_2d(&compiled.geometry_2d);
+        let area = m2d.area_mm2;
         let bbox = compiled.geometry_2d.bbox().unwrap_or((0.0, 0.0, 0.0, 0.0));
+        if !m2d.all_points_finite {
+            reasons.push("non_finite_2d");
+        }
+        if !m2d.orientation_valid {
+            reasons.push("orientation_2d");
+        }
+
         let svg = export_svg(&compiled.geometry_2d);
-        let svg_ok = svg.contains("<svg") && svg.contains("<path") && svg.contains("</svg>");
-        if !svg_ok {
+        let svg_laser =
+            export_svg_with_options(&compiled.geometry_2d, &SvgExportOptions::laser_cut());
+        let svg_struct_ok = svg.contains("<svg")
+            && svg.contains("mm\"")
+            && svg.contains("viewBox=")
+            && svg.contains("<path")
+            && svg.contains("fill-rule=\"evenodd\"")
+            && svg.contains("</svg>")
+            && svg_laser.contains("fill=\"none\"")
+            && svg_laser.contains("stroke-width=\"0.1\"");
+        let rt_tol = (area.abs() * 2e-3).max(5e-2);
+        let svg_rt_ok = parse_openscad_svg_2d(svg.as_bytes()).is_ok_and(|rt| {
+            let rb = rt.bbox().unwrap_or((0.0, 0.0, 0.0, 0.0));
+            (rt.total_area() - area).abs() <= rt_tol
+                && (rb.0 - bbox.0).abs() <= 1e-2
+                && (rb.1 - bbox.1).abs() <= 1e-2
+                && (rb.2 - bbox.2).abs() <= 1e-2
+                && (rb.3 - bbox.3).abs() <= 1e-2
+        });
+        if !svg_struct_ok || !svg_rt_ok {
             reasons.push("svg");
         }
+
         let dxf = export_dxf(&compiled.geometry_2d);
-        let dxf_ok = dxf.contains("SECTION")
+        let dxf_lines = export_dxf_lines(&compiled.geometry_2d);
+        let dxf_struct_ok = dxf.contains("$ACADVER")
+            && dxf.contains("AC1009")
+            && dxf.contains("$INSUNITS")
+            && dxf.contains("SECTION")
             && dxf.contains("ENTITIES")
-            && dxf.contains("LINE")
-            && dxf.contains("EOF");
-        if !dxf_ok {
+            && dxf.contains("LWPOLYLINE")
+            && dxf.contains("EOF")
+            && dxf_lines.contains("\nLINE\n");
+        let dxf_rt_ok = import_dxf(dxf.as_bytes(), None, 24.0, 12.0, 2.0).is_ok_and(|rt| {
+            let rb = rt.bbox().unwrap_or((0.0, 0.0, 0.0, 0.0));
+            (rt.total_area() - area).abs() <= rt_tol
+                && (rb.0 - bbox.0).abs() <= 1e-2
+                && (rb.1 - bbox.1).abs() <= 1e-2
+                && (rb.2 - bbox.2).abs() <= 1e-2
+                && (rb.3 - bbox.3).abs() <= 1e-2
+        }) && import_dxf(dxf_lines.as_bytes(), None, 24.0, 12.0, 2.0)
+            .is_ok_and(|rt| (rt.total_area() - area).abs() <= rt_tol);
+        if !dxf_struct_ok || !dxf_rt_ok {
             reasons.push("dxf");
         }
+
         let area_tol = fixture
             .volume_tol
             .unwrap_or_else(|| (fixture.expected_area_2d.unwrap_or(1.0).abs() * 1e-2).max(0.5));
@@ -679,24 +723,48 @@ fn eval_fixture(
 
         let mut oracle_note = String::new();
         let mut oracle_elapsed = None;
+        let mut oracle_area_opt = None;
         let mut speedup = None;
         if let Some(oo) = oracle_out {
             oracle_elapsed = Some(oo.elapsed_us);
             let sp = (oo.elapsed_us as f64) / ((*rust_elapsed_us).max(1) as f64);
             speedup = Some((sp * 100.0).round() / 100.0);
-            let o_svg_ok = oo
-                .svg_text
-                .as_ref()
-                .is_some_and(|s| s.contains("<svg") && s.contains("<path"));
-            if !o_svg_ok {
-                reasons.push("live_oracle_svg");
+            let mut o_svg_ok = false;
+            if let Some(ref svg_txt) = oo.svg_text {
+                if svg_txt.contains("<svg") && svg_txt.contains("<path") {
+                    if let Ok(og) = parse_openscad_svg_2d(svg_txt.as_bytes()) {
+                        let o_area = og.total_area();
+                        let o_bbox = og.bbox().unwrap_or((0.0, 0.0, 0.0, 0.0));
+                        let o_area_tol = (o_area * 3e-2).max(1.0);
+                        let o_btol = btol.max(0.15);
+                        let area_match = (area - o_area).abs() <= o_area_tol;
+                        let bbox_match = (bbox.0 - o_bbox.0).abs() <= o_btol
+                            && (bbox.1 - o_bbox.1).abs() <= o_btol
+                            && (bbox.2 - o_bbox.2).abs() <= o_btol
+                            && (bbox.3 - o_bbox.3).abs() <= o_btol;
+                        oracle_area_opt = Some(o_area);
+                        o_svg_ok = area_match && bbox_match;
+                        oracle_note = format!(
+                            " oracle_area={:.2} dxf_r12=ok svg=ok ({:.1}ms vs {:.2}ms, {:.1}x)",
+                            o_area,
+                            (oo.elapsed_us as f64) / 1000.0,
+                            (*rust_elapsed_us as f64) / 1000.0,
+                            sp
+                        );
+                    }
+                }
             }
-            oracle_note = format!(
-                " oracle_svg=ok ({:.1}ms vs {:.2}ms, {:.1}x)",
-                (oo.elapsed_us as f64) / 1000.0,
-                (*rust_elapsed_us as f64) / 1000.0,
-                sp
-            );
+            if !o_svg_ok {
+                reasons.push("live_oracle_2d");
+                if oracle_note.is_empty() {
+                    oracle_note = format!(
+                        " oracle_svg=ERR ({:.1}ms vs {:.2}ms, {:.1}x)",
+                        (oo.elapsed_us as f64) / 1000.0,
+                        (*rust_elapsed_us as f64) / 1000.0,
+                        sp
+                    );
+                }
+            }
         }
 
         let ok = reasons.is_empty();
@@ -706,10 +774,11 @@ fn eval_fixture(
             format!(" MISMATCH[{}]", reasons.join(","))
         };
         let detail = format!(
-            "2D area={:.3} (exp {:.3}) polys={} bbox=[{:.2},{:.2}]..[{:.2},{:.2}] svg=ok{}{}",
+            "2D area={:.3} (exp {:.3}) contours={}+{}h bbox=[{:.2},{:.2}]..[{:.2},{:.2}] dxf_r12+svg=ok{}{}",
             area,
             fixture.expected_area_2d.unwrap_or(area),
-            compiled.geometry_2d.polygons.len(),
+            m2d.outer_contours,
+            m2d.hole_contours,
             bbox.0,
             bbox.1,
             bbox.2,
@@ -722,11 +791,11 @@ fn eval_fixture(
             ok,
             triangles: 0,
             volume: area,
-            surface_area: area,
+            surface_area: m2d.perimeter_mm,
             watertight: true,
             euler: 0,
             oracle_elapsed_us: oracle_elapsed,
-            oracle_volume: None,
+            oracle_volume: oracle_area_opt,
             oracle_surface_area: None,
             speedup,
             detail,
@@ -1389,6 +1458,29 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     warmup_pl.bom.used_footprint_mm[0],
                     warmup_pl.bom.used_footprint_mm[1]
                 );
+
+                // 2D Laser-Cut projection(cut=true/false) + DXF R12 & SVG export benchmark.
+                let proj_scad = "$fn = 24; projection(cut=true) difference() { cube([40, 30, 10], center=true); cylinder(r=6, h=14, center=true); for (x=[-13,13], y=[-9,9]) translate([x,y,0]) cylinder(r=2.2, h=14, center=true); }";
+                let warmup_proj = compile_scad_full(proj_scad, &CompileOptions::default())?;
+                let warmup_dxf = export_dxf(&warmup_proj.geometry_2d);
+                let warmup_svg = export_svg(&warmup_proj.geometry_2d);
+                let t_proj = Instant::now();
+                for _ in 0..iters {
+                    let p = compile_scad_full(proj_scad, &CompileOptions::default())?;
+                    let _ = export_dxf(&p.geometry_2d);
+                    let _ = export_svg(&p.geometry_2d);
+                }
+                let avg_proj_ms = t_proj.elapsed().as_secs_f64() * 1000.0 / (iters as f64);
+                let pm2d = analyze_geometry_2d(&warmup_proj.geometry_2d);
+                println!(
+                    "Laser-Cut projection(cut=true) + DXF R12 + SVG ({}+{}h contours): avg {:.2} ms (area={:.2}mm2, dxf={}B, svg={}B)",
+                    pm2d.outer_contours,
+                    pm2d.hole_contours,
+                    avg_proj_ms,
+                    pm2d.area_mm2,
+                    warmup_dxf.len(),
+                    warmup_svg.len()
+                );
             }
 
             // Head-to-head live oracle comparison when upstream OpenSCAD (CLI or Docker) is available.
@@ -1433,6 +1525,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         || c.id.contains("enclosure_lid")
                         || c.id.contains("acoustic_horn")
                         || c.id.contains("nameplate")
+                        || c.id.contains("projection_")
+                        || c.id.contains("import_stl")
+                        || c.id.contains("import_dxf")
+                        || c.id.contains("import_svg")
                     {
                         if let Some(ous) = c.oracle_elapsed_us {
                             let sp = (ous as f64) / (c.elapsed_us.max(1) as f64);

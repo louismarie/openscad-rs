@@ -19,6 +19,7 @@ pub mod parser;
 pub mod plate;
 pub mod primitives;
 pub mod printability;
+pub mod projection;
 pub mod render;
 pub mod roof;
 pub mod surface;
@@ -38,8 +39,9 @@ pub use eval::{
     Value,
 };
 pub use export::{
-    export_3mf, export_dxf, export_obj, export_off, export_stl_ascii, export_stl_binary,
-    export_svg, import_obj, import_off, import_stl, inspect_3mf_zip,
+    export_3mf, export_dxf, export_dxf_lines, export_dxf_r12, export_obj, export_off,
+    export_stl_ascii, export_stl_binary, export_svg, export_svg_with_options, import_obj,
+    import_off, import_stl, inspect_3mf_zip,
 };
 pub use extrude::{linear_extrude, rotate_extrude, triangulate_polygon_2d};
 pub use geom2d::{
@@ -47,7 +49,7 @@ pub use geom2d::{
     union_2d_polygons,
 };
 pub use hull::{convex_hull_2d, convex_hull_3d};
-pub use import2d::{center_geometry_2d, import_dxf, import_svg};
+pub use import2d::{center_geometry_2d, import_dxf, import_svg, transform_geometry_2d};
 pub use import3mf::import_3mf;
 pub use math::{Aabb, Mat4, Vec2, Vec3};
 pub use mesh::{
@@ -70,6 +72,10 @@ pub use printability::{
     build_assembly_bom, check_printability, AssemblyBom, BomColorGroup, BomPart, BuildPlateFit,
     ComponentSummary, FilamentEstimate, OverhangReport, PrintCheckOptions, PrintIssue,
     PrintabilityReport, WallThicknessReport,
+};
+pub use projection::{
+    analyze_geometry_2d, parse_openscad_svg_2d, project_solids_to_2d, DxfEntityMode,
+    DxfExportOptions, ProjectionMetrics, SvgExportOptions,
 };
 pub use render::{
     encode_png_rgb, inspect_png, parse_camera, parse_imgsize, parse_projection, parse_shading,
@@ -3616,5 +3622,289 @@ COFF 12 8 0
         assert!(am.is_watertight);
         assert!(am.all_vertices_finite);
         assert_close(am.volume, 585.333, 0.5);
+    }
+
+    #[test]
+    fn test_110_projection_cut_nested_contours_and_dxf_r12_svg_laser_export() {
+        // Hollow outer box containing a concentric hollow standoff at Z=0:
+        // outer 40x30 minus cavity 30x20, plus inner r=5 boss minus r=2 bore.
+        let scad = r#"
+            $fn = 24;
+            projection(cut = true)
+                difference() {
+                    union() {
+                        difference() {
+                            cube([40, 30, 12], center = true);
+                            cube([30, 20, 14], center = true);
+                        }
+                        cylinder(h = 12, r = 5, center = true);
+                    }
+                    cylinder(h = 16, r = 2, center = true);
+                }
+        "#;
+        let out = compile_scad_full(scad, &CompileOptions::default()).unwrap();
+        let m2d = analyze_geometry_2d(&out.geometry_2d);
+        assert!(m2d.all_points_finite);
+        assert!(m2d.orientation_valid);
+        assert_eq!(m2d.outer_contours, 2);
+        assert_eq!(m2d.hole_contours, 2);
+        assert_close(m2d.width_mm, 40.0, 1e-3);
+        assert_close(m2d.height_mm, 30.0, 1e-3);
+        // Area = (40*30 - 30*20) + 24*0.5*(25 - 4)*sin(2*pi/24)
+        let ring_area = 24.0 * 0.5 * (25.0 - 4.0) * (2.0 * PI / 24.0).sin();
+        assert_close(m2d.area_mm2, 600.0 + ring_area, 0.5);
+
+        // DXF R12 default LWPOLYLINE export + round-trip
+        let dxf = export_dxf(&out.geometry_2d);
+        assert!(dxf.contains("$ACADVER\n  1\nAC1009"));
+        assert!(dxf.contains("$INSUNITS\n 70\n4"));
+        assert!(dxf.contains("$EXTMIN"));
+        assert!(dxf.contains("$EXTMAX"));
+        assert!(dxf.contains("LWPOLYLINE"));
+        let rt_dxf = import_dxf(dxf.as_bytes(), None, 24.0, 12.0, 2.0).unwrap();
+        assert_close(rt_dxf.total_area(), m2d.area_mm2, 0.05);
+
+        // DXF R12 laser-cut preset emits HOLES before OUTER
+        let dxf_laser = export_dxf_r12(&out.geometry_2d, &DxfExportOptions::laser_cut());
+        let holes_pos = dxf_laser.find("\nHOLES\n").unwrap();
+        let outer_pos = dxf_laser.find("\nOUTER\n").unwrap();
+        assert!(holes_pos < outer_pos);
+
+        // DXF R12 LINE-mode round-trip
+        let dxf_lines = export_dxf_lines(&out.geometry_2d);
+        assert!(dxf_lines.contains("\nLINE\n"));
+        let rt_lines = import_dxf(dxf_lines.as_bytes(), None, 24.0, 12.0, 2.0).unwrap();
+        assert_close(rt_lines.total_area(), m2d.area_mm2, 0.05);
+
+        // SVG default + laser-cut hairline export + native round-trip
+        let svg = export_svg(&out.geometry_2d);
+        assert!(svg.contains("width=\"40.000000mm\""));
+        assert!(svg.contains("height=\"30.000000mm\""));
+        assert!(svg.contains("fill-rule=\"evenodd\""));
+        let rt_svg = parse_openscad_svg_2d(svg.as_bytes()).unwrap();
+        assert_close(rt_svg.total_area(), m2d.area_mm2, 0.05);
+
+        let svg_laser = export_svg_with_options(&out.geometry_2d, &SvgExportOptions::laser_cut());
+        assert!(svg_laser.contains("fill=\"none\""));
+        assert!(svg_laser.contains("stroke-width=\"0.1\""));
+        assert!(svg_laser.find("id=\"holes\"").unwrap() < svg_laser.find("id=\"outer\"").unwrap());
+    }
+
+    #[test]
+    fn test_111_projection_shadow_multipart_assembly_and_coplanar_z0() {
+        // Multi-part assembly across 3 Z elevations projected via projection(cut=false).
+        let scad = r#"
+            projection(cut = false) {
+                cube([20, 10, 4]);
+                translate([10, 5, 12]) cube([20, 10, 4]);
+                translate([40, 0, 25]) cube([10, 10, 4]);
+            }
+        "#;
+        let out = compile_scad_full(scad, &CompileOptions::default()).unwrap();
+        let m2d = analyze_geometry_2d(&out.geometry_2d);
+        // 20x10 + 20x10 - 10x5 overlap + 10x10 disjoint = 200 + 200 - 50 + 100 = 450
+        assert_close(m2d.area_mm2, 450.0, 1e-3);
+        assert_eq!(m2d.outer_contours, 2);
+        assert_eq!(m2d.hole_contours, 0);
+        assert_close(m2d.bbox_min[0], 0.0, 1e-4);
+        assert_close(m2d.bbox_min[1], 0.0, 1e-4);
+        assert_close(m2d.bbox_max[0], 50.0, 1e-4);
+        assert_close(m2d.bbox_max[1], 15.0, 1e-4);
+
+        // Coplanar Z=0 faces resting from above and below match OpenSCAD CGAL union semantics.
+        let coplanar = r#"
+            projection(cut = true) {
+                translate([0, 0, -5]) cube([12, 12, 5]);
+                translate([6, 0, 0]) cube([12, 12, 5]);
+            }
+        "#;
+        let out_c = compile_scad_full(coplanar, &CompileOptions::default()).unwrap();
+        assert_close(out_c.geometry_2d.total_area(), 18.0 * 12.0, 1e-2);
+    }
+
+    #[test]
+    fn test_112_import_stl_binary_ascii_solid_header_and_csg() {
+        // Create a Binary STL whose 80-byte header intentionally starts with "solid ".
+        let box_mesh = make_box(20.0, 16.0, 10.0, false);
+        let mut bin_stl = export_stl_binary(&box_mesh);
+        let tricky = b"solid tricky_binary_header";
+        bin_stl[..tricky.len()].copy_from_slice(tricky);
+
+        // Also build an uppercase-VERTEX ASCII STL.
+        let ascii_upper =
+            export_stl_ascii(&make_box(8.0, 8.0, 6.0, false), "BOSS").replace("vertex", "VERTEX");
+
+        let mut vfiles = BTreeMap::new();
+        vfiles.insert("part_bin.stl".to_string(), bin_stl);
+        vfiles.insert("boss_upper.stl".to_string(), ascii_upper.into_bytes());
+
+        let scad = r#"
+            $fn = 24;
+            difference() {
+                union() {
+                    import("part_bin.stl");
+                    translate([6, 4, 10]) import("boss_upper.stl");
+                }
+                translate([10, 8, -1]) cylinder(h = 20, r = 3);
+            }
+        "#;
+        let opts = CompileOptions {
+            virtual_files: vfiles,
+            ..CompileOptions::default()
+        };
+        let out = compile_scad_full(scad, &opts).unwrap();
+        let m = analyze_mesh(&out.mesh);
+        assert!(m.is_watertight);
+        assert_eq!(m.euler_characteristic, 0);
+        let cyl_area = 24.0 * 0.5 * 9.0 * (2.0 * PI / 24.0).sin();
+        let expected_vol = 20.0 * 16.0 * 10.0 + 8.0 * 8.0 * 6.0 - cyl_area * 16.0;
+        assert_close(m.volume, expected_vol, 1.0);
+    }
+
+    #[test]
+    fn test_113_import_dxf_origin_scale_bulge_ellipse_and_svg_packed_arcs_defs() {
+        // DXF with LWPOLYLINE bulge=1.0 stadium, ELLIPSE hole, and multi-layer filtering.
+        let dxf = "\
+  0\nSECTION\n  2\nENTITIES\n\
+  0\nLWPOLYLINE\n  8\nCUT\n 90\n4\n 70\n1\n\
+ 10\n10.0\n 20\n5.0\n\
+ 10\n30.0\n 20\n5.0\n 42\n1.0\n\
+ 10\n30.0\n 20\n15.0\n\
+ 10\n10.0\n 20\n15.0\n 42\n1.0\n\
+  0\nELLIPSE\n  8\nCUT\n 10\n20.0\n 20\n10.0\n 11\n4.0\n 21\n0.0\n 40\n0.5\n 41\n0.0\n 42\n6.2831853\n\
+  0\nLWPOLYLINE\n  8\nIGNORE\n 90\n4\n 70\n1\n\
+ 10\n0\n 20\n0\n 10\n200\n 20\n0\n 10\n200\n 20\n200\n 10\n0\n 20\n200\n\
+  0\nENDSEC\n  0\nEOF\n";
+
+        // SVG with <defs> (must be skipped!), display="none" (must be skipped!), and packed arc flags "01"
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="30mm" height="20mm" viewBox="0 0 30 20">
+            <defs><rect x="0" y="0" width="30" height="20"/></defs>
+            <g display="none"><circle cx="15" cy="10" r="9"/></g>
+            <path d="M 10,0 L 20,0 A 10,10 0 0120,20 L 10,20 A 10,10 0 0110,0 Z"/>
+        </svg>"#;
+
+        let mut vfiles = BTreeMap::new();
+        vfiles.insert("cam.dxf".to_string(), dxf.as_bytes().to_vec());
+        vfiles.insert("packed_arc.svg".to_string(), svg.as_bytes().to_vec());
+        let opts = CompileOptions {
+            virtual_files: vfiles,
+            ..CompileOptions::default()
+        };
+
+        // DXF origin=[20, 10], scale=2 -> stadium of len 40, r=10 (area=40*20 + pi*100) minus ellipse rx=8, ry=4 (area=pi*32)
+        let dxf_out = compile_scad_full(
+            "linear_extrude(height=2) import(\"cam.dxf\", layer=\"CUT\", origin=[20, 10], scale=2, $fn=32);",
+            &opts,
+        )
+        .unwrap();
+        let dm = analyze_mesh(&dxf_out.mesh);
+        assert!(dm.is_watertight);
+        assert_eq!(dm.euler_characteristic, 0);
+        let expected_dxf_vol = (40.0 * 20.0 + PI * 100.0 - PI * 32.0) * 2.0;
+        assert_close(dm.volume, expected_dxf_vol, 20.0);
+        assert_close(dm.bbox_min[0], -30.0, 0.1);
+        assert_close(dm.bbox_max[0], 30.0, 0.1);
+
+        // SVG packed arc flags "01" produce exact stadium (10x20 + pi*10^2) and ignore <defs>/display=none
+        let svg_out = compile_scad_full(
+            "linear_extrude(height=3) import(\"packed_arc.svg\", $fn=32);",
+            &opts,
+        )
+        .unwrap();
+        let sm = analyze_mesh(&svg_out.mesh);
+        assert!(sm.is_watertight);
+        assert_eq!(sm.euler_characteristic, 2);
+        let expected_svg_vol = (10.0 * 20.0 + PI * 100.0) * 3.0;
+        assert_close(sm.volume, expected_svg_vol, 15.0);
+
+        // Strict path sandbox rejections for import()
+        for bad in [
+            "import(\"../secret.stl\");",
+            "import(\"sub/../../secret.dxf\");",
+            "import(\"/etc/passwd\");",
+            "import(\"C:\\\\secret.svg\");",
+        ] {
+            let err = compile_scad_full(bad, &opts).unwrap_err();
+            assert!(
+                matches!(err, ScadError::PathViolation(_)),
+                "expected PathViolation for {bad}, got {err:?}"
+            );
+        }
+    }
+
+    proptest! {
+        #[test]
+        fn prop_projection_dxf_r12_svg_roundtrip_exact(
+            w in 12.0f64..32.0,
+            d in 12.0f64..28.0,
+            hole_r in 1.5f64..4.0,
+            cut in any::<bool>(),
+        ) {
+            let scad = format!(
+                "$fn = 20; projection(cut = {cut}) difference() {{ cube([{w:.2}, {d:.2}, 10], center = true); cylinder(h = 14, r = {hole_r:.2}, center = true); }}"
+            );
+            let out = compile_scad_full(&scad, &CompileOptions::default()).unwrap();
+            let m2d = analyze_geometry_2d(&out.geometry_2d);
+            prop_assert!(m2d.all_points_finite);
+            prop_assert!(m2d.orientation_valid);
+            prop_assert_eq!(m2d.outer_contours, 1);
+            prop_assert_eq!(m2d.hole_contours, 1);
+
+            let dxf = export_dxf(&out.geometry_2d);
+            prop_assert!(dxf.contains("AC1009") && dxf.contains("LWPOLYLINE"));
+            let rt_dxf = import_dxf(dxf.as_bytes(), None, 20.0, 12.0, 2.0).unwrap();
+            prop_assert!((rt_dxf.total_area() - m2d.area_mm2).abs() < 0.1);
+
+            let svg = export_svg(&out.geometry_2d);
+            let rt_svg = parse_openscad_svg_2d(svg.as_bytes()).unwrap();
+            prop_assert!((rt_svg.total_area() - m2d.area_mm2).abs() < 0.1);
+        }
+
+        #[test]
+        fn prop_import_stl_binary_and_dxf_origin_scale_invariants(
+            w in 10.0f64..26.0,
+            d in 10.0f64..24.0,
+            h in 4.0f64..14.0,
+            ox in -5.0f64..5.0,
+            oy in -5.0f64..5.0,
+            sc in 0.5f64..2.0,
+        ) {
+            // Binary STL with "solid " prefix round-trips cleanly into CSG.
+            let mut stl_bytes = export_stl_binary(&make_box(w, d, h, false));
+            let prefix = b"solid bin_fuzz";
+            stl_bytes[..prefix.len()].copy_from_slice(prefix);
+
+            // DXF R12 rectangle shifted by (ox, oy) and scaled by sc.
+            let dxf_str = format!(
+                "  0\nSECTION\n  2\nENTITIES\n  0\nLWPOLYLINE\n  8\n0\n 90\n4\n 70\n1\n 10\n0\n 20\n0\n 10\n{w:.8}\n 20\n0\n 10\n{w:.8}\n 20\n{d:.8}\n 10\n0\n 20\n{d:.8}\n  0\nENDSEC\n  0\nEOF\n"
+            );
+            let mut vfiles = BTreeMap::new();
+            vfiles.insert("b.stl".to_string(), stl_bytes);
+            vfiles.insert("r.dxf".to_string(), dxf_str.into_bytes());
+            let opts = CompileOptions {
+                virtual_files: vfiles,
+                ..CompileOptions::default()
+            };
+
+            let stl_out = compile_scad_full("import(\"b.stl\");", &opts).unwrap();
+            let sm = analyze_mesh(&stl_out.mesh);
+            prop_assert!(sm.is_watertight);
+            prop_assert!((sm.volume - w * d * h).abs() < 0.1);
+
+            let dxf_scad = format!(
+                "linear_extrude(height = {h:.8}) import(\"r.dxf\", origin = [{ox:.8}, {oy:.8}], scale = {sc:.8});"
+            );
+            let dxf_out = compile_scad_full(&dxf_scad, &opts).unwrap();
+            let dm = analyze_mesh(&dxf_out.mesh);
+            prop_assert!(dm.is_watertight);
+            prop_assert!((dm.volume - (w * sc) * (d * sc) * h).abs() < 0.05);
+            prop_assert!((dm.bbox_min[0] - (-ox * sc)).abs() < 1e-3);
+            prop_assert!((dm.bbox_min[1] - (-oy * sc)).abs() < 1e-3);
+        }
+
+        #[test]
+        fn prop_parse_openscad_svg_2d_never_panics(raw in ".{0,256}") {
+            let _ = parse_openscad_svg_2d(raw.as_bytes());
+        }
     }
 }

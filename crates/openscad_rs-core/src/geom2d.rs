@@ -1,16 +1,17 @@
 use crate::math::Vec2;
-use crate::mesh::TriangleMesh;
 use crate::primitives::{fragments_for_radius, ring_signed_area, Geometry2D, Polygon2D};
 use std::collections::BTreeMap;
 use std::f64::consts::PI;
 
+pub use crate::projection::project_mesh_to_2d;
+
 const WELD2_SCALE: f64 = 1_000_000.0;
 
-type PtKey2 = (i64, i64);
-type EdgeKey2 = (PtKey2, PtKey2);
+pub(crate) type PtKey2 = (i64, i64);
+pub(crate) type EdgeKey2 = (PtKey2, PtKey2);
 
 #[inline]
-fn quantize_vec2(p: Vec2) -> (i64, i64) {
+pub(crate) fn quantize_vec2(p: Vec2) -> (i64, i64) {
     let q = |x: f64| -> i64 {
         let val = if x.abs() < 1e-11 { 0.0 } else { x };
         (val * WELD2_SCALE).round().clamp(-9e15, 9e15) as i64
@@ -19,7 +20,7 @@ fn quantize_vec2(p: Vec2) -> (i64, i64) {
 }
 
 #[inline]
-fn orient2d(a: Vec2, b: Vec2, c: Vec2) -> f64 {
+pub(crate) fn orient2d(a: Vec2, b: Vec2, c: Vec2) -> f64 {
     (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0)
 }
 
@@ -722,212 +723,6 @@ fn push_2d_dedup(pts: &mut Vec<Vec2>, p: Vec2) {
     pts.push(p);
 }
 
-/// Project a 3D mesh into a 2D [`Geometry2D`] (`projection(cut=true|false)`).
-///
-/// - `cut = true`: exact cross-section slice of the solid at the `z = 0` plane (including
-///   coplanar faces resting on `z = 0` from either above or below, matching OpenSCAD/CGAL).
-/// - `cut = false`: exact orthographic shadow/silhouette projection onto the XY plane.
-pub fn project_mesh_to_2d(mesh: &TriangleMesh, cut: bool) -> Geometry2D {
-    if mesh.is_empty() {
-        return Geometry2D::empty();
-    }
-    if cut {
-        let has_coplanar_z0 = mesh.triangles.iter().any(|&[i0, i1, i2]| {
-            if let (Some(&a), Some(&b), Some(&c)) = (
-                mesh.vertices.get(i0),
-                mesh.vertices.get(i1),
-                mesh.vertices.get(i2),
-            ) {
-                a.2.abs() < 1e-6 && b.2.abs() < 1e-6 && c.2.abs() < 1e-6
-            } else {
-                false
-            }
-        });
-        if has_coplanar_z0 {
-            let pos = slice_mesh_at_z(mesh, 1e-7);
-            let neg = slice_mesh_at_z(mesh, -1e-7);
-            if pos.is_empty() {
-                neg
-            } else if neg.is_empty() {
-                pos
-            } else {
-                let mut combined = pos;
-                combined.extend(neg);
-                union_2d_polygons(&combined)
-            }
-        } else {
-            let geom = slice_mesh_at_z(mesh, 0.0);
-            if !geom.is_empty() {
-                geom
-            } else {
-                let pos = slice_mesh_at_z(mesh, 1e-7);
-                if !pos.is_empty() {
-                    pos
-                } else {
-                    slice_mesh_at_z(mesh, -1e-7)
-                }
-            }
-        }
-    } else {
-        silhouette_project_xy(mesh)
-    }
-}
-
-/// Slice a closed 3D mesh with horizontal plane `z = z_plane`, returning CCW outer + CW hole rings.
-fn slice_mesh_at_z(mesh: &TriangleMesh, z_plane: f64) -> Geometry2D {
-    let mut segments: Vec<(Vec2, Vec2)> = Vec::new();
-
-    for &[i0, i1, i2] in &mesh.triangles {
-        let (Some(&a), Some(&b), Some(&c)) = (
-            mesh.vertices.get(i0),
-            mesh.vertices.get(i1),
-            mesh.vertices.get(i2),
-        ) else {
-            continue;
-        };
-        let da = a.2 - z_plane;
-        let db = b.2 - z_plane;
-        let dc = c.2 - z_plane;
-
-        let above = [da >= 0.0, db >= 0.0, dc >= 0.0];
-        let count_above = above.iter().filter(|&&x| x).count();
-        if count_above == 0 || count_above == 3 {
-            continue;
-        }
-
-        let vert_ids = [i0, i1, i2];
-        let verts = [a, b, c];
-        let dists = [da, db, dc];
-
-        let mut pt_ab_to_bl: Option<Vec2> = None;
-        let mut pt_bl_to_ab: Option<Vec2> = None;
-
-        for e in 0..3 {
-            let next = (e + 1) % 3;
-            let u_up = above[e];
-            let v_up = above[next];
-            if u_up == v_up {
-                continue;
-            }
-            let (p_start, d_start, p_end, d_end) = if vert_ids[e] <= vert_ids[next] {
-                (verts[e], dists[e], verts[next], dists[next])
-            } else {
-                (verts[next], dists[next], verts[e], dists[e])
-            };
-            let denom = d_start - d_end;
-            if denom.abs() < 1e-15 {
-                continue;
-            }
-            let t = (d_start / denom).clamp(0.0, 1.0);
-            let p = p_start.lerp(p_end, t);
-            let p2 = Vec2(p.0, p.1);
-            if u_up && !v_up {
-                pt_ab_to_bl = Some(p2);
-            } else {
-                pt_bl_to_ab = Some(p2);
-            }
-        }
-
-        if let (Some(p0), Some(p1)) = (pt_ab_to_bl, pt_bl_to_ab) {
-            if (p1.0 - p0.0).hypot(p1.1 - p0.1) > 1e-9 {
-                segments.push((p0, p1));
-            }
-        }
-    }
-
-    if segments.is_empty() {
-        return Geometry2D::empty();
-    }
-
-    let rings = stitch_directed_segments(&segments);
-    let geom = classify_rings_to_geometry(rings);
-    union_2d_if_overlapping(&geom)
-}
-
-struct PreparedTri2D {
-    a: Vec2,
-    b: Vec2,
-    c: Vec2,
-    min_x: f64,
-    max_x: f64,
-    min_y: f64,
-    max_y: f64,
-    ab_tol: f64,
-    bc_tol: f64,
-    ca_tol: f64,
-}
-
-/// Orthographic silhouette projection onto XY (`projection(cut=false)`).
-fn silhouette_project_xy(mesh: &TriangleMesh) -> Geometry2D {
-    let mut up_tris: Vec<PreparedTri2D> = Vec::new();
-    let mut directed_edges: BTreeMap<EdgeKey2, (Vec2, Vec2, usize)> = BTreeMap::new();
-
-    for &[i0, i1, i2] in &mesh.triangles {
-        let (Some(&a), Some(&b), Some(&c)) = (
-            mesh.vertices.get(i0),
-            mesh.vertices.get(i1),
-            mesh.vertices.get(i2),
-        ) else {
-            continue;
-        };
-        let n = (b - a).cross(c - a);
-        if n.2 <= 1e-12 {
-            continue;
-        }
-        let p0 = Vec2(a.0, a.1);
-        let p1 = Vec2(b.0, b.1);
-        let p2 = Vec2(c.0, c.1);
-        if orient2d(p0, p1, p2) <= 1e-12 {
-            continue;
-        }
-        let ab_len = (p1.0 - p0.0).hypot(p1.1 - p0.1);
-        let bc_len = (p2.0 - p1.0).hypot(p2.1 - p1.1);
-        let ca_len = (p0.0 - p2.0).hypot(p0.1 - p2.1);
-        up_tris.push(PreparedTri2D {
-            a: p0,
-            b: p1,
-            c: p2,
-            min_x: p0.0.min(p1.0).min(p2.0),
-            max_x: p0.0.max(p1.0).max(p2.0),
-            min_y: p0.1.min(p1.1).min(p2.1),
-            max_y: p0.1.max(p1.1).max(p2.1),
-            ab_tol: -1e-9 * ab_len.max(1e-6),
-            bc_tol: -1e-9 * bc_len.max(1e-6),
-            ca_tol: -1e-9 * ca_len.max(1e-6),
-        });
-        for (u, v) in [(p0, p1), (p1, p2), (p2, p0)] {
-            let ku = quantize_vec2(u);
-            let kv = quantize_vec2(v);
-            if ku == kv {
-                continue;
-            }
-            if let Some(twin) = directed_edges.get_mut(&(kv, ku)) {
-                if twin.2 > 0 {
-                    twin.2 -= 1;
-                    if twin.2 == 0 {
-                        directed_edges.remove(&(kv, ku));
-                    }
-                    continue;
-                }
-            }
-            let entry = directed_edges.entry((ku, kv)).or_insert((u, v, 0));
-            entry.2 += 1;
-        }
-    }
-
-    if up_tris.is_empty() {
-        return Geometry2D::empty();
-    }
-
-    let raw_segs: Vec<(Vec2, Vec2)> = directed_edges
-        .into_values()
-        .filter(|(_, _, cnt)| *cnt > 0)
-        .map(|(u, v, _)| (u, v))
-        .collect();
-
-    extract_boolean_boundary(&raw_segs, |p| point_in_any_tri(p, &up_tris))
-}
-
 struct PreparedPoly2D<'a> {
     poly: &'a Polygon2D,
     bbox: (f64, f64, f64, f64),
@@ -1151,7 +946,7 @@ pub fn intersection_2d_polygons(shapes: &[Geometry2D]) -> Geometry2D {
 
 /// Split candidate boundary segments at all pairwise intersections and keep edges separating
 /// inside from outside under `in_result` (oriented with interior strictly on the left).
-fn extract_boolean_boundary<F>(raw_segs: &[(Vec2, Vec2)], in_result: F) -> Geometry2D
+pub(crate) fn extract_boolean_boundary<F>(raw_segs: &[(Vec2, Vec2)], in_result: F) -> Geometry2D
 where
     F: Fn(Vec2) -> bool,
 {
@@ -1299,27 +1094,11 @@ where
     classify_rings_to_geometry(rings)
 }
 
-fn point_in_any_tri(p: Vec2, tris: &[PreparedTri2D]) -> bool {
-    for tri in tris {
-        if p.0 < tri.min_x - 1e-9
-            || p.0 > tri.max_x + 1e-9
-            || p.1 < tri.min_y - 1e-9
-            || p.1 > tri.max_y + 1e-9
-        {
-            continue;
-        }
-        if orient2d(tri.a, tri.b, p) >= tri.ab_tol
-            && orient2d(tri.b, tri.c, p) >= tri.bc_tol
-            && orient2d(tri.c, tri.a, p) >= tri.ca_tol
-        {
-            return true;
-        }
-    }
-    false
-}
-
 /// Stitch directed 2D segments into closed simplified polygon rings.
-fn stitch_directed_segments(segments: &[(Vec2, Vec2)]) -> Vec<Vec<Vec2>> {
+///
+/// Uses exact quantized vertex lookup with a 3×3 neighborhood fallback (`<= 2e-6` mm) so
+/// segments straddling a quantization rounding boundary still stitch deterministically.
+pub(crate) fn stitch_directed_segments(segments: &[(Vec2, Vec2)]) -> Vec<Vec<Vec2>> {
     let mut outgoing: BTreeMap<(i64, i64), Vec<usize>> = BTreeMap::new();
     for (idx, &(a, _)) in segments.iter().enumerate() {
         outgoing.entry(quantize_vec2(a)).or_default().push(idx);
@@ -1345,36 +1124,88 @@ fn stitch_directed_segments(segments: &[(Vec2, Vec2)]) -> Vec<Vec<Vec2>> {
         let max_steps = segments.len() + 2;
         for _ in 0..max_steps {
             let cur_key = quantize_vec2(cur_b);
-            if cur_key == start_key {
+            if cur_key == start_key
+                || (ring.len() >= 3 && (cur_b.0 - start_a.0).hypot(cur_b.1 - start_a.1) < 2e-6)
+            {
                 break;
             }
             ring.push(cur_b);
 
-            let Some(cands) = outgoing.get(&cur_key) else {
-                break;
-            };
             let mut chosen: Option<usize> = None;
             let mut best_angle = f64::INFINITY;
             let in_angle = cur_dir.1.atan2(cur_dir.0);
 
-            for &ci in cands {
-                if used.get(ci).copied().unwrap_or(true) {
-                    continue;
+            // Fast exact quantized cell lookup first.
+            if let Some(cands) = outgoing.get(&cur_key) {
+                for &ci in cands {
+                    if used.get(ci).copied().unwrap_or(true) {
+                        continue;
+                    }
+                    let Some(&(ca, cb)) = segments.get(ci) else {
+                        continue;
+                    };
+                    let out_angle = (cb.1 - ca.1).atan2(cb.0 - ca.0);
+                    let mut turn = out_angle - in_angle;
+                    while turn <= -PI {
+                        turn += 2.0 * PI;
+                    }
+                    while turn > PI {
+                        turn -= 2.0 * PI;
+                    }
+                    if turn < best_angle {
+                        best_angle = turn;
+                        chosen = Some(ci);
+                    }
                 }
-                let Some(&(ca, cb)) = segments.get(ci) else {
-                    continue;
-                };
-                let out_angle = (cb.1 - ca.1).atan2(cb.0 - ca.0);
-                let mut turn = out_angle - in_angle;
-                while turn <= -PI {
-                    turn += 2.0 * PI;
-                }
-                while turn > PI {
-                    turn -= 2.0 * PI;
-                }
-                if turn < best_angle {
-                    best_angle = turn;
-                    chosen = Some(ci);
+            }
+
+            // Fallback: 3x3 quantized neighborhood within 2e-6 mm for rounding-boundary straddlers.
+            if chosen.is_none() {
+                let mut best_dist = 2e-6;
+                for dx in -1..=1 {
+                    for dy in -1..=1 {
+                        if dx == 0 && dy == 0 {
+                            continue;
+                        }
+                        let nb_key = (cur_key.0.saturating_add(dx), cur_key.1.saturating_add(dy));
+                        if let Some(cands) = outgoing.get(&nb_key) {
+                            for &ci in cands {
+                                if used.get(ci).copied().unwrap_or(true) {
+                                    continue;
+                                }
+                                let Some(&(ca, cb)) = segments.get(ci) else {
+                                    continue;
+                                };
+                                let d = (ca.0 - cur_b.0).hypot(ca.1 - cur_b.1);
+                                if d < best_dist {
+                                    let out_angle = (cb.1 - ca.1).atan2(cb.0 - ca.0);
+                                    let mut turn = out_angle - in_angle;
+                                    while turn <= -PI {
+                                        turn += 2.0 * PI;
+                                    }
+                                    while turn > PI {
+                                        turn -= 2.0 * PI;
+                                    }
+                                    best_dist = d;
+                                    best_angle = turn;
+                                    chosen = Some(ci);
+                                } else if (d - best_dist).abs() < 1e-12 {
+                                    let out_angle = (cb.1 - ca.1).atan2(cb.0 - ca.0);
+                                    let mut turn = out_angle - in_angle;
+                                    while turn <= -PI {
+                                        turn += 2.0 * PI;
+                                    }
+                                    while turn > PI {
+                                        turn -= 2.0 * PI;
+                                    }
+                                    if turn < best_angle {
+                                        best_angle = turn;
+                                        chosen = Some(ci);
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -1476,7 +1307,7 @@ fn sample_point_inside_hole(hole: &[Vec2]) -> Option<Vec2> {
 }
 
 /// Classify CCW outer rings and CW hole rings into [`Geometry2D`].
-fn classify_rings_to_geometry(rings: Vec<Vec<Vec2>>) -> Geometry2D {
+pub(crate) fn classify_rings_to_geometry(rings: Vec<Vec<Vec2>>) -> Geometry2D {
     let mut outers: Vec<(f64, Polygon2D)> = Vec::new();
     let mut holes: Vec<Vec<Vec2>> = Vec::new();
 

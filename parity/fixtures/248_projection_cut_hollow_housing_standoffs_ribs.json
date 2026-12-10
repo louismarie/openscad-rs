@@ -1,0 +1,13 @@
+{
+  "mode": "2d",
+  "scad": "$fn = 20;\nprojection(cut = true)\n    translate([0, 0, -5])\n    difference() {\n        union() {\n            difference() {\n                cube([44, 30, 14], center = true);\n                translate([0, 0, 2]) cube([38, 24, 14], center = true);\n            }\n            // Internal reinforcing ribs\n            translate([0, 0, -2]) cube([38, 2.5, 10], center = true);\n            // Nested standoffs inside cavity\n            for (sx = [-12, 12], sy = [-7, 7])\n                translate([sx, sy, -5]) cylinder(h = 12, r = 3.2);\n        }\n        for (sx = [-12, 12], sy = [-7, 7])\n            translate([sx, sy, -7]) cylinder(h = 16, r = 1.4);\n    }\n",
+  "bbox_tol": 0.05,
+  "expected_bbox_2d": [
+    -22.0,
+    -15.0,
+    22.0,
+    15.0
+  ],
+  "expected_area_2d": 510.346,
+  "volume_tol": 7.655
+}

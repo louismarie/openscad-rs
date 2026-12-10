@@ -1,0 +1,21 @@
+{
+  "scad": "$fn = 24;\nunion() {\n    linear_extrude(height = 6) import(\"cam.dxf\", $fn = 24);\n    difference() {\n        translate([0, 0, 5]) cylinder(h = 7, r = 7.5);\n        translate([0, 0, 4]) cylinder(h = 9, r = 4.0);\n    }\n}\n",
+  "files": {
+    "cam.dxf": "  0\nSECTION\n  2\nHEADER\n  9\n$ACADVER\n  1\nAC1009\n  9\n$INSUNITS\n 70\n4\n  9\n$MEASUREMENT\n 70\n1\n  0\nENDSEC\n  0\nSECTION\n  2\nENTITIES\n  0\nLINE\n  8\n0\n 10\n-16.000000\n 20\n-8.000000\n 11\n16.000000\n 21\n-8.000000\n  0\nARC\n  8\n0\n 10\n16.000000\n 20\n0.000000\n 40\n8.000000\n 50\n270.000000\n 51\n90.000000\n  0\nLINE\n  8\n0\n 10\n16.000000\n 20\n8.000000\n 11\n-16.000000\n 21\n8.000000\n  0\nARC\n  8\n0\n 10\n-16.000000\n 20\n0.000000\n 40\n8.000000\n 50\n90.000000\n 51\n270.000000\n  0\nCIRCLE\n  8\n0\n 10\n-16.000000\n 20\n0.000000\n 40\n3.500000\n  0\nCIRCLE\n  8\n0\n 10\n16.000000\n 20\n0.000000\n 40\n3.500000\n  0\nCIRCLE\n  8\n0\n 10\n0.000000\n 20\n0.000000\n 40\n4.000000\n  0\nENDSEC\n  0\nEOF\n"
+  },
+  "expected_euler": -4,
+  "expected_watertight": true,
+  "bbox_tol": 0.05,
+  "expected_min": [
+    -24.0,
+    -8.0,
+    0.0
+  ],
+  "expected_max": [
+    24.0,
+    8.0,
+    12.0
+  ],
+  "expected_volume": 4259.979,
+  "volume_tol": 63.9
+}

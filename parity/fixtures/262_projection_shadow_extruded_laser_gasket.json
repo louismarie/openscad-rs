@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 24;\nlinear_extrude(height = 3)\n    projection(cut = false)\n        difference() {\n            union() {\n                translate([-16, 0, 0]) cylinder(h = 6, r = 10);\n                translate([16, 0, 4]) cylinder(h = 6, r = 10);\n                translate([-16, -6, 2]) cube([32, 12, 4]);\n            }\n            translate([-16, 0, -1]) cylinder(h = 12, r = 4);\n            translate([16, 0, -1]) cylinder(h = 14, r = 4);\n        }\n",
+  "expected_euler": -2,
+  "expected_watertight": true,
+  "bbox_tol": 0.05,
+  "expected_min": [
+    -26.0,
+    -10.0,
+    0.0
+  ],
+  "expected_max": [
+    26.0,
+    10.0,
+    3.0
+  ],
+  "expected_volume": 2047.628,
+  "volume_tol": 30.714
+}

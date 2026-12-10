@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 24;\ndifference() {\n    union() {\n        cylinder(h = 6, r = 24);\n        cylinder(h = 14, r = 9);\n    }\n    // 4 radial drive slots\n    for (a = [0 : 90 : 270])\n        rotate([0, 0, a]) {\n            translate([12, -2.2, -1]) cube([16, 4.4, 8]);\n            translate([12, 0, -1]) cylinder(h = 8, r = 2.2, $fn = 16);\n        }\n    // 4 concave locking crescents between slots\n    for (a = [45 : 90 : 315])\n        rotate([0, 0, a])\n            translate([26, 0, -1]) cylinder(h = 8, r = 9.5);\n    // Central bore + cross set-screw hole\n    translate([0, 0, -1]) cylinder(h = 16, r = 4.0);\n    translate([0, 0, 10]) rotate([0, 90, 0]) cylinder(h = 12, r = 1.5, $fn = 16);\n}\n",
+  "expected_euler": -2,
+  "expected_watertight": true,
+  "bbox_tol": 0.05,
+  "expected_min": [
+    -23.71,
+    -23.71,
+    0.0
+  ],
+  "expected_max": [
+    23.71,
+    23.71,
+    14.0
+  ],
+  "expected_volume": 8427.093,
+  "volume_tol": 126.406
+}

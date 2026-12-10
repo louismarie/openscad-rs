@@ -1232,6 +1232,186 @@
       "id": "246_plate_3mf_colored_workshop_tool_kit",
       "description": "Plate Auto-Arranger + 3MF + 4-View Sheet: 5-part 3-color workshop organizer kit auto-packed flat onto 220x220 bed",
       "fixture": "fixtures/246_plate_3mf_colored_workshop_tool_kit.json"
+    },
+    {
+      "id": "247_projection_cut_tilted_pipe_manifold",
+      "description": "projection(cut=true) Z=0 elliptical cross-section through 35-deg tilted hollow pipe & flange",
+      "fixture": "fixtures/247_projection_cut_tilted_pipe_manifold.json"
+    },
+    {
+      "id": "248_projection_cut_hollow_housing_standoffs_ribs",
+      "description": "projection(cut=true) Z=0 slice through hollow electronics housing with internal ribs and nested PCB standoffs",
+      "fixture": "fixtures/248_projection_cut_hollow_housing_standoffs_ribs.json"
+    },
+    {
+      "id": "249_projection_cut_spur_gear_hub_keyway",
+      "description": "projection(cut=true) Z=0 cross-section of 12-tooth spur gear hub with keyway bore and 4 lightening holes",
+      "fixture": "fixtures/249_projection_cut_spur_gear_hub_keyway.json"
+    },
+    {
+      "id": "250_projection_cut_ribbed_mounting_bracket",
+      "description": "projection(cut=true) Z=0 cross-section of ribbed L-bracket with gussets and bolt bores",
+      "fixture": "fixtures/250_projection_cut_ribbed_mounting_bracket.json"
+    },
+    {
+      "id": "251_projection_cut_coplanar_stepped_flange",
+      "description": "projection(cut=true) coplanar Z=0 step boundary between lower flange and upper hub with bolt circle",
+      "fixture": "fixtures/251_projection_cut_coplanar_stepped_flange.json"
+    },
+    {
+      "id": "252_projection_cut_bearing_pillow_block",
+      "description": "projection(cut=true) mid-plane cross-section of flanged pillow block bearing housing",
+      "fixture": "fixtures/252_projection_cut_bearing_pillow_block.json"
+    },
+    {
+      "id": "253_projection_cut_extruded_heat_exchanger",
+      "description": "projection(cut=true) multi-channel finned heat exchanger block (10 internal cooling ducts -> DXF R12 + SVG)",
+      "fixture": "fixtures/253_projection_cut_extruded_heat_exchanger.json"
+    },
+    {
+      "id": "254_projection_cut_imported_stl_adapter",
+      "description": "projection(cut=true) Z=0 laser-cut slice of a drilled external ASCII STL housing block",
+      "fixture": "fixtures/254_projection_cut_imported_stl_adapter.json"
+    },
+    {
+      "id": "255_projection_cut_twisted_spline_shaft_extruded",
+      "description": "linear_extrude of projection(cut=true) Z=0 slice through a twisted hollow splined shaft",
+      "fixture": "fixtures/255_projection_cut_twisted_spline_shaft_extruded.json"
+    },
+    {
+      "id": "256_projection_shadow_gusseted_l_bracket",
+      "description": "projection(cut=false) XY laser-cut footprint of gusseted L-bracket with mounting holes",
+      "fixture": "fixtures/256_projection_shadow_gusseted_l_bracket.json"
+    },
+    {
+      "id": "257_projection_shadow_flanged_pipe_mount",
+      "description": "projection(cut=false) XY silhouette of stepped flanged pipe mount preserving bore & bolt holes",
+      "fixture": "fixtures/257_projection_shadow_flanged_pipe_mount.json"
+    },
+    {
+      "id": "258_projection_shadow_multipart_assembly_plate",
+      "description": "projection(cut=false) XY footprint of multi-part 3D assembly across 3 Z elevations",
+      "fixture": "fixtures/258_projection_shadow_multipart_assembly_plate.json"
+    },
+    {
+      "id": "259_projection_shadow_tilted_cantilever_arm",
+      "description": "projection(cut=false) XY shadow footprint of 30-deg tilted clevis linkage arm",
+      "fixture": "fixtures/259_projection_shadow_tilted_cantilever_arm.json"
+    },
+    {
+      "id": "260_projection_shadow_nema17_motor_footprint",
+      "description": "projection(cut=false) laser-cut NEMA-17 mounting faceplate template exported to DXF R12 + SVG",
+      "fixture": "fixtures/260_projection_shadow_nema17_motor_footprint.json"
+    },
+    {
+      "id": "261_projection_shadow_stepper_enclosure_footprint",
+      "description": "projection(cut=false) stepped enclosure silhouette with mounting ears and vent slots",
+      "fixture": "fixtures/261_projection_shadow_stepper_enclosure_footprint.json"
+    },
+    {
+      "id": "262_projection_shadow_extruded_laser_gasket",
+      "description": "3D linear_extrude(3) of projection(cut=false) stepped manifold silhouette gasket",
+      "fixture": "fixtures/262_projection_shadow_extruded_laser_gasket.json"
+    },
+    {
+      "id": "263_import_stl_ascii_mounting_adapter_csg",
+      "description": "import ASCII STL mounting block with CSG union boss, counterbored bolt holes, and side slot",
+      "fixture": "fixtures/263_import_stl_ascii_mounting_adapter_csg.json"
+    },
+    {
+      "id": "264_import_stl_binary_flanged_hub_csg",
+      "description": "import Binary STL flanged hub integrated into CSG union mounting ear + difference bore & 4-bolt circle",
+      "fixture": "fixtures/264_import_stl_binary_flanged_hub_csg.json"
+    },
+    {
+      "id": "265_import_stl_binary_boolean_intersection_clamp",
+      "description": "import Binary STL raw stock intersected with cylinder and CSG-slotted into a shaft clamp",
+      "fixture": "fixtures/265_import_stl_binary_boolean_intersection_clamp.json"
+    },
+    {
+      "id": "266_import_stl_dual_part_union_manifold",
+      "description": "CSG union of external ASCII STL base + Binary STL collar drilled with intersecting vertical & lateral ports",
+      "fixture": "fixtures/266_import_stl_dual_part_union_manifold.json"
+    },
+    {
+      "id": "267_import_stl_binary_solid_header_csg",
+      "description": "import Binary STL whose 80-byte header begins with 'solid ' + CSG difference through-holes",
+      "fixture": "fixtures/267_import_stl_binary_solid_header_csg.json"
+    },
+    {
+      "id": "268_import_stl_projection_cut_and_shadow_plate",
+      "description": "Binary STL imported, CSG-drilled, projected at Z=0, and re-extruded as a 2.5mm laser shim",
+      "fixture": "fixtures/268_import_stl_projection_cut_and_shadow_plate.json"
+    },
+    {
+      "id": "269_import_dxf_laser_acrylic_box_panel",
+      "description": "import DXF R12 finger-joint laser-cut acrylic enclosure panel (LWPOLYLINE + CIRCLE) + linear_extrude",
+      "fixture": "fixtures/269_import_dxf_laser_acrylic_box_panel.json"
+    },
+    {
+      "id": "270_import_dxf_flange_gasket_arc_line_chain",
+      "description": "import DXF pipe flange gasket from chained LINE + ARC stadium contour & CIRCLE bores + linear_extrude",
+      "fixture": "fixtures/270_import_dxf_flange_gasket_arc_line_chain.json"
+    },
+    {
+      "id": "271_import_dxf_layer_origin_scale_bracket",
+      "description": "import multi-layer DXF with layer='CUT', origin=[10,5], scale=1.5 + linear_extrude + 3D CSG countersink",
+      "fixture": "fixtures/271_import_dxf_layer_origin_scale_bracket.json"
+    },
+    {
+      "id": "272_import_dxf_lwpolyline_bulge_cam_plate",
+      "description": "import DXF R12 slotted cam link plate (LINE + ARC perimeter + CIRCLE pin bores) + 3D CSG union hub boss",
+      "fixture": "fixtures/272_import_dxf_lwpolyline_bulge_cam_plate.json"
+    },
+    {
+      "id": "273_import_dxf_r12_roundtrip_manifold_gasket",
+      "description": "import DXF R12 intake manifold gasket (LWPOLYLINE outer + 5 CIRCLE holes) + linear_extrude + CSG key notch",
+      "fixture": "fixtures/273_import_dxf_r12_roundtrip_manifold_gasket.json"
+    },
+    {
+      "id": "274_import_dxf_centered_housing_faceplate_csg",
+      "description": "import DXF faceplate centered via origin=[32,24] + linear_extrude + 3D union perimeter bezel & side screw holes",
+      "fixture": "fixtures/274_import_dxf_centered_housing_faceplate_csg.json"
+    },
+    {
+      "id": "275_import_svg_embossed_geometric_logo_badge",
+      "description": "import SVG Bezier path + polygon + circle embossed via union onto a drilled 3D mounting badge",
+      "fixture": "fixtures/275_import_svg_embossed_geometric_logo_badge.json"
+    },
+    {
+      "id": "276_import_svg_laser_stencil_plate_extrude",
+      "description": "import SVG laser-cut stencil plate (rounded rect path with arc corners + dual even-odd cutouts) + linear_extrude",
+      "fixture": "fixtures/276_import_svg_laser_stencil_plate_extrude.json"
+    },
+    {
+      "id": "277_import_svg_arc_path_gasket_csg",
+      "description": "import SVG elliptical-arc gasket with even-odd circular holes + linear_extrude + 3D CSG side notches",
+      "fixture": "fixtures/277_import_svg_arc_path_gasket_csg.json"
+    },
+    {
+      "id": "278_import_svg_debossed_control_panel_csg",
+      "description": "import SVG <rect>, <circle>, and rotated <g> group debossed via CSG difference into a 3D control bezel",
+      "fixture": "fixtures/278_import_svg_debossed_control_panel_csg.json"
+    },
+    {
+      "id": "279_import_svg_centered_multipart_gear_stencil",
+      "description": "import SVG star polygon with center=true + linear_extrude + 3D CSG shaft bore & outer ring",
+      "fixture": "fixtures/279_import_svg_centered_multipart_gear_stencil.json"
+    },
+    {
+      "id": "280_mech_oldham_coupling_3part_assembly",
+      "description": "3-part Oldham flexible shaft coupling (drive hub + slotted floating disc + driven hub) with build-plate pack & BOM",
+      "fixture": "fixtures/280_mech_oldham_coupling_3part_assembly.json"
+    },
+    {
+      "id": "281_mech_geneva_drive_wheel_mechanism",
+      "description": "4-slot Maltese cross Geneva drive wheel with locking crescent cutouts, boss, bore, and cross set-screw",
+      "fixture": "fixtures/281_mech_geneva_drive_wheel_mechanism.json"
+    },
+    {
+      "id": "282_security_import_path_traversal_blocked",
+      "description": "security path-sandbox rejects import('../outside_secret.stl') traversal escape outside allowed root",
+      "fixture": "fixtures/282_security_import_path_traversal_blocked.json"
     }
   ]
 }

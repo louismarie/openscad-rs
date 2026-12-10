@@ -1,0 +1,18 @@
+{
+  "scad": "$fn = 24;\nlinear_extrude(height = 4)\n    projection(cut = true)\n        linear_extrude(height = 24, twist = 90, slices = 24, center = true)\n            difference() {\n                union() {\n                    circle(r = 11);\n                    for (a = [0 : 60 : 300])\n                        rotate([0, 0, a])\n                            translate([11, 0]) square([4, 3.2], center = true);\n                }\n                circle(r = 5);\n            }\n",
+  "expected_euler": 0,
+  "expected_watertight": true,
+  "bbox_tol": 0.05,
+  "expected_min": [
+    -12.97,
+    -12.97,
+    0.0
+  ],
+  "expected_max": [
+    12.97,
+    12.97,
+    4.0
+  ],
+  "expected_volume": 1354.327,
+  "volume_tol": 20.315
+}

@@ -1,0 +1,13 @@
+{
+  "mode": "2d",
+  "scad": "$fn = 20;\nprojection(cut = false)\n    difference() {\n        union() {\n            cube([38, 24, 5]);\n            cube([6, 24, 30]);\n            translate([6, 10, 5])\n                polyhedron(\n                    points = [[0,0,0],[22,0,0],[0,0,22],[0,4,0],[22,4,0],[0,4,22]],\n                    faces = [[0,1,2],[3,5,4],[0,3,4,1],[1,4,5,2],[2,5,3,0]]\n                );\n        }\n        for (y = [6, 18])\n            translate([26, y, -1]) cylinder(h = 8, r = 2.6);\n    }\n",
+  "bbox_tol": 0.05,
+  "expected_bbox_2d": [
+    0.0,
+    0.0,
+    38.0,
+    24.0
+  ],
+  "expected_area_2d": 870.221,
+  "volume_tol": 13.053
+}

@@ -1,0 +1,21 @@
+{
+  "scad": "$fn = 20;\ndifference() {\n    linear_extrude(height = 6)\n        import(\"layered.dxf\", layer = \"CUT\", origin = [10, 5], scale = 1.5, $fn = 24);\n    translate([18, 12, 3]) cylinder(h = 5, r = 5);\n}\n",
+  "files": {
+    "layered.dxf": "  0\nSECTION\n  2\nHEADER\n  9\n$ACADVER\n  1\nAC1009\n  9\n$INSUNITS\n 70\n4\n  9\n$MEASUREMENT\n 70\n1\n  0\nENDSEC\n  0\nSECTION\n  2\nENTITIES\n  0\nLWPOLYLINE\n  8\nCUT\n 90\n4\n 70\n1\n 10\n10.000000\n 20\n5.000000\n 10\n34.000000\n 20\n5.000000\n 10\n34.000000\n 20\n21.000000\n 10\n10.000000\n 20\n21.000000\n  0\nCIRCLE\n  8\nCUT\n 10\n16.000000\n 20\n13.000000\n 40\n2.500000\n  0\nCIRCLE\n  8\nCUT\n 10\n28.000000\n 20\n13.000000\n 40\n2.500000\n  0\nLWPOLYLINE\n  8\nGUIDE\n 90\n4\n 70\n1\n 10\n0.000000\n 20\n0.000000\n 10\n100.000000\n 20\n0.000000\n 10\n100.000000\n 20\n60.000000\n 10\n0.000000\n 20\n60.000000\n  0\nENDSEC\n  0\nEOF\n"
+  },
+  "expected_euler": -2,
+  "expected_watertight": true,
+  "bbox_tol": 0.05,
+  "expected_min": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "expected_max": [
+    36.0,
+    24.0,
+    6.0
+  ],
+  "expected_volume": 4428.129,
+  "volume_tol": 66.422
+}

@@ -2,9 +2,12 @@ use crate::error::{ScadError, ScadResult};
 use crate::extrude::triangulate_polygon_2d;
 use crate::math::{Vec2, Vec3};
 use crate::mesh::{heal_mesh, weld_mesh, TriangleMesh};
-use crate::primitives::Geometry2D;
 use std::collections::BTreeMap;
 use std::fmt::Write;
+
+pub use crate::projection::{
+    export_dxf, export_dxf_lines, export_dxf_r12, export_svg, export_svg_with_options,
+};
 
 /// Compute the unit outward normal of a triangle `(a, b, c)` (or `(0, 0, 0)` if degenerate).
 fn triangle_normal(a: Vec3, b: Vec3, c: Vec3) -> Vec3 {
@@ -684,7 +687,20 @@ fn parse_stl_ascii(text: &str) -> ScadResult<TriangleMesh> {
 
     for line in text.lines() {
         let trimmed = line.trim();
-        if let Some(rest) = trimmed.strip_prefix("vertex") {
+        let rest_opt = if trimmed.len() >= 6
+            && trimmed
+                .get(..6)
+                .is_some_and(|p| p.eq_ignore_ascii_case("vertex"))
+            && trimmed
+                .as_bytes()
+                .get(6)
+                .is_some_and(u8::is_ascii_whitespace)
+        {
+            trimmed.get(6..)
+        } else {
+            None
+        };
+        if let Some(rest) = rest_opt {
             let mut nums = rest.split_whitespace();
             let (Some(xs), Some(ys), Some(zs)) = (nums.next(), nums.next(), nums.next()) else {
                 return Err(ScadError::ExportError(format!(
@@ -732,108 +748,6 @@ fn parse_stl_ascii(text: &str) -> ScadResult<TriangleMesh> {
         triangles,
         triangle_colors: Vec::new(),
     }))
-}
-
-/// Export a 2D [`Geometry2D`] to deterministic SVG 1.1 matching OpenSCAD's Y-flipped coordinate system.
-pub fn export_svg(geom: &Geometry2D) -> String {
-    let (min_x, min_y, max_x, max_y) = geom.bbox().unwrap_or((0.0, 0.0, 0.0, 0.0));
-    let width = (max_x - min_x).max(0.0);
-    let height = (max_y - min_y).max(0.0);
-
-    let mut out = String::with_capacity(512);
-    let _ = writeln!(out, "<?xml version=\"1.0\" standalone=\"no\"?>");
-    let _ = writeln!(
-        out,
-        "<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\" \"http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd\">"
-    );
-    let _ = writeln!(
-        out,
-        "<svg width=\"{:.6}mm\" height=\"{:.6}mm\" viewBox=\"{:.6} {:.6} {:.6} {:.6}\" xmlns=\"http://www.w3.org/2000/svg\" version=\"1.1\">",
-        width,
-        height,
-        min_x,
-        -max_y,
-        width,
-        height
-    );
-    let _ = writeln!(out, "<title>OpenSCAD Model</title>");
-
-    if !geom.polygons.is_empty() {
-        let mut d = String::new();
-        for poly in &geom.polygons {
-            append_svg_ring(&mut d, &poly.outer);
-            for hole in &poly.holes {
-                append_svg_ring(&mut d, hole);
-            }
-        }
-        let _ = writeln!(
-            out,
-            "<path d=\"{}\" stroke=\"black\" fill=\"lightgray\" fill-rule=\"evenodd\" stroke-width=\"0.5\"/>",
-            d.trim()
-        );
-    }
-
-    let _ = writeln!(out, "</svg>");
-    out
-}
-
-fn append_svg_ring(out: &mut String, ring: &[crate::math::Vec2]) {
-    if ring.len() < 3 {
-        return;
-    }
-    for (i, p) in ring.iter().enumerate() {
-        let cmd = if i == 0 { "M" } else { "L" };
-        let y_svg = if p.1.abs() < 1e-12 { 0.0 } else { -p.1 };
-        let x_svg = if p.0.abs() < 1e-12 { 0.0 } else { p.0 };
-        let _ = write!(out, "{cmd} {x_svg:.6},{y_svg:.6} ");
-    }
-    out.push_str("Z ");
-}
-
-/// Export a 2D [`Geometry2D`] to deterministic ASCII DXF (`SECTION / ENTITIES / LINE / EOF`)
-/// matching OpenSCAD's 2D DXF exporter and round-tripping cleanly through `import_dxf()`.
-pub fn export_dxf(geom: &Geometry2D) -> String {
-    let mut out = String::with_capacity(512);
-    let _ = writeln!(out, "  0\nSECTION\n  2\nBLOCKS\n  0\nENDSEC");
-    let _ = writeln!(out, "  0\nSECTION\n  2\nENTITIES");
-
-    for poly in &geom.polygons {
-        append_dxf_ring_lines(&mut out, &poly.outer);
-        for hole in &poly.holes {
-            append_dxf_ring_lines(&mut out, hole);
-        }
-    }
-
-    let _ = writeln!(out, "  0\nENDSEC");
-    let _ = writeln!(
-        out,
-        "  0\nSECTION\n  2\nOBJECTS\n  0\nDICTIONARY\n  0\nENDSEC"
-    );
-    let _ = writeln!(out, "  0\nEOF");
-    out
-}
-
-fn append_dxf_ring_lines(out: &mut String, ring: &[crate::math::Vec2]) {
-    let n = ring.len();
-    if n < 3 {
-        return;
-    }
-    for i in 0..n {
-        let (Some(&a), Some(&b)) = (ring.get(i), ring.get((i + 1) % n)) else {
-            continue;
-        };
-        if (b.0 - a.0).hypot(b.1 - a.1) < 1e-12 {
-            continue;
-        }
-        let ax = if a.0.abs() < 1e-12 { 0.0 } else { a.0 };
-        let ay = if a.1.abs() < 1e-12 { 0.0 } else { a.1 };
-        let bx = if b.0.abs() < 1e-12 { 0.0 } else { b.0 };
-        let by = if b.1.abs() < 1e-12 { 0.0 } else { b.1 };
-        let _ = writeln!(
-            out,
-            "  0\nLINE\n  8\n0\n 10\n{ax:.6}\n 20\n{ay:.6}\n 11\n{bx:.6}\n 21\n{by:.6}"
-        );
-    }
 }
 
 /// Export a 3D [`TriangleMesh`] to a deterministic, spec-compliant 3MF (ZIP + XML) archive.

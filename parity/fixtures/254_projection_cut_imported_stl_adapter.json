@@ -1,0 +1,16 @@
+{
+  "mode": "2d",
+  "scad": "$fn = 20;\nprojection(cut = true)\n    translate([0, 0, -5])\n    difference() {\n        import(\"adapter.stl\");\n        translate([0, 0, -1]) cylinder(h = 14, r = 5);\n        for (sx = [-12, 12], sy = [-7, 7])\n            translate([sx, sy, -1]) cylinder(h = 14, r = 2);\n    }\n",
+  "files": {
+    "adapter.stl": "solid adapter_block\n  facet normal 0.000000 0.000000 -1.000000\n    outer loop\n      vertex -18.000000 -12.000000 0.000000\n      vertex 18.000000 12.000000 0.000000\n      vertex 18.000000 -12.000000 0.000000\n    endloop\n  endfacet\n  facet normal 0.000000 0.000000 -1.000000\n    outer loop\n      vertex -18.000000 -12.000000 0.000000\n      vertex -18.000000 12.000000 0.000000\n      vertex 18.000000 12.000000 0.000000\n    endloop\n  endfacet\n  facet normal 0.000000 0.000000 1.000000\n    outer loop\n      vertex -18.000000 -12.000000 10.000000\n      vertex 18.000000 -12.000000 10.000000\n      vertex 18.000000 12.000000 10.000000\n    endloop\n  endfacet\n  facet normal 0.000000 0.000000 1.000000\n    outer loop\n      vertex -18.000000 -12.000000 10.000000\n      vertex 18.000000 12.000000 10.000000\n      vertex -18.000000 12.000000 10.000000\n    endloop\n  endfacet\n  facet normal 0.000000 -1.000000 0.000000\n    outer loop\n      vertex -18.000000 -12.000000 0.000000\n      vertex 18.000000 -12.000000 0.000000\n      vertex 18.000000 -12.000000 10.000000\n    endloop\n  endfacet\n  facet normal 0.000000 -1.000000 0.000000\n    outer loop\n      vertex -18.000000 -12.000000 0.000000\n      vertex 18.000000 -12.000000 10.000000\n      vertex -18.000000 -12.000000 10.000000\n    endloop\n  endfacet\n  facet normal 0.000000 1.000000 0.000000\n    outer loop\n      vertex 18.000000 12.000000 0.000000\n      vertex -18.000000 12.000000 0.000000\n      vertex -18.000000 12.000000 10.000000\n    endloop\n  endfacet\n  facet normal 0.000000 1.000000 0.000000\n    outer loop\n      vertex 18.000000 12.000000 0.000000\n      vertex -18.000000 12.000000 10.000000\n      vertex 18.000000 12.000000 10.000000\n    endloop\n  endfacet\n  facet normal -1.000000 0.000000 0.000000\n    outer loop\n      vertex -18.000000 -12.000000 0.000000\n      vertex -18.000000 -12.000000 10.000000\n      vertex -18.000000 12.000000 10.000000\n    endloop\n  endfacet\n  facet normal -1.000000 0.000000 0.000000\n    outer loop\n      vertex -18.000000 -12.000000 0.000000\n      vertex -18.000000 12.000000 10.000000\n      vertex -18.000000 12.000000 0.000000\n    endloop\n  endfacet\n  facet normal 1.000000 0.000000 0.000000\n    outer loop\n      vertex 18.000000 -12.000000 0.000000\n      vertex 18.000000 12.000000 0.000000\n      vertex 18.000000 12.000000 10.000000\n    endloop\n  endfacet\n  facet normal 1.000000 0.000000 0.000000\n    outer loop\n      vertex 18.000000 -12.000000 0.000000\n      vertex 18.000000 12.000000 10.000000\n      vertex 18.000000 -12.000000 10.000000\n    endloop\n  endfacet\nendsolid adapter_block\n"
+  },
+  "bbox_tol": 0.05,
+  "expected_bbox_2d": [
+    -18.0,
+    -12.0,
+    18.0,
+    12.0
+  ],
+  "expected_area_2d": 737.303,
+  "volume_tol": 11.06
+}

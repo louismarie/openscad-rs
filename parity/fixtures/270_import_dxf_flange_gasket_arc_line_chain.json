@@ -1,0 +1,21 @@
+{
+  "scad": "linear_extrude(height = 3) import(\"gasket.dxf\", $fn = 24);\n",
+  "files": {
+    "gasket.dxf": "  0\nSECTION\n  2\nHEADER\n  9\n$ACADVER\n  1\nAC1009\n  9\n$INSUNITS\n 70\n4\n  9\n$MEASUREMENT\n 70\n1\n  0\nENDSEC\n  0\nSECTION\n  2\nENTITIES\n  0\nLINE\n  8\n0\n 10\n-18.000000\n 20\n-12.000000\n 11\n18.000000\n 21\n-12.000000\n  0\nARC\n  8\n0\n 10\n18.000000\n 20\n0.000000\n 40\n12.000000\n 50\n270.000000\n 51\n90.000000\n  0\nLINE\n  8\n0\n 10\n18.000000\n 20\n12.000000\n 11\n-18.000000\n 21\n12.000000\n  0\nARC\n  8\n0\n 10\n-18.000000\n 20\n0.000000\n 40\n12.000000\n 50\n90.000000\n 51\n270.000000\n  0\nCIRCLE\n  8\n0\n 10\n0.000000\n 20\n0.000000\n 40\n7.000000\n  0\nCIRCLE\n  8\n0\n 10\n-18.000000\n 20\n0.000000\n 40\n3.000000\n  0\nCIRCLE\n  8\n0\n 10\n18.000000\n 20\n0.000000\n 40\n3.000000\n  0\nENDSEC\n  0\nEOF\n"
+  },
+  "expected_euler": -4,
+  "expected_watertight": true,
+  "bbox_tol": 0.05,
+  "expected_min": [
+    -30.0,
+    -12.0,
+    0.0
+  ],
+  "expected_max": [
+    30.0,
+    12.0,
+    3.0
+  ],
+  "expected_volume": 3309.446,
+  "volume_tol": 49.642
+}

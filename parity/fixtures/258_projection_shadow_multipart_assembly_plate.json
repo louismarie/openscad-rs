@@ -1,0 +1,13 @@
+{
+  "mode": "2d",
+  "scad": "$fn = 20;\nprojection(cut = false) {\n    difference() {\n        cube([36, 22, 4]);\n        translate([10, 11, -1]) cylinder(h = 6, r = 3.5);\n    }\n    translate([24, 4, 12])\n        difference() {\n            cube([24, 14, 5]);\n            translate([16, 7, -1]) cylinder(h = 7, r = 3.0);\n        }\n    translate([18, 22, 24])\n        cylinder(h = 6, r = 7);\n}\n",
+  "bbox_tol": 0.05,
+  "expected_bbox_2d": [
+    0.0,
+    0.0,
+    48.0,
+    29.0
+  ],
+  "expected_area_2d": 970.043,
+  "volume_tol": 14.551
+}

@@ -1,0 +1,21 @@
+{
+  "scad": "$fn = 24;\ndifference() {\n    union() {\n        cylinder(h = 4, r = 16);\n        translate([0, 0, 3.5])\n            linear_extrude(height = 3.5)\n                import(\"star_insert.svg\", center = true);\n    }\n    translate([0, 0, -1]) cylinder(h = 10, r = 4.5);\n}\n",
+  "files": {
+    "star_insert.svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32mm\" height=\"32mm\" viewBox=\"0 0 32 32\">\n  <polygon points=\"16,2 20,10 29,11 22,17 24,26 16,21 8,26 10,17 3,11 12,10\"/>\n</svg>\n"
+  },
+  "expected_euler": 0,
+  "expected_watertight": true,
+  "bbox_tol": 0.1,
+  "expected_min": [
+    -16.0,
+    -16.0,
+    0.0
+  ],
+  "expected_max": [
+    16.0,
+    16.0,
+    7.0
+  ],
+  "expected_volume": 3487.117,
+  "volume_tol": 52.307
+}
