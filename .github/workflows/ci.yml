@@ -33,3 +33,7 @@ jobs:
         run: cargo run --locked -p openscad_rs-parity -- verify --strict
       - name: Release build check
         run: cargo build --release --workspace
+      - name: Verify the README example
+        run: |
+          ./target/release/openscad-rs -o target/spacer.stl examples/spacer.scad
+          test "$(wc -c < target/spacer.stl)" -gt 84

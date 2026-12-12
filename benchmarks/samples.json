@@ -1,0 +1,73 @@
+{
+  "program": "openscad-rs",
+  "workload": "OpenSCAD sphere to STL",
+  "unit": "facets ($fn)",
+  "utc": "2026-12-12T16:54:53+00:00",
+  "source": "787de9aa26a8b8b3b090ffb9c077f71a09d2fc4b",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "system": "Linux",
+  "cpu": "AMD EPYC 7763 64-Core Processor",
+  "arch": "x86_64",
+  "kernel": "7.0.0-1020-azure",
+  "runs": 9,
+  "warmups": 1,
+  "results": [
+    {
+      "size": 32,
+      "args": [
+        "-o",
+        "ball.stl",
+        "ball.scad"
+      ],
+      "wall_ns": [
+        1357584,
+        1371140,
+        1337566,
+        1323500,
+        1339240,
+        1344089,
+        1348938,
+        1323581,
+        1330272
+      ]
+    },
+    {
+      "size": 128,
+      "args": [
+        "-o",
+        "ball.stl",
+        "ball.scad"
+      ],
+      "wall_ns": [
+        3479365,
+        3414734,
+        3410897,
+        3461090,
+        3410616,
+        3359451,
+        3456562,
+        3798501,
+        3384548
+      ]
+    },
+    {
+      "size": 256,
+      "args": [
+        "-o",
+        "ball.stl",
+        "ball.scad"
+      ],
+      "wall_ns": [
+        10330632,
+        9988484,
+        10140548,
+        9988293,
+        9955703,
+        10568356,
+        10628398,
+        10133705,
+        10270430
+      ]
+    }
+  ]
+}
