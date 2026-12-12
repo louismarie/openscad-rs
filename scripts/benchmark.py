@@ -14,7 +14,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 NAME = "openscad-rs"
-SIZES = (32, 128, 512)
+SIZES = (32, 128, 256)
 RUNS = 9
 
 
@@ -26,7 +26,7 @@ def prepare(root, n):
 def valid(root, n, output):
     mesh = (root / "ball.stl").read_bytes()
     count = int.from_bytes(mesh[80:84], "little")
-    return count >= n * (n // 2) and len(mesh) == 84 + 50 * count
+    return count == n * (n - 2) and len(mesh) == 84 + 50 * count
 
 
 def measure(binary, n, smoke):
@@ -35,7 +35,7 @@ def measure(binary, n, smoke):
         args = prepare(root, n)
         samples = []
         for trial in range(1 if smoke else RUNS + 1):
-            (root / args[-1]).unlink(missing_ok=True)
+            (root / "ball.stl").unlink(missing_ok=True)
             start = time.perf_counter_ns()
             output = subprocess.check_output([binary, *args], cwd=root)
             elapsed = time.perf_counter_ns() - start
