@@ -1,0 +1,42 @@
+{
+  "image": "openscad/openscad@sha256:147e48525bec392bcf628d7a6d5ea4ccac71b16251952328f86e1061cbf47c37",
+  "analytic_volume_mm3": 1425.3460190429632,
+  "openscad": {
+    "triangles": 384,
+    "volume_mm3": 1425.3459290321998,
+    "bounds_mm": [
+      [
+        -10.0,
+        10.0
+      ],
+      [
+        -10.0,
+        10.0
+      ],
+      [
+        0.0,
+        5.0
+      ]
+    ],
+    "euler": 0
+  },
+  "openscad-rs": {
+    "triangles": 2100,
+    "volume_mm3": 1425.3460148069423,
+    "bounds_mm": [
+      [
+        -10.0,
+        10.0
+      ],
+      [
+        -10.0,
+        10.0
+      ],
+      [
+        0.0,
+        5.0
+      ]
+    ],
+    "euler": 0
+  }
+}

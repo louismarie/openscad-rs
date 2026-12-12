@@ -21,6 +21,17 @@ cargo build --locked --release --bin openscad-rs
 
 The file contains a 5 mm thick spacer with a central through-hole. Change `outer` or `bore` to adjust the diameters.
 
+![Headless preview of the 20 mm spacer with a 6 mm through-hole](examples/spacer.png)
+
+The [STL comparison](benchmarks/spacer.json) found the same 20 × 20 × 5 mm bounds and a volume of 1,425.346 mm³ to three decimal places in both exports. The meshes differ. OpenSCAD 2021.01 produced 384 triangles and openscad-rs produced 2,100. An independent reader checks edge pairing, winding, Euler characteristic and volume against the two 48-sided prisms.
+
+To generate this preview and repeat the geometry check, use Python 3.9+ and Docker.
+
+```sh
+./target/release/openscad-rs preview examples/spacer.scad -o target/spacer.png --imgsize 640,400
+python3 scripts/compare.py
+```
+
 [Example inputs](examples/) · [More commands and examples](REFERENCE.md)
 
 ## Performance benchmark
